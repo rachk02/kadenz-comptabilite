@@ -34,6 +34,11 @@ fn releve_en_utf8_et_en_windows_1252() {
     let ansi: Vec<u8> = texte.chars().map(|c| u8::try_from(c).unwrap()).collect();
     assert_eq!(lire(&ansi, 1_100).unwrap(), utf8);
     assert!(lire(&ansi, 1_000).unwrap_err().contains("clôture"));
+    // Octets propres à Windows-1252 : le signe euro et « oe » lié.
+    let propres = b"Date;Lib\xe9ll\xe9;D\xe9bit;Cr\xe9dit\n06/03/2027;x;;1\n";
+    assert!(lire(propres, 501).is_err());
+    let propres = b"Date;Libell\xe9;D\xe9bit;Cr\xe9dit\n06/03/2027;\x80 \x9cuvre;;1\n";
+    assert_eq!(lire(propres, 501).unwrap().lignes[0].libelle, "€ œuvre");
 }
 
 #[test]
@@ -44,8 +49,10 @@ fn releve_abime_refuse_avec_sa_ligne() {
         ("06/03/2027;x;;1.000", "Ligne 2 : Montant"),
         ("06/03/2027;x;10;10", "Ligne 2 : Débit et crédit"),
     ] {
-        let texte = format!("Date;Libellé;Débit;Crédit\n{ligne}\n");
-        let refus = lire(texte.as_bytes(), 510).unwrap_err();
-        assert!(refus.starts_with(attendu), "{refus}");
+        for fin in ["\n", "\r\n"] {
+            let texte = format!("Date;Libellé;Débit;Crédit{fin}{ligne}{fin}");
+            let refus = lire(texte.as_bytes(), 510).unwrap_err();
+            assert!(refus.starts_with(attendu), "{refus}");
+        }
     }
 }

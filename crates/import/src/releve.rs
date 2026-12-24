@@ -97,10 +97,24 @@ pub fn lire_releve(
         ColonnesMontant::DebitCredit { debit, credit } => (colonne(debit)?, Some(colonne(credit)?)),
     };
     let mut lignes = Vec::new();
+    // La position précède la fin de la ligne d'avant : on la saute avant de
+    // compter, comme pour l'export Kadenz.
+    let numero = |position: Option<&csv::Position>| {
+        let debut = position.map_or(0, |p| p.byte() as usize);
+        let octets = texte.as_bytes();
+        let blancs = octets[debut..]
+            .iter()
+            .take_while(|&&b| b == b'\r' || b == b'\n')
+            .count();
+        octets[..debut + blancs]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count() as u64
+            + 1
+    };
     for enregistrement in lecteur.records() {
-        let r =
-            enregistrement.map_err(|e| illisible(e.position().map_or(1, csv::Position::line)))?;
-        let ligne = r.position().map_or(1, csv::Position::line);
+        let r = enregistrement.map_err(|e| illisible(numero(e.position())))?;
+        let ligne = numero(r.position());
         if r.iter().all(|c| c.trim().is_empty()) {
             continue;
         }

@@ -93,7 +93,7 @@ impl Apercu {
         refus.extend(self.refus.iter().cloned());
         for p in self.pieces.iter().filter(|p| p.a_confirmer) {
             refus.push(Refus {
-                ligne: Some(p.piece.lignes[0].ligne),
+                ligne: ligne_repetee(&p.piece),
                 message: compta_domaine::message::MessageCompose::new(
                     "La pièce {} répète une ligne : vérifiez-la puis confirmez cette pièce.",
                     &[&p.piece.piece],
@@ -108,6 +108,16 @@ impl Apercu {
         }
         refus
     }
+}
+
+/// Numéro de la première ligne du fichier qui répète une ligne de sa pièce.
+fn ligne_repetee(piece: &PieceCsv) -> Option<u64> {
+    let mut vues = BTreeSet::new();
+    piece
+        .lignes
+        .iter()
+        .find(|l| !vues.insert((&l.compte, &l.compte_tiers, l.debit, l.credit)))
+        .map(|l| l.ligne)
 }
 
 /// Lit le fichier et montre ce que l'import écrirait, sans rien écrire.
@@ -205,11 +215,7 @@ pub fn apercu(
                 }),
             }
         }
-        let mut vues = BTreeSet::new();
-        let lignes_repetees = !piece
-            .lignes
-            .iter()
-            .all(|l| vues.insert((&l.compte, &l.compte_tiers, l.debit, l.credit)));
+        let lignes_repetees = ligne_repetee(&piece).is_some();
         apercu.pieces.push(PieceApercue {
             lignes_repetees,
             a_confirmer: false,
