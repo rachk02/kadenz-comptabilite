@@ -24,3 +24,12 @@ Copies du domaine et de la coque (commit d’origine 8afeb41, chemins sous crate
 | app/src/main.rs, donnees.rs | app/src/main.rs | réécrits sur le modèle |
 | app/build.rs | app/build.rs | polices à la compilation, sans traductions |
 | app/outils/icones.py | scripts/icones.py | liste réduite, texte de licence corrigé |
+
+Design de la coque (commit d’origine 8afeb41).
+
+| Fichier ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| app/ui/icones/menu (tableau-de-bord, parametres, tiers), app/ui/icones/etat/relie.svg | mêmes chemins | tels quels |
+| app/ui/navigation.slint | app/ui/navigation.slint | menu à 13 entrées, onglets par page, pied, zone de défilement élargie |
+| app/ui/composants.slint | app/ui/composants.slint | jetons de taille de texte, d’ombre et de filet, à valeurs égales |
+| app/src/essai_ecran.rs | app/src/essai_ecran.rs | rafales, dessins lents, page de départ, pied fictif |
