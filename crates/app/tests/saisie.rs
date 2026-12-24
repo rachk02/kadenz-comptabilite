@@ -13,6 +13,9 @@ use compta_stockage::{Depot, Fiche, NouveauDossier, NouvelUtilisateur, Role, Sui
 
 const MDP: &str = "essai-voltania-2027";
 const PIECES: usize = 100;
+const INCOMPLETS: usize = 150;
+/// Pièce rouverte depuis le brouillard, au-delà de la première tranche.
+const REPRISE: usize = 60;
 const SAISIR: &str = "clic 120 130";
 const BROUILLARD: &str = "clic 120 164";
 
@@ -94,6 +97,14 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
     dossier
         .enregistrer_brouillon(&admin, None, &incomplet)
         .unwrap();
+    // Assez de brouillards incomplets pour dépasser une tranche de 200.
+    for i in 1..INCOMPLETS {
+        let autre = Brouillard {
+            reference_piece: format!("INC-{i:03}"),
+            ..incomplet.clone()
+        };
+        dossier.enregistrer_brouillon(&admin, None, &autre).unwrap();
+    }
     drop(dossier);
 
     let mut ordres: Vec<String> = Vec::new();
@@ -163,15 +174,40 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
                 o("attendre 1000");
             }
         }
-        o(if i == 7 {
-            "double-entree"
-        } else {
-            "touche Entree"
+        o(match i {
+            7 => "double-entree",
+            9 => "ctrl s",
+            _ => "touche Entree",
         });
-        o("attendre 150");
+        // Quelques pièces s'enchaînent sans attendre la fin de l'enregistrement.
+        if !(20..30).contains(&i) {
+            o("attendre 150");
+        }
         attendues.push((reference, libelle, lignes));
     }
     o("image saisie");
+    o(BROUILLARD);
+    o("attendre 2000");
+    // La flèche charge la tranche suivante, Entrée reprend la pièce.
+    for _ in 0..INCOMPLETS + REPRISE {
+        o("touche Bas");
+    }
+    o("touche Entree");
+    o("attendre 1500");
+    // Dans la grille : reprendre la dernière ligne, la retirer, la refaire sur
+    // un autre compte, puis valider sans enregistrer.
+    let remplacant = comptes[comptes.len() - 1].clone();
+    let derniere = attendues[REPRISE].2.last_mut().unwrap();
+    derniere.0 = remplacant.clone();
+    o("ctrl Haut");
+    o("attendre 100");
+    o("ctrl Suppr");
+    o("attendre 100");
+    o(&format!("texte {remplacant}"));
+    o("touche Entree");
+    o("attendre 100");
+    o("touche Entree");
+    o("attendre 100");
     o(BROUILLARD);
     o("attendre 2000");
     o("ctrl a");
@@ -184,6 +220,24 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
     o("touche Entree");
     o("attendre 8000");
     o("image refus");
+    // Ctrl+N garde la pièce commencée ; quitter aussi, ligne en cours comprise.
+    o(SAISIR);
+    o("attendre 1500");
+    o("texte NOUVELLE");
+    o("ctrl n");
+    o("attendre 300");
+    o("texte EN-COURS");
+    o("touche Entree");
+    o("touche Entree");
+    o("touche Entree");
+    o(&format!("texte {}", comptes[1]));
+    o("touche Entree");
+    o("attendre 100");
+    o("texte 500");
+    o("touche Entree");
+    o(&format!("texte {}", comptes[2]));
+    o("touche Entree");
+    o("attendre 300");
     o("fin");
     std::fs::write(pilote.join("ordres.txt"), ordres.join("\n") + "\n").unwrap();
 
@@ -212,6 +266,9 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
     let mut dossier = depot.ouvrir(&identifiant).unwrap();
     let admin = dossier.connecter("essai", MDP).unwrap();
     let restants = dossier.brouillons(&admin, 0, 500).unwrap().lignes;
+    let en_cours = restants.last().unwrap().1.clone();
+    assert_eq!(en_cours.reference_piece, "EN-COURS");
+    assert_eq!(en_cours.lignes.len(), 2, "la ligne en cours est gardée");
     let restants: Vec<&str> = restants
         .iter()
         .map(|b| b.1.reference_piece.as_str())
@@ -247,7 +304,9 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
     for (lue, attendue) in lues.iter().zip(&attendues) {
         assert_eq!(lue, attendue);
     }
-    assert_eq!(restants, ["INCOMPLET"]);
+    assert_eq!(restants.len(), INCOMPLETS + 2, "{restants:?}");
+    assert_eq!(restants[0], "INCOMPLET");
+    assert_eq!(restants[INCOMPLETS], "NOUVELLE");
     dossier.verifier(&admin, &Suivi::default()).unwrap();
     drop(dossier);
     let _ = std::fs::remove_dir_all(&racine);

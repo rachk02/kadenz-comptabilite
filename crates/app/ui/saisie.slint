@@ -140,7 +140,7 @@ component Saisie inherits FocusScope {
         }
     }
 
-    key-pressed(e) => {
+    function raccourci(e: KeyEvent) -> EventResult {
         if (Confirmation.ouverte || !e.modifiers.control) {
             return reject;
         }
@@ -167,6 +167,10 @@ component Saisie inherits FocusScope {
         return reject;
     }
 
+    key-pressed(e) => {
+        root.raccourci(e)
+    }
+
     VerticalLayout {
         spacing: 8px;
 
@@ -180,6 +184,7 @@ component Saisie inherits FocusScope {
                 spacing: 3px;
                 Libelle { text: @tr("Journal"); }
                 journal := ChampCompletion {
+                    raccourci(e) => { root.raccourci(e) }
                     texte <=> SaisieApi.journal;
                     propositions: SaisieApi.journaux-proposes;
                     aucun-resultat: @tr("Aucun journal ne correspond.");
@@ -195,6 +200,7 @@ component Saisie inherits FocusScope {
                 spacing: 3px;
                 Libelle { text: @tr("Date"); }
                 date := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
                     text <=> SaisieApi.date;
                     read-only: SaisieApi.occupe;
                     placeholder-text: @tr("JJ/MM/AAAA");
@@ -207,6 +213,7 @@ component Saisie inherits FocusScope {
                 spacing: 3px;
                 Libelle { text: @tr("Référence de la pièce"); }
                 reference := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
                     text <=> SaisieApi.reference;
                     read-only: SaisieApi.occupe;
                     accepted => { libelle.focus(); libelle.select-all(); }
@@ -217,6 +224,7 @@ component Saisie inherits FocusScope {
                 spacing: 3px;
                 Libelle { text: @tr("Libellé"); }
                 libelle := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
                     text <=> SaisieApi.libelle;
                     read-only: SaisieApi.occupe;
                     accepted => { origine.focus(); origine.select-all(); }
@@ -228,6 +236,7 @@ component Saisie inherits FocusScope {
             spacing: 3px;
             Libelle { text: @tr("Origine"); }
             origine := ChampLigne {
+                key-pressed(e) => { root.raccourci(e) }
                 text <=> SaisieApi.origine;
                 read-only: SaisieApi.occupe;
                 accepted => { compte.saisir(); }
@@ -295,6 +304,7 @@ component Saisie inherits FocusScope {
                 spacing: 8px;
 
                 compte := ChampCompletion {
+                    raccourci(e) => { root.raccourci(e) }
                     texte <=> SaisieApi.compte;
                     placeholder-text: @tr("Numéro ou nom du compte");
                     propositions: SaisieApi.comptes-proposes;
@@ -306,6 +316,7 @@ component Saisie inherits FocusScope {
                 }
 
                 debit := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
                     width: 140px;
                     horizontal-stretch: 0;
                     horizontal-alignment: Theme.fin;
@@ -316,6 +327,7 @@ component Saisie inherits FocusScope {
                 }
 
                 credit := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
                     width: 140px;
                     horizontal-stretch: 0;
                     horizontal-alignment: Theme.fin;
@@ -602,6 +614,11 @@ export component PageBrouillard inherits Rectangle {
                 wrap: word-wrap;
             }
 
+            // La raison entière du refus de la ligne suivie.
+            if SaisieApi.curseur < SaisieApi.brouillards.length && SaisieApi.brouillards[SaisieApi.curseur].refus != "": MessageErreur {
+                text: SaisieApi.brouillards[SaisieApi.curseur].reference + " : " + SaisieApi.brouillards[SaisieApi.curseur].refus;
+            }
+
             liste := ListView {
                 vertical-stretch: 1;
 
@@ -627,6 +644,8 @@ export component PageBrouillard inherits Rectangle {
                     HorizontalLayout {
                         spacing: 10px;
                         padding-left: 4px;
+                        // La barre de défilement ne couvre pas les montants.
+                        padding-right: 18px;
 
                         Case {
                             checked: b.choisie;

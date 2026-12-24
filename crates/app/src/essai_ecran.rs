@@ -309,23 +309,10 @@ impl Pilote {
             "ctrl" => {
                 let ctrl: SharedString = Key::Control.into();
                 self.evenement(WindowEvent::KeyPressed { text: ctrl.clone() });
-                self.touche(reste.into());
+                self.touche(nommee(reste).unwrap_or_else(|| reste.into()));
                 self.evenement(WindowEvent::KeyReleased { text: ctrl });
             }
-            "touche" => {
-                let touche = match reste {
-                    "Tab" => Key::Tab,
-                    "MajTab" => Key::Backtab,
-                    "Echap" => Key::Escape,
-                    "Haut" => Key::UpArrow,
-                    "Bas" => Key::DownArrow,
-                    "Effacer" => Key::Backspace,
-                    "Suppr" => Key::Delete,
-                    "PageBas" => Key::PageDown,
-                    _ => Key::Return,
-                };
-                self.touche(touche.into());
-            }
+            "touche" => self.touche(nommee(reste).unwrap_or_else(|| Key::Return.into())),
             "image" => {
                 let (taille, image) = self.saisir_image();
                 self.enregistrer(reste, taille, &image);
@@ -339,6 +326,23 @@ impl Pilote {
         }
         Duration::from_millis(30)
     }
+}
+
+/// Touche désignée par son nom dans les ordres.
+fn nommee(nom: &str) -> Option<SharedString> {
+    let touche = match nom {
+        "Tab" => Key::Tab,
+        "MajTab" => Key::Backtab,
+        "Echap" => Key::Escape,
+        "Haut" => Key::UpArrow,
+        "Bas" => Key::DownArrow,
+        "Effacer" => Key::Backspace,
+        "Suppr" => Key::Delete,
+        "PageBas" => Key::PageDown,
+        "Entree" => Key::Return,
+        _ => return None,
+    };
+    Some(touche.into())
 }
 
 fn ecrire_png(

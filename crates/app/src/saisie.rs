@@ -367,6 +367,11 @@ fn piece(f: &FenetrePrincipale, auteur: &str) -> Result<Brouillard, String> {
 /// brouillard, jamais de perte muette.
 pub(crate) fn garder(f: &FenetrePrincipale) -> Option<Travail> {
     let a = api(f);
+    // La ligne en cours, si elle est complète, fait partie de la pièce.
+    let montants = [a.get_debit(), a.get_credit()];
+    if !a.get_occupe() && !etat(|e| e.compte.is_empty()) && montants.iter().any(|m| !m.is_empty()) {
+        ajouter_ligne(f);
+    }
     let commencee = etat(|e| !e.lignes.is_empty())
         || !a.get_reference().trim().is_empty()
         || !a.get_libelle().trim().is_empty();
@@ -889,6 +894,18 @@ fn valider(f: &FenetrePrincipale) {
     if ids.is_empty() || a.get_validation() {
         return;
     }
+    // La pièce reprise dans la grille fait partie du lot : ses changements
+    // s'enregistrent d'abord, puis la grille se vide.
+    if etat(|e| e.repris.is_some_and(|r| ids.contains(&r))) {
+        if let Some(travail) = garder(f) {
+            etat(|e| {
+                if let Some(envoi) = &e.envoi {
+                    let _ = envoi.send(Ordre::Travail(travail));
+                }
+            });
+        }
+        piece_neuve(f);
+    }
     a.set_validation(true);
     a.set_bilan("".into());
     a.set_avancement("Validation en cours...".into());
@@ -1057,13 +1074,11 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         let mut ids: Vec<i64> = etat(|e| e.choisies.drain().collect());
         ids.sort_unstable();
         api(&f).set_bilan("".into());
-        let voulu = etat(|e| {
-            if e.repris.is_some_and(|r| ids.contains(&r)) {
-                e.repris = None;
-            }
-            e.brouillons.len()
-        })
-        .max(TRANCHE);
+        // Supprimée, la pièce reprise ne doit pas revenir par la grille.
+        if etat(|e| e.repris.is_some_and(|r| ids.contains(&r))) {
+            piece_neuve(&f);
+        }
+        let voulu = etat(|e| e.brouillons.len()).max(TRANCHE);
         travailler(
             move |d, u| {
                 for id in ids {

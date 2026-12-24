@@ -20,6 +20,8 @@ export component ChampCompletion inherits Rectangle {
     callback quitter();
     // Entrée sans rien à prendre : l'écran passe à la suite.
     callback valider();
+    // Raccourcis de l'écran : le champ les prendrait avant lui.
+    callback raccourci(KeyEvent) -> EventResult;
 
     property <bool> ouverte: false;
     property <int> rang: 0;
@@ -75,7 +77,7 @@ export component ChampCompletion inherits Rectangle {
         }
         key-pressed(e) => {
             if (e.modifiers.control) {
-                return reject;
+                return root.raccourci(e);
             }
             if (e.text == Key.DownArrow) {
                 if (!root.ouverte) {
