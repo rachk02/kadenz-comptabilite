@@ -1,15 +1,15 @@
 etat;ref;comptes;amort_depreciations;statut;page_pdf;source
 bilan-actif;AD;;;lu;1071;jo-ohada
-bilan-actif;AE;211, 2181, 2191;2811,2818p,2911, 2918p, 2919 p;confirme;1049;texte-integral
-bilan-actif;AF;212, 213, 214, 2193;2812, 2813, 2814, 2912, 2913, 2914, 2919 p;confirme;1049;texte-integral
-bilan-actif;AG;215, 216;2815, 2816, 2915, 2916;confirme;1049;texte-integral
-bilan-actif;AH;217, 218 (sauf 2181), 2198;2817, 2818 p, 2917, 2918 p, 2919 p;confirme;1049;texte-integral
+bilan-actif;AE;211, 2181, 2191;2811,2818p,2911, 2918p, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AF;212, 213, 214, 2193;2812, 2813, 2814, 2912, 2913, 2914, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AG;215, 216;2815, 2816, 2915, 2916;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AH;217, 218 (sauf 2181), 2198;2817, 2818 p, 2917, 2918 p, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
 bilan-actif;AI;;;lu;1071;jo-ohada
-bilan-actif;AJ;22;282, 292;confirme;1049;texte-integral
-bilan-actif;AK;231, 232, 233, 237, 2391;2831, 2832, 2833, 2837, 2931, 2932, 2933, 2937, 2939 p;confirme;1049;texte-integral
-bilan-actif;AL;234, 235, 238, 2392, 2393;2834,2835,2838, 2934, 2935, 2938, 2939 p;confirme;1049;texte-integral
-bilan-actif;AM;24 (sauf 245 et 2495);284 (sauf 2845), 294 (sauf 2945, 2949), 2949 p;confirme;1049;texte-integral
-bilan-actif;AN;245, 2495;2845, 2945, 2949 p;confirme;1049;texte-integral
+bilan-actif;AJ;22;282, 292;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AK;231, 232, 233, 237, 2391;2831, 2832, 2833, 2837, 2931, 2932, 2933, 2937, 2939 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AL;234, 235, 238, 2392, 2393;2834,2835,2838, 2934, 2935, 2938, 2939 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AM;24 (sauf 245 et 2495);284 (sauf 2845), 294 (sauf 2945, 2949), 2949 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AN;245, 2495;2845, 2945, 2949 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
 bilan-actif;AP;251, 252;2951, 2952;lu;1071;jo-ohada
 bilan-actif;AQ;;;lu;1071;jo-ohada
 bilan-actif;AR;26;296;lu;1071;jo-ohada
@@ -20,7 +20,7 @@ bilan-actif;BB;31, 32, 33, 34, 35, 36, 37, 38;39;lu;1071;jo-ohada
 bilan-actif;BG;;;lu;1071;jo-ohada
 bilan-actif;BH;409;490;lu;1071;jo-ohada
 bilan-actif;BI;41 (sauf 419);491;lu;1071;jo-ohada
-bilan-actif;BJ;Soldes débiteurs : 185, 42, 43, 44, 45, 46, 47 (sauf 478);492, 493, 494, 495, 496, 497;confirme;1049;texte-integral
+bilan-actif;BJ;Soldes débiteurs : 185, 42, 43, 44, 45, 46, 47 (sauf 478);492, 493, 494, 495, 496, 497;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
 bilan-actif;BK;;;lu;1071;jo-ohada
 bilan-actif;BQ;50;590;lu;1071;jo-ohada
 bilan-actif;BR;51;591;lu;1071;jo-ohada

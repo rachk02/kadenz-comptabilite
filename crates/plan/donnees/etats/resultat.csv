@@ -8,8 +8,8 @@ ordre;ref;libelle;note;signe;formule;page_pdf;source_signe
 7;TD;Produits accessoires;21;+;;1007;
 8;XB;CHIFFRE D'AFFAIRES (A + B + C + D);;;TA+TB+TC+TD;1007;
 9;TE;Production stockée (ou déstockage);6;-/+;;1007;
-10;TF;Production immobilisée;21;+;;1007;texte-integral p.1050
-11;TG;Subventions d'exploitation;21;+;;1007;texte-integral p.1050
+10;TF;Production immobilisée;21;+;;1007;jo-ohada p.1072, confirmé par texte-integral p.1050
+11;TG;Subventions d'exploitation;21;+;;1007;jo-ohada p.1072, confirmé par texte-integral p.1050
 12;TH;Autres produits;21;+;;1007;
 13;TI;Transferts de charges d'exploitation;12;+;;1007;
 14;RC;Achats de matières premières et fournitures liées;22;-;;1007;
