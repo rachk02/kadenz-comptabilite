@@ -1,6 +1,6 @@
 //! TVA et tableau de bord : concordance avec la balance générale.
 
-use compta_domaine::tableau_de_bord::EtatEcheance;
+use compta_domaine::tableau_de_bord::{COMPTES_TRESORERIE, EtatEcheance};
 use compta_domaine::tva::{NatureTva, TauxTva};
 
 use super::*;
@@ -100,6 +100,19 @@ fn concorder(e: &Essai, annee: &str, du: NaiveDate, au: NaiveDate) -> crate::Tva
                 .map(|l| chiffre.orientation.valeur(l))
                 .sum();
             assert_eq!(i128::from(chiffre.montant.unites()), somme);
+        }
+    }
+    // Aucun compte 443 à 445 de la balance n'est oublié par l'état.
+    let balance = e
+        .dossier
+        .balance_generale(&e.admin, &exercice(annee), Some(au), &[journal("AN")])
+        .unwrap();
+    for compte in balance.0.keys() {
+        if NatureTva::de(compte).is_some() {
+            assert!(
+                tva.etat.comptes.iter().any(|c| &c.compte == compte),
+                "{compte:?}"
+            );
         }
     }
     let mois: i64 = tva
@@ -258,6 +271,56 @@ fn tableau(e: &Essai, annee: &str, au: NaiveDate) -> crate::TableauDeBord {
         .unwrap()
 }
 
+/// Les quatre indicateurs recalculés de la balance générale.
+fn comme_la_balance(e: &Essai, annee: &str, au: NaiveDate) -> crate::TableauDeBord {
+    let balance = e
+        .dossier
+        .balance_generale(&e.admin, &exercice(annee), Some(au), &[journal("AN")])
+        .unwrap();
+    let (mut tresorerie, mut creances, mut dettes, mut resultat) = (0, 0, 0, 0);
+    for (compte, l) in &balance.0 {
+        let (n, solde) = (compte.as_str(), l.solde.unites());
+        if COMPTES_TRESORERIE.iter().any(|p| n.starts_with(p)) {
+            tresorerie += solde;
+        }
+        if n.starts_with("40") || n.starts_with("41") {
+            creances += solde.max(0);
+            dettes -= solde.min(0);
+        }
+        if n.starts_with(['6', '7', '8']) {
+            resultat -= solde;
+        }
+    }
+    let t = tableau(e, annee, au);
+    let i = &t.indicateurs;
+    assert_eq!(
+        [&i.tresorerie, &i.creances, &i.dettes, &i.resultat].map(|c| c.montant.unites()),
+        [tresorerie, creances, dettes, resultat]
+    );
+    t
+}
+
+#[test]
+fn piece_tardive_dans_le_mois_d_enregistrement() {
+    let (mut e, c) = preparer();
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    e.dossier.clore_periode(&e.admin, jour(2, 15)).unwrap();
+    passer(
+        &mut e,
+        "VT",
+        jour(1, 20),
+        &[
+            (&client, Sens::Debit, 118),
+            (&vente, Sens::Credit, 100),
+            (&c.collectee, Sens::Credit, 18),
+        ],
+    );
+    let tva = concorder(&e, "2027", jour(1, 1), jour(12, 31));
+    assert_eq!(tva.etat.mois.len(), 1);
+    assert_eq!(tva.etat.mois[0].mois, 2);
+    comme_la_balance(&e, "2027", jour(2, 28));
+}
+
 #[test]
 fn tableau_de_bord_concorde_avec_la_balance() {
     let (mut e, c) = preparer();
@@ -285,7 +348,33 @@ fn tableau_de_bord_concorde_avec_la_balance() {
         le(2027, 3, 6),
         &[(&c.achat, Debit, 1_700), (&banque, Credit, 1_700)],
     );
-    let t = tableau(&e, "2027", le(2027, 3, 31));
+    let fausse = passer(
+        &mut e,
+        "VT",
+        le(2027, 3, 7),
+        &[(&client, Debit, 77), (&vente, Credit, 77)],
+    );
+    e.dossier
+        .corriger(
+            &e.admin,
+            &fausse.reference(),
+            le(2027, 3, 8),
+            "COR-1",
+            "Annulation",
+            "correction",
+        )
+        .unwrap();
+    comme_la_balance(&e, "2027", le(2027, 3, 31));
+    // Fournisseur débiteur (409) et client créditeur (419).
+    let avance_versee = detail(&e.dossier, &e.admin, "409");
+    let avance_recue = detail(&e.dossier, &e.admin, "419");
+    passer(
+        &mut e,
+        "OD",
+        le(2027, 3, 9),
+        &[(&avance_versee, Debit, 40), (&avance_recue, Credit, 40)],
+    );
+    let t = comme_la_balance(&e, "2027", le(2027, 3, 31));
     let i = &t.indicateurs;
     assert_eq!(i.tresorerie.montant, Montant::new(-700));
     assert_eq!(
@@ -294,7 +383,7 @@ fn tableau_de_bord_concorde_avec_la_balance() {
     );
     assert_eq!(
         (i.creances.montant, i.dettes.montant, i.resultat.montant),
-        (Montant::new(300), Montant::new(1_000), Montant::new(-1_400))
+        (Montant::new(340), Montant::new(1_040), Montant::new(-1_400))
     );
     assert_eq!(
         i.dettes.comptes().unwrap()[&c.fournisseur],
@@ -331,7 +420,7 @@ fn tableau_de_bord_concorde_avec_la_balance() {
         .unwrap();
     assert!(tableau(&e, "2028", le(2028, 1, 31)).a_nouveaux_absents);
     an(&mut e, 2028);
-    let t = tableau(&e, "2028", le(2028, 1, 31));
+    let t = comme_la_balance(&e, "2028", le(2028, 1, 31));
     assert!(!t.a_nouveaux_absents);
     assert_eq!(t.indicateurs.tresorerie.montant, Montant::new(1_000));
     assert_eq!(t.indicateurs.resultat.montant, Montant::ZERO);
