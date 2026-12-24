@@ -16,8 +16,8 @@ use rusqlite::Connection;
 use crate::chiffrement::{appliquer_cle, chemin_cle, cle};
 use crate::demonstration::{self, nouveau_dossier};
 use crate::{
-    Depot, Dossier, Erreur, Filtre, Genre, NouvelUtilisateur, Role, Suivi, Utilisateur,
-    liste_sauvegardes,
+    Depot, Dossier, Erreur, Filtre, Genre, NouvelUtilisateur, Pertes, Role, Suivi, Utilisateur,
+    chercher_sauvegardes, liste_sauvegardes,
 };
 
 const MDP: &str = "mot de passe d'essai é€";
@@ -897,6 +897,64 @@ fn sauvegarde_et_restauration_chaine_intacte() {
         })
         .count();
     assert!(ecartee >= 1);
+}
+
+/// L'aperçu compte ce que la restauration retirera ; la recherche trouve les
+/// sauvegardes sans connaître le dossier.
+#[test]
+fn apercu_et_recherche_des_sauvegardes() {
+    let mut e = Essai::neuf();
+    e.valider("FAC-1", 100);
+    let emplacement = e.racine.0.join("Copies à côté");
+    let range = e
+        .dossier
+        .regler_sauvegarde(&e.admin, &emplacement, MDP_SAUVEGARDE)
+        .unwrap();
+    let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
+    fs::write(range.join("notes.txt"), "autre chose").unwrap();
+    fs::write(range.join("compta-é.kcs"), "autre chose").unwrap();
+    for dossier in [&emplacement, &range] {
+        let trouvees = chercher_sauvegardes(dossier).unwrap();
+        assert_eq!(trouvees.len(), 1);
+        assert_eq!(trouvees[0].identifiant, e.dossier.identifiant());
+        assert_eq!(trouvees[0].entreprise, demonstration::RAISON_SOCIALE);
+        assert_eq!(trouvees[0].info.chemin, copie);
+    }
+
+    e.valider("FAC-2", 200);
+    let brouillard = e.saisie("FAC-3", 300);
+    e.dossier
+        .enregistrer_brouillon(&e.admin, None, &brouillard)
+        .unwrap();
+    let apercu = |depot: &Depot| {
+        depot
+            .apercu_restauration(&copie, MDP_SAUVEGARDE, None)
+            .unwrap()
+    };
+    let comptees = Pertes::Comptees {
+        ecritures: 1,
+        brouillards: 1,
+    };
+    assert_eq!(apercu(&e.depot).pertes, comptees);
+    let ailleurs = Racine::neuve();
+    assert_eq!(
+        apercu(&Depot::new(&ailleurs.0)).pertes,
+        Pertes::DossierAbsent
+    );
+    for (mdp, attendu) in [
+        ("mauvais mot de passe", None),
+        (MDP_SAUVEGARDE, Some("0000000000000000")),
+    ] {
+        assert!(e.depot.apercu_restauration(&copie, mdp, attendu).is_err());
+    }
+    let resume = &e.depot.dossiers().unwrap()[0];
+    assert_eq!(resume.exercice.as_ref().unwrap().0, "2027");
+    assert!(resume.derniere_ouverture.is_some());
+
+    let chemin = e.dossier.chemin().to_owned();
+    e.dossier.fermer().unwrap();
+    fs::write(chemin_cle(&chemin), b"protegee ailleurs").unwrap();
+    assert_eq!(apercu(&e.depot).pertes, Pertes::Illisibles);
 }
 
 #[test]

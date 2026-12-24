@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use compta_domaine::{CodeExercice, Monnaie, Pays, Registre};
 use rusqlite::{
     Connection, InterruptHandle, OptionalExtension, Transaction, TransactionBehavior, params,
@@ -102,6 +102,10 @@ pub struct ResumeDossier {
     pub identifiant: String,
     /// Raison sociale, ou la raison pour laquelle le dossier ne s'ouvre pas.
     pub raison_sociale: Resultat<String>,
+    /// Dernier exercice : code, début, fin.
+    pub exercice: Option<(String, NaiveDate, NaiveDate)>,
+    /// Dernière connexion, lue dans le journal d'audit.
+    pub derniere_ouverture: Option<NaiveDateTime>,
 }
 
 pub(crate) fn identifiant_valide(identifiant: &str) -> bool {
@@ -152,14 +156,19 @@ impl Depot {
             if !identifiant_valide(&identifiant) || !self.chemin_base(&identifiant)?.is_file() {
                 continue;
             }
-            let raison_sociale = self
-                .ouvrir(&identifiant)
-                .and_then(|d| d.lire_fiche())
-                .map(|f| f.raison_sociale);
-            dossiers.push(ResumeDossier {
+            let mut resume = ResumeDossier {
                 identifiant,
-                raison_sociale,
+                raison_sociale: Ok(String::new()),
+                exercice: None,
+                derniere_ouverture: None,
+            };
+            resume.raison_sociale = self.ouvrir(&resume.identifiant).and_then(|d| {
+                // Un détail illisible ne ferme pas la porte : il reste vide.
+                resume.exercice = d.dernier_exercice();
+                resume.derniere_ouverture = d.derniere_connexion();
+                Ok(d.lire_fiche()?.raison_sociale)
             });
+            dossiers.push(resume);
         }
         dossiers.sort_by(|a, b| a.identifiant.cmp(&b.identifiant));
         Ok(dossiers)
@@ -275,6 +284,30 @@ impl Dossier {
 
     pub fn chemin(&self) -> &Path {
         &self.chemin
+    }
+
+    fn dernier_exercice(&self) -> Option<(String, NaiveDate, NaiveDate)> {
+        let (code, debut, fin): (String, String, String) = self
+            .conn
+            .query_row(
+                "SELECT code, debut, fin FROM exercice ORDER BY debut DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .ok()?;
+        Some((code, debut.parse().ok()?, fin.parse().ok()?))
+    }
+
+    fn derniere_connexion(&self) -> Option<NaiveDateTime> {
+        let date: String = self
+            .conn
+            .query_row(
+                "SELECT date FROM audit WHERE action = 'connexion' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok()?;
+        date.parse().ok()
     }
 
     pub(crate) fn lire_fiche(&self) -> Resultat<Fiche> {
