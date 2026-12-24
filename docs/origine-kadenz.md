@@ -33,3 +33,15 @@ Design de la coque (commit d’origine 8afeb41).
 | app/ui/navigation.slint | app/ui/navigation.slint | menu à 13 entrées, onglets par page, pied, zone de défilement élargie |
 | app/ui/composants.slint | app/ui/composants.slint | jetons de taille de texte, d’ombre et de filet, à valeurs égales |
 | app/src/essai_ecran.rs | app/src/essai_ecran.rs | rafales, dessins lents, page de départ, pied fictif |
+
+Stockage (commit d’origine 8afeb41).
+
+| Fichier ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| vendor/libsqlite3-sys | vendor/libsqlite3-sys | tel quel |
+| stockage/src/chiffrement.rs | stockage/src/chiffrement.rs | noms du produit ; sans portée machine ni conversion d’une base en clair |
+| stockage/src/audit.rs | stockage/src/audit.rs | auteur par identifiant, entité en texte, lecture par tranches |
+| stockage/src/base.rs | stockage/src/lib.rs | mécanisme des migrations ; schéma neuf, contrôle de conformité |
+| stockage/src/comptes.rs | stockage/src/comptes.rs | quatre rôles, sans préférences d’affichage |
+| stockage/src/droits.rs | domaine/src/role.rs, stockage/src/droits.rs | rôles et droits comptables, matrice fixe |
+| stockage/src/sauvegarde.rs | stockage/src/sauvegarde.rs, lib.rs | un dossier par entreprise, extension .kcs, chaîne vérifiée avant l’échange, annulable |
