@@ -492,6 +492,12 @@ impl Dossier {
         })
     }
 
+    /// Un brouillard tel qu'il est gardé.
+    pub fn brouillon(&self, acteur: &Utilisateur, id: i64) -> Resultat<Brouillard> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        lire_brouillon(&self.conn, id)
+    }
+
     /// Brouillards, les plus anciens d'abord, par tranches.
     pub fn brouillons(
         &self,
