@@ -339,7 +339,8 @@ export component ContenuBarre inherits VerticalLayout {
 
             menu := ListeMenu {
                 x: 0px;
-                width: zone-menu.width;
+                // Menu trop haut : la barre survolée prend 14 px, les entrées en cèdent 4.
+                width: zone-menu.width - (self.preferred-height > defile.visible-height ? 4px : 0px);
                 page: root.page;
                 choisi(p) => {
                     root.choisi(p);

@@ -152,7 +152,7 @@ def main():
                     "tableau de bord, couleur Prune | Kadenz Indigo", SORTIE / "15-couleur-prune.png")
         # Fenetre basse : la barre de defilement du menu, au repos puis survolee.
         dossier = lancer(temporaire, "tableau-de-bord", 1,
-                         capture((1200, 640), "repos") + ["survol 244 300", "attendre 700", "image survol"])
+                         capture((1200, 640), "repos") + ["survol 236 300", "attendre 700", "image survol"])
         cote_a_cote(Image.open(dossier / "repos.png"), Image.open(dossier / "survol.png"),
                     "fenetre basse 1200x640 : au repos | barre de defilement survolee", SORTIE / "16-menu-bas.png")
     # Vue d'ensemble : les ecrans clairs, a demi-taille, sur deux colonnes.
