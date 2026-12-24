@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::erreur::Erreur;
 
-/// Au moins deux chiffres (article 18), classes 1 à 9. L'ordre est celui du plan.
+/// Au moins deux chiffres (article 18, page 22), classes 1 à 9. L'ordre est celui du plan.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct NumeroCompte(String);

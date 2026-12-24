@@ -1,12 +1,17 @@
 //! Validation : numéro continu par journal et exercice, et chaîne d'empreintes
 //! SHA-256 unique pour le dossier.
 //!
-//! Forme canonique, version 1 : l'étiquette [`ETIQUETTE`], puis chaque champ
-//! dans un ordre fixe. Un texte est précédé de sa longueur en octets (u64 gros
-//! boutiste) ; un nombre tient sur 8 octets gros boutistes ; une date est faite
-//! de trois nombres (année, mois, jour). L'empreinte est le SHA-256 de
-//! l'empreinte précédente suivie de cette forme. La changer rompt les chaînes
-//! déjà écrites.
+//! Forme canonique, version 1, dans cet ordre : le texte `compta-ecriture-1`,
+//! rang, exercice, journal, numéro, date de valeur, date d'enregistrement,
+//! référence de pièce, libellé, origine, auteur, nombre de lignes ; puis pour
+//! chaque ligne : compte, sens (1 débit, 2 crédit), montant, correction (0 si
+//! aucune ; sinon 1, puis exercice, journal et numéro corrigés).
+//!
+//! Un texte est précédé de sa longueur en octets ; un nombre tient sur 8 octets
+//! gros boutistes (le montant et l'année sont signés) ; une date est faite de
+//! trois nombres (année, mois, jour). L'empreinte est le SHA-256 de l'empreinte
+//! précédente (32 octets nuls au début) suivie de cette forme. La changer rompt
+//! les chaînes déjà écrites.
 
 use std::collections::BTreeMap;
 use std::fmt;

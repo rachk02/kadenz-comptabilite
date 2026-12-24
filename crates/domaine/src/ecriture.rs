@@ -190,6 +190,10 @@ impl EcritureControlee {
         if d.lignes.len() < 2 {
             return Err(Erreur::MoinsDeDeuxLignes);
         }
+        // Article 17, 2° (page 21) : au moins deux comptes.
+        if d.lignes.iter().all(|l| l.compte == d.lignes[0].compte) {
+            return Err(Erreur::UnSeulCompte);
+        }
         if d.lignes.iter().any(|l| l.montant == Montant::ZERO) {
             return Err(Erreur::MontantNul);
         }
@@ -321,6 +325,9 @@ impl EcritureValidee {
             return Err(Erreur::CorrectionDUneCorrection);
         }
         let (exercice, date_enregistrement) = calendrier.date_enregistrement(date_valeur)?;
+        if date_enregistrement < self.donnees.date_enregistrement {
+            return Err(Erreur::CorrectionAnterieure);
+        }
         let cible = self.reference();
         let lignes = self
             .lignes()

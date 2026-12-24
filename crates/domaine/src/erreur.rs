@@ -16,6 +16,8 @@ pub enum Erreur {
     CodeVide,
     MentionManquante(&'static str),
     MoinsDeDeuxLignes,
+    UnSeulCompte,
+    CorrectionAnterieure,
     MontantNul,
     MontantNegatif,
     Desequilibre { debit: i64, credit: i64 },
@@ -49,6 +51,8 @@ impl Erreur {
                 MessageCompose::new("Mention obligatoire absente : {}.", &[champ])
             }
             MoinsDeDeuxLignes => m("Une écriture demande au moins deux lignes."),
+            UnSeulCompte => m("Une écriture demande au moins deux comptes différents."),
+            CorrectionAnterieure => m("La correction ne peut pas précéder l'écriture corrigée."),
             MontantNul => m("Une ligne ne peut pas avoir un montant nul."),
             MontantNegatif => m("Un montant négatif est réservé à la correction d'une écriture."),
             Desequilibre { debit, credit } => MessageCompose::new(

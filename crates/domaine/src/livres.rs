@@ -1,4 +1,4 @@
-//! Journal, grand-livre et balance (article 19), recalculés des écritures
+//! Journal, grand-livre et balance (article 19, pages 22 et 23), recalculés des écritures
 //! validées données par l'appelant, qui choisit exercice et dates.
 
 use std::collections::BTreeMap;

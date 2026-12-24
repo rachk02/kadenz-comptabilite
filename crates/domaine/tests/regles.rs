@@ -67,6 +67,13 @@ fn mentions_obligatoires() {
 }
 
 #[test]
+fn deux_comptes_au_moins() {
+    let mut b = brouillard("OD");
+    b.lignes[1].compte = b.lignes[0].compte.clone();
+    assert_eq!(b.controler(&calendrier()), Err(Erreur::UnSeulCompte));
+}
+
+#[test]
 fn numeros_continus_par_journal_et_refus_sans_trou() {
     let mut r = Registre::default();
     let numeros: Vec<u64> = ["VT", "AC", "VT", "VT", "AC"]
@@ -102,6 +109,10 @@ fn correction_limitee_a_l_exercice_et_jamais_deux_niveaux() {
         corriger(&e, jour(2028, 1, 2)),
         Err(Erreur::CorrectionAutreExercice)
     );
+    assert_eq!(
+        corriger(&e, jour(2027, 3, 4)),
+        Err(Erreur::CorrectionAnterieure)
+    );
     let negatif = corriger(&e, jour(2027, 3, 6)).unwrap();
     let negatif = r.valider(negatif, &c).unwrap();
     assert_eq!(
@@ -133,7 +144,12 @@ fn la_chaine_voit_la_premiere_rupture() {
         (r.rang, r.motif)
     };
     // Chaque champ modifié seul.
-    let modifications: [fn(&mut compta_domaine::DonneesEcriture); 9] = [
+    let modifications: [fn(&mut compta_domaine::DonneesEcriture); 11] = [
+        |d| d.lignes[0].compte = NumeroCompte::nouveau("571").unwrap(),
+        |d| {
+            d.lignes[0].sens = Sens::Credit;
+            d.lignes[1].sens = Sens::Debit;
+        },
         |d| d.journal = CodeJournal::nouveau("OD").unwrap(),
         |d| d.exercice = CodeExercice::nouveau("2028").unwrap(),
         |d| d.date_valeur = jour(2027, 3, 4),
@@ -159,6 +175,20 @@ fn la_chaine_voit_la_premiere_rupture() {
             MotifRupture::Empreinte | MotifRupture::Numero
         ));
     }
+    // La citation d'une correction est aussi couverte.
+    let c = calendrier();
+    let negatif = chaine[0]
+        .correction(&c, jour(2027, 3, 6), "COR", "Annulation", "saisie", "Démo")
+        .unwrap();
+    let negatif = r.valider(negatif, &c).unwrap();
+    let mut d = negatif.donnees().clone();
+    for l in &mut d.lignes {
+        l.corrige.as_mut().unwrap().numero = 2;
+    }
+    let mut v = relue.clone();
+    v.push(EcritureValidee::reconstruire(d, negatif.numero(), 5, negatif.empreinte()).unwrap());
+    assert_eq!(rupture(&v, None), (5, MotifRupture::Empreinte));
+
     let mut retiree = relue.clone();
     retiree.remove(1);
     assert_eq!(rupture(&retiree, None), (2, MotifRupture::Rang));
@@ -194,6 +224,25 @@ fn vecteur_de_la_forme_canonique() {
     assert_eq!(
         e.empreinte().to_string(),
         "fd403754a72757b61489cc1bbed9709cec8212b3a98f7f4166d95184f93f8800"
+    );
+    // Correction au rang 2 : empreinte précédente, montants négatifs, citation.
+    let c = calendrier();
+    let mut r = Registre::default();
+    let premiere = valider(&mut r, "VT");
+    let negatif = premiere
+        .correction(
+            &c,
+            jour(2027, 3, 6),
+            "COR n°1",
+            "Annulation « œuvre »",
+            "saisie",
+            "Démo",
+        )
+        .unwrap();
+    let negatif = r.valider(negatif, &c).unwrap();
+    assert_eq!(
+        negatif.empreinte().to_string(),
+        "3f7194806b7a41d903f73051278e383b7b3309dec0769f5780748ed0b47828bf"
     );
     assert_eq!(
         Empreinte::depuis_hexa(&e.empreinte().to_string()),

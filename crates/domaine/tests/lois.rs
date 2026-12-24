@@ -20,9 +20,10 @@ fn calendrier() -> Calendrier {
     Calendrier::nouveau(vec![exercice]).unwrap()
 }
 
+const COMPTES: [&str; 7] = ["101", "4011", "4111", "4431", "521", "571", "701"];
+
 fn compte() -> impl Strategy<Value = NumeroCompte> {
-    prop::sample::select(vec!["101", "4011", "4111", "4431", "521", "571", "701"])
-        .prop_map(|n| NumeroCompte::nouveau(n).unwrap())
+    prop::sample::select(COMPTES.to_vec()).prop_map(|n| NumeroCompte::nouveau(n).unwrap())
 }
 
 /// Texte avec accents, symboles français et espaces insécables.
@@ -46,32 +47,32 @@ fn brouillard(lignes: Vec<Ligne>, journal: &str, mois: u32, texte: String) -> Br
 /// d'un autre, puis les lignes d'un sens parfois regroupées.
 fn equilibre() -> impl Strategy<Value = Brouillard> {
     (
-        prop::collection::vec((compte(), compte(), 1..1_000_000_000_000_i64), 1..6),
+        prop::collection::vec((0..7_usize, 1..7_usize, 1..1_000_000_000_000_i64), 1..6),
         any::<bool>(),
-        compte(),
+        1..7_usize,
         prop::sample::select(vec!["VT", "AC", "OD"]),
         1..=12_u32,
         texte(),
     )
         .prop_map(|(paires, grouper, contrepartie, journal, mois, texte)| {
+            // Le crédit est décalé du débit : toujours deux comptes différents.
+            let compte = |i: usize| NumeroCompte::nouveau(COMPTES[i % 7]).unwrap();
             let mut lignes = Vec::new();
-            for (debit, credit, montant) in &paires {
+            for &(debit, ecart, montant) in &paires {
                 lignes.push(Ligne::new(
-                    debit.clone(),
+                    compte(debit),
                     Sens::Debit,
-                    Montant::new(*montant),
+                    Montant::new(montant),
                 ));
                 if !grouper {
-                    lignes.push(Ligne::new(
-                        credit.clone(),
-                        Sens::Credit,
-                        Montant::new(*montant),
-                    ));
+                    let credit = compte(debit + ecart);
+                    lignes.push(Ligne::new(credit, Sens::Credit, Montant::new(montant)));
                 }
             }
             if grouper {
                 let total = paires.iter().map(|p| p.2).sum();
-                lignes.push(Ligne::new(contrepartie, Sens::Credit, Montant::new(total)));
+                let autre = compte(paires[0].0 + contrepartie);
+                lignes.push(Ligne::new(autre, Sens::Credit, Montant::new(total)));
             }
             brouillard(lignes, journal, mois, texte)
         })
@@ -113,6 +114,7 @@ proptest! {
                 .map(|l| i128::from(l.montant.unites())).sum()
         };
         let juste = b.lignes.len() >= 2
+            && b.lignes.iter().any(|l| l.compte != b.lignes[0].compte)
             && b.lignes.iter().all(|l| l.montant.unites() > 0)
             && total(Sens::Debit) == total(Sens::Credit)
             && total(Sens::Debit) <= i128::from(i64::MAX);
@@ -175,7 +177,17 @@ proptest! {
 
 #[test]
 fn un_total_trop_grand_est_une_erreur() {
-    let ligne = |sens, m| Ligne::new(NumeroCompte::nouveau("571").unwrap(), sens, Montant::new(m));
+    let ligne = |sens, m| {
+        let compte = match sens {
+            Sens::Debit => "571",
+            Sens::Credit => "701",
+        };
+        Ligne::new(
+            NumeroCompte::nouveau(compte).unwrap(),
+            sens,
+            Montant::new(m),
+        )
+    };
     let b = brouillard(
         vec![
             ligne(Sens::Debit, i64::MAX),
