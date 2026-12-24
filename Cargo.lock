@@ -811,6 +811,8 @@ name = "compta-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "compta-domaine",
+ "compta-stockage",
  "png",
  "raw-window-handle",
  "serde_json",

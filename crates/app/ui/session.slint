@@ -1,0 +1,112 @@
+// Le dossier ouvert vu par l'interface : écran courant, données lues et demandes
+// envoyées à l'application (session.rs). Base, fichiers et hachage se font hors
+// du fil de l'interface.
+
+export enum Ecran {
+    attente,
+    assistant,
+    choix,
+    connexion,
+    application,
+}
+
+// Saisie du premier lancement.
+export struct Saisie {
+    raison: string,
+    forme: string,
+    adresse: string,
+    rccm: string,
+    ifu: string,
+    debut: string,
+    fin: string,
+    nom: string,
+    identifiant: string,
+    mot-de-passe: string,
+    confirmation: string,
+    dossier: string,
+    mdp-sauvegarde: string,
+    confirmation-sauvegarde: string,
+}
+
+// Un message par champ, vide quand il n'y a rien à dire.
+export struct Erreurs {
+    raison: string,
+    debut: string,
+    fin: string,
+    nom: string,
+    identifiant: string,
+    mot-de-passe: string,
+    confirmation: string,
+    dossier: string,
+    mdp-sauvegarde: string,
+    confirmation-sauvegarde: string,
+    general: string,
+}
+
+export struct DossierListe {
+    identifiant: string,
+    nom: string,
+    // Raison pour laquelle le dossier ne s'ouvre pas.
+    erreur: string,
+}
+
+export struct Compte {
+    nom: string,
+    identifiant: string,
+    role: string,
+}
+
+// Fiche et cadre comptable du dossier ouvert, à lire.
+export struct Entreprise {
+    raison: string,
+    forme: string,
+    adresse: string,
+    rccm: string,
+    ifu: string,
+    pays: string,
+    monnaie: string,
+    systeme: string,
+    exercice: string,
+    sauvegardes: string,
+    // Emplacement choisi, au-dessus du dossier de l'entreprise.
+    emplacement: string,
+    derniere: string,
+}
+
+export global SessionApi {
+    in-out property <Ecran> ecran: Ecran.attente;
+    // Un travail est en cours : les boutons attendent.
+    in-out property <bool> occupe;
+    in-out property <Erreurs> erreurs;
+    in-out property <int> etape;
+    // Le dossier est écrit, seule la sauvegarde reste à régler.
+    in-out property <bool> dossier-cree;
+    in-out property <[DossierListe]> dossiers;
+    in-out property <string> nom-entreprise;
+    in-out property <Entreprise> entreprise;
+    in-out property <[Compte]> comptes;
+    // Sauvegardes : ce qui empêche qu'elles se fassent, droit du compte, et
+    // résultat de la dernière demande.
+    in-out property <string> alerte-sauvegarde;
+    in-out property <bool> peut-sauvegarder;
+    in-out property <bool> sauvegarde-prete;
+    in-out property <string> retour-sauvegarde;
+    in-out property <bool> retour-erreur;
+    callback regler-sauvegardes(string, string, string);
+    callback sauvegarder();
+    in property <string> exercice-debut;
+    in property <string> exercice-fin;
+    // Pays, monnaie et système des dossiers créés par cette version.
+    in property <string> pays;
+    in property <string> monnaie;
+    in property <string> systeme;
+
+    callback suivant(Saisie);
+    callback precedent();
+    callback terminer(Saisie);
+    callback nouveau-dossier();
+    callback choisir(string);
+    callback changer-dossier();
+    callback connecter(string, string);
+    callback deconnecter();
+}

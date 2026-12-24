@@ -10,13 +10,15 @@ PRINCIPAL = Path(subprocess.run(
 EXE = Path(os.environ.get("CARGO_TARGET_DIR", RACINE / "target")) / "debug" / "compta-app.exe"
 
 
-def lancer(temporaire, page, mode, ordres, animations=False, couleur=0):
-    """Un lancement sur un dossier de donnees neuf ; rend le dossier du pilote (images)."""
+def lancer(temporaire, page, mode, ordres, animations=False, couleur=0, conserver=False, navigation=1):
+    """Un lancement sur un dossier de donnees neuf, ou garde du precedent avec `conserver` ;
+    rend le dossier du pilote (images). `page` vide : le vrai parcours, sans page imposee."""
     donnees, pilote = temporaire / "donnees", temporaire / "pilote"
     for d in (donnees, pilote):
-        shutil.rmtree(d, ignore_errors=True)
-        d.mkdir()
-    reglage = {"mode": mode, "animations": animations, "couleur": couleur}
+        if not (conserver and d == donnees):
+            shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(exist_ok=True)
+    reglage = {"mode": mode, "animations": animations, "couleur": couleur, "navigation": navigation}
     (donnees / "affichage.json").write_text(json.dumps(reglage), encoding="utf-8")
     (pilote / "ordres.txt").write_text("\n".join(ordres + ["fin", ""]), encoding="utf-8")
     env = dict(os.environ, COMPTA_DONNEES=str(donnees), COMPTA_ESSAI_PILOTE=str(pilote), COMPTA_ESSAI_PAGE=page)

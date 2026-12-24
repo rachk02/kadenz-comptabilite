@@ -1,0 +1,638 @@
+// Écrans d'avant l'application : premier lancement, choix du dossier et connexion.
+// Repris d'assistant.slint et de connexion.slint de Kadenz (docs/origine-kadenz.md).
+import { Affichage, Apparition, Bouton, Champ, ChampLigne, Feuille, FondCadre, MessageErreur, Rangee, Theme } from "composants.slint";
+import { CorpsReglage, Groupe, Reglage, ReglageValeur } from "reglage.slint";
+import { Ecran, Saisie, SessionApi } from "session.slint";
+import { Produit } from "produit.slint";
+
+// Ligne de saisie de l'assistant : l'erreur du champ prend la place de l'explication.
+component LigneChamp inherits Reglage {
+    in property <string> aide;
+    in property <string> erreur;
+    in property <bool> secret;
+    in property <bool> premier;
+    in-out property <string> valeur <=> saisie.text;
+    callback valide();
+
+    note: root.erreur != "" ? root.erreur : root.aide;
+    couleur-note: root.erreur != "" ? Theme.erreur : Theme.texte-secondaire;
+
+    saisie := ChampLigne {
+        width: min(300px, root.width * 0.55);
+        input-type: root.secret ? InputType.password : InputType.text;
+        accepted => {
+            root.valide();
+        }
+        init => {
+            if (root.premier) {
+                self.focus();
+            }
+        }
+    }
+}
+
+// Marque en tête d'écran : l'icône et le nom du produit.
+component Marque inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: Theme.rangee-debut;
+
+    Image {
+        width: 26px;
+        height: 26px;
+        source: @image-url("icones/kadenz-icone.svg");
+    }
+
+    Text {
+        vertical-alignment: center;
+        text: Produit.nom;
+        font-size: Theme.taille-nom;
+        font-weight: 700;
+        color: Theme.texte;
+    }
+}
+
+component EcranAssistant inherits Rectangle {
+    // Vrai s'il existe déjà un dossier : la première étape permet de revenir.
+    property <bool> autres: SessionApi.dossiers.length > 0;
+    property <[string]> etapes: [@tr("Entreprise"), @tr("Exercice"), @tr("Administrateur"), @tr("Sauvegardes"), @tr("Récapitulatif")];
+
+    property <string> raison;
+    property <string> forme;
+    property <string> adresse;
+    property <string> rccm;
+    property <string> ifu;
+    property <string> debut: SessionApi.exercice-debut;
+    property <string> fin: SessionApi.exercice-fin;
+    property <string> nom;
+    property <string> identifiant;
+    property <string> mot-de-passe;
+    property <string> confirmation;
+    property <string> dossier;
+    property <string> mdp-sauvegarde;
+    property <string> confirmation-sauvegarde;
+
+    function saisie() -> Saisie {
+        return {
+            raison: root.raison,
+            forme: root.forme,
+            adresse: root.adresse,
+            rccm: root.rccm,
+            ifu: root.ifu,
+            debut: root.debut,
+            fin: root.fin,
+            nom: root.nom,
+            identifiant: root.identifiant,
+            mot-de-passe: root.mot-de-passe,
+            confirmation: root.confirmation,
+            dossier: root.dossier,
+            mdp-sauvegarde: root.mdp-sauvegarde,
+            confirmation-sauvegarde: root.confirmation-sauvegarde,
+        };
+    }
+
+    function suivant() {
+        SessionApi.suivant(root.saisie());
+    }
+
+    function introduction(e: int) -> string {
+        if (e == 2) {
+            return @tr("Ce compte administre l'installation : utilisateurs, droits, sauvegardes.");
+        }
+        if (e == 3) {
+            return @tr("Sans ce mot de passe, aucune sauvegarde ne peut être restaurée, et l'éditeur ne peut pas le retrouver : notez-le en lieu sûr.");
+        }
+        return "";
+    }
+
+    FondCadre { }
+
+    Rangee {
+        remplit: true;
+
+        VerticalLayout {
+            width: 240px;
+            padding: 10px;
+            padding-top: 20px;
+            spacing: 2px;
+            alignment: start;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-bottom: 26px;
+
+                Marque { }
+            }
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-bottom: 6px;
+
+                Text {
+                    horizontal-alignment: Theme.debut;
+                    text: root.autres ? @tr("Nouveau dossier") : @tr("Première installation");
+                    font-size: Theme.taille-petite;
+                    font-weight: 500;
+                    color: Theme.texte-secondaire;
+                    wrap: word-wrap;
+                }
+            }
+
+            for libelle[i] in root.etapes: Rectangle {
+                height: 32px;
+                border-radius: Theme.rayon;
+                background: i == SessionApi.etape ? Theme.surface : Theme.surface.with-alpha(0);
+                animate background { duration: Affichage.duree-longue; easing: ease-out; }
+
+                // Numéro de l'étape, puis une coche quand elle est faite.
+                Rectangle {
+                    x: Theme.rtl ? parent.width - self.width - 9px : 9px;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: i <= SessionApi.etape ? Theme.accent : Theme.piste.with-alpha(0.6);
+                    animate background { duration: Affichage.duree-longue; }
+
+                    if i < SessionApi.etape: Image {
+                        width: 14px;
+                        height: 14px;
+                        source: @image-url("icones/actions/valider.svg");
+                        colorize: Theme.texte-sur-accent;
+                    }
+
+                    if i >= SessionApi.etape: Text {
+                        text: i + 1;
+                        font-size: Theme.taille-petite;
+                        font-weight: 500;
+                        color: i == SessionApi.etape ? Theme.texte-sur-accent : Theme.texte;
+                    }
+                }
+
+                Text {
+                    x: Theme.rtl ? 8px : 38px;
+                    width: parent.width - 46px;
+                    horizontal-alignment: Theme.debut;
+                    vertical-alignment: center;
+                    text: libelle;
+                    font-size: Theme.taille-menu;
+                    font-weight: i == SessionApi.etape ? 500 : 400;
+                    color: i <= SessionApi.etape ? Theme.texte : Theme.texte-secondaire;
+                    overflow: elide;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 8px;
+            padding-top: 40px;
+            padding-left: Theme.rtl ? 8px : 0px;
+            padding-right: Theme.rtl ? 0px : 8px;
+
+            Feuille {
+                vertical-stretch: 1;
+
+                // Recréée à chaque étape : la page repart du haut et arrive en fondu.
+                for e in [SessionApi.etape]: Apparition {
+                    width: parent.width;
+                    height: parent.height - 66px;
+                    y: 0px;
+
+                    CorpsReglage {
+                        titre: root.etapes[e];
+                        texte: root.introduction(e);
+
+                        if e == 0: Groupe {
+                            titre: @tr("Coordonnées");
+
+                            LigneChamp {
+                                titre: @tr("Nom de l'entreprise");
+                                aide: @tr("Obligatoire.");
+                                erreur: SessionApi.erreurs.raison;
+                                premier: true;
+                                valeur <=> root.raison;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Forme juridique");
+                                valeur <=> root.forme;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Adresse / boîte postale");
+                                valeur <=> root.adresse;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("RCCM");
+                                valeur <=> root.rccm;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("IFU");
+                                valeur <=> root.ifu;
+                                valide => { root.suivant(); }
+                            }
+                        }
+
+                        if e == 1: Groupe {
+                            titre: @tr("Dossier");
+
+                            ReglageValeur {
+                                titre: @tr("Pays");
+                                valeur: SessionApi.pays;
+                            }
+                            ReglageValeur {
+                                titre: @tr("Monnaie");
+                                valeur: SessionApi.monnaie;
+                            }
+                            ReglageValeur {
+                                titre: @tr("Système comptable");
+                                valeur: SessionApi.systeme;
+                            }
+                        }
+
+                        if e == 1: Groupe {
+                            titre: @tr("Premier exercice");
+
+                            LigneChamp {
+                                titre: @tr("Début");
+                                aide: @tr("JJ/MM/AAAA");
+                                erreur: SessionApi.erreurs.debut;
+                                premier: true;
+                                valeur <=> root.debut;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Fin");
+                                aide: @tr("JJ/MM/AAAA");
+                                erreur: SessionApi.erreurs.fin;
+                                valeur <=> root.fin;
+                                valide => { root.suivant(); }
+                            }
+                        }
+
+                        if e == 2: Groupe {
+                            titre: @tr("Compte");
+
+                            LigneChamp {
+                                titre: @tr("Nom complet");
+                                erreur: SessionApi.erreurs.nom;
+                                premier: true;
+                                valeur <=> root.nom;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Identifiant de connexion");
+                                erreur: SessionApi.erreurs.identifiant;
+                                valeur <=> root.identifiant;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Mot de passe");
+                                aide: @tr("8 caractères au moins.");
+                                erreur: SessionApi.erreurs.mot-de-passe;
+                                secret: true;
+                                valeur <=> root.mot-de-passe;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Confirmation du mot de passe");
+                                erreur: SessionApi.erreurs.confirmation;
+                                secret: true;
+                                valeur <=> root.confirmation;
+                                valide => { root.suivant(); }
+                            }
+                        }
+
+                        if e == 3: Groupe {
+                            titre: @tr("Sauvegardes");
+                            note: @tr("Un dossier au nom de l'entreprise y est créé.");
+
+                            LigneChamp {
+                                titre: @tr("Dossier des sauvegardes");
+                                aide: @tr("De préférence sur un autre disque (externe ou partage réseau).");
+                                erreur: SessionApi.erreurs.dossier;
+                                premier: true;
+                                valeur <=> root.dossier;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Mot de passe des sauvegardes");
+                                aide: @tr("8 caractères au moins.");
+                                erreur: SessionApi.erreurs.mdp-sauvegarde;
+                                secret: true;
+                                valeur <=> root.mdp-sauvegarde;
+                                valide => { root.suivant(); }
+                            }
+                            LigneChamp {
+                                titre: @tr("Confirmation du mot de passe");
+                                erreur: SessionApi.erreurs.confirmation-sauvegarde;
+                                secret: true;
+                                valeur <=> root.confirmation-sauvegarde;
+                                valide => { root.suivant(); }
+                            }
+                        }
+
+                        if e == 4: Groupe {
+                            ReglageValeur {
+                                titre: @tr("Entreprise");
+                                valeur: root.raison;
+                            }
+                            ReglageValeur {
+                                titre: @tr("Pays");
+                                valeur: SessionApi.pays + ", " + SessionApi.monnaie;
+                            }
+                            ReglageValeur {
+                                titre: @tr("Système comptable");
+                                valeur: SessionApi.systeme;
+                            }
+                            ReglageValeur {
+                                titre: @tr("Premier exercice");
+                                valeur: @tr("du {} au {}", root.debut, root.fin);
+                            }
+                            ReglageValeur {
+                                titre: @tr("Administrateur");
+                                valeur: root.nom + " (" + root.identifiant + ")";
+                            }
+                            ReglageValeur {
+                                titre: @tr("Sauvegardes");
+                                valeur: root.dossier;
+                            }
+                        }
+
+                        if SessionApi.erreurs.general != "": VerticalLayout {
+                            padding-top: 16px;
+
+                            MessageErreur {
+                                text: SessionApi.erreurs.general;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 66px;
+                    height: 1px;
+                    background: Theme.bordure;
+                }
+
+                Rangee {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 50px;
+                    width: max(280px, min(680px, parent.width - 64px));
+                    height: 34px;
+                    spacing: 8px;
+
+                    if SessionApi.etape > 0 && !SessionApi.dossier-cree: Bouton {
+                        text: @tr("Précédent");
+                        enabled: !SessionApi.occupe;
+                        clicked => {
+                            SessionApi.precedent();
+                        }
+                    }
+
+                    if SessionApi.etape == 0 && root.autres: Bouton {
+                        text: @tr("Revenir");
+                        clicked => {
+                            SessionApi.changer-dossier();
+                        }
+                    }
+
+                    Rectangle { }
+
+                    if SessionApi.etape < root.etapes.length - 1: Bouton {
+                        text: @tr("Suivant");
+                        enabled: !SessionApi.occupe;
+                        primary: true;
+                        clicked => {
+                            root.suivant();
+                        }
+                    }
+
+                    if SessionApi.etape == root.etapes.length - 1: Bouton {
+                        text: SessionApi.occupe ? @tr("Installation en cours…") : @tr("Terminer l'installation");
+                        enabled: !SessionApi.occupe;
+                        primary: true;
+                        clicked => {
+                            SessionApi.terminer(root.saisie());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Cadre à grain, carte centrée avec la marque en tête, version en bas du cadre.
+component EcranCarte inherits Rectangle {
+    in property <string> version-logiciel;
+    FondCadre { }
+
+    // Apparition de Kadenz, sur la carte seule : le cadre reste en place.
+    Apparition {
+        depart: 10px;
+
+    Rectangle {
+        width: min(420px, root.width - 48px);
+        height: min(contenu.preferred-height, root.height - 64px);
+        y: (parent.height - self.height) / 2;
+        background: Theme.fond;
+        border-radius: Theme.rayon-grand;
+        border-width: 1px;
+        border-color: Theme.contour;
+        clip: true;
+
+        contenu := VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding: 32px;
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                padding-bottom: 28px;
+
+                Marque { }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                @children
+            }
+        }
+    }
+    }
+
+    if root.version-logiciel != "": Text {
+        y: root.height - 26px;
+        width: 100%;
+        height: 16px;
+        horizontal-alignment: center;
+        text: @tr("Version {}", root.version-logiciel);
+        color: Theme.texte-secondaire;
+        font-size: Theme.taille-petite;
+    }
+}
+
+component SurTitre inherits Text {
+    horizontal-alignment: Theme.debut;
+    font-size: Theme.taille-courante;
+    font-weight: 500;
+    color: Theme.texte-secondaire;
+}
+
+component GrandTitre inherits Text {
+    horizontal-alignment: Theme.debut;
+    font-family: Theme.police-titre;
+    font-size: Theme.taille-titre;
+    font-weight: 700;
+    color: Theme.texte;
+    wrap: word-wrap;
+}
+
+component EcranConnexion inherits EcranCarte {
+    property <string> identifiant;
+    property <string> mot-de-passe;
+
+    function valider() {
+        SessionApi.connecter(root.identifiant, root.mot-de-passe);
+    }
+
+    VerticalLayout {
+        alignment: start;
+
+        SurTitre {
+            text: @tr("Connexion");
+        }
+
+        Rectangle { height: 4px; }
+
+        GrandTitre {
+            text: SessionApi.nom-entreprise;
+        }
+
+        Rectangle { height: 24px; }
+
+        VerticalLayout {
+            spacing: 14px;
+
+            premier := Champ {
+                libelle: @tr("Identifiant");
+                valeur <=> root.identifiant;
+                valide => {
+                    root.valider();
+                }
+                init => {
+                    self.saisir();
+                }
+            }
+
+            Champ {
+                libelle: @tr("Mot de passe");
+                secret: true;
+                valeur <=> root.mot-de-passe;
+                valide => {
+                    root.valider();
+                }
+            }
+
+            if SessionApi.erreurs.general != "": MessageErreur {
+                text: SessionApi.erreurs.general;
+            }
+        }
+
+        Rectangle { height: 22px; }
+
+        VerticalLayout {
+            spacing: 8px;
+
+            Bouton {
+                text: @tr("Se connecter");
+                primary: true;
+                enabled: !SessionApi.occupe;
+                clicked => {
+                    root.valider();
+                }
+            }
+
+            Bouton {
+                text: @tr("Changer de dossier");
+                enabled: !SessionApi.occupe;
+                clicked => {
+                    SessionApi.changer-dossier();
+                }
+            }
+        }
+    }
+}
+
+component EcranChoix inherits EcranCarte {
+    VerticalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        GrandTitre {
+            text: @tr("Choisir un dossier");
+        }
+
+        Rectangle { height: 8px; }
+
+        for d in SessionApi.dossiers: VerticalLayout {
+            spacing: 4px;
+
+            Bouton {
+                text: d.nom;
+                enabled: d.erreur == "" && !SessionApi.occupe;
+                clicked => {
+                    SessionApi.choisir(d.identifiant);
+                }
+            }
+
+            if d.erreur != "": MessageErreur {
+                text: d.erreur;
+            }
+        }
+
+        if SessionApi.erreurs.general != "": MessageErreur {
+            text: SessionApi.erreurs.general;
+        }
+
+        Rectangle { height: 8px; }
+
+        // Liste illisible ou vide : la relire.
+        if SessionApi.dossiers.length == 0: Bouton {
+            text: @tr("Réessayer");
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.changer-dossier();
+            }
+        }
+
+        Bouton {
+            text: @tr("Nouveau dossier");
+            primary: true;
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.nouveau-dossier();
+            }
+        }
+    }
+}
+
+// L'écran courant tant que l'application n'est pas ouverte.
+export component Accueil inherits Rectangle {
+    in property <string> version-logiciel;
+
+    if SessionApi.ecran == Ecran.attente: FondCadre { }
+
+    if SessionApi.ecran == Ecran.assistant: EcranAssistant { }
+
+    if SessionApi.ecran == Ecran.choix: EcranChoix {
+        version-logiciel: root.version-logiciel;
+    }
+
+    if SessionApi.ecran == Ecran.connexion: EcranConnexion {
+        version-logiciel: root.version-logiciel;
+    }
+}

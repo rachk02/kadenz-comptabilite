@@ -401,7 +401,8 @@ export component ChampLigne inherits Rectangle {
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.texte-sur-accent;
         accessible-role: text-input;
-        accessible-value: self.text;
+        // Un mot de passe ne sort pas par l'accessibilité.
+        accessible-value: self.input-type == InputType.password ? "" : self.text;
         accessible-placeholder-text: root.placeholder-text;
         edited => {
             root.edited(self.text);
@@ -461,6 +462,11 @@ export component Champ inherits VerticalLayout {
     in-out property <string> valeur <=> saisie.text;
     callback modifie(string);
     callback valide();
+
+    // Donne le clavier au champ (premier champ d'un écran).
+    public function saisir() {
+        saisie.focus();
+    }
 
     spacing: 4px;
 
@@ -996,17 +1002,25 @@ export component ElementNavigation inherits Rectangle {
 export component Apparition inherits Rectangle {
     in property <length> depart: 8px;
     property <bool> montre: false;
+    // Animations coupées : en place dès la première image.
+    property <bool> en-place: root.montre || !Affichage.animations;
 
-    init => {
-        root.montre = true;
+    // Écart avec Kadenz (docs/origine-kadenz.md) : posé dans `init`, l'état de départ
+    // n'est jamais dessiné et rien ne bouge. Il l'est après la première image.
+    Timer {
+        interval: 16ms;
+        running: !root.montre;
+        triggered => {
+            root.montre = true;
+        }
     }
 
     Rectangle {
         x: 0px;
-        y: root.montre ? 0px : root.depart;
+        y: root.en-place ? 0px : root.depart;
         width: root.width;
         height: root.height;
-        opacity: root.montre ? 1 : 0;
+        opacity: root.en-place ? 1 : 0;
         animate y { duration: Affichage.duree-longue; easing: ease-out; }
         animate opacity { duration: Affichage.duree; easing: ease-out; }
 
@@ -1020,17 +1034,25 @@ export component Glissement inherits Rectangle {
     in property <bool> depuis-la-fin: false;
     in property <length> depart: 16px;
     property <bool> montre: false;
+    // Animations coupées : en place dès la première image.
+    property <bool> en-place: root.montre || !Affichage.animations;
 
-    init => {
-        root.montre = true;
+    // Écart avec Kadenz (docs/origine-kadenz.md) : posé dans `init`, l'état de départ
+    // n'est jamais dessiné et rien ne bouge. Il l'est après la première image.
+    Timer {
+        interval: 16ms;
+        running: !root.montre;
+        triggered => {
+            root.montre = true;
+        }
     }
 
     Rectangle {
-        x: root.montre ? 0px : root.depuis-la-fin != Theme.rtl ? root.depart : -root.depart;
+        x: root.en-place ? 0px : root.depuis-la-fin != Theme.rtl ? root.depart : -root.depart;
         y: 0px;
         width: root.width;
         height: root.height;
-        opacity: root.montre ? 1 : 0;
+        opacity: root.en-place ? 1 : 0;
         animate x { duration: Affichage.duree-longue; easing: ease-out; }
         animate opacity { duration: Affichage.duree; easing: ease-out; }
 

@@ -122,3 +122,20 @@ fn les_icones_citees_existent_et_toutes_sont_utilisees() {
     assert!(absentes.is_empty(), "icônes citées absentes : {absentes:?}");
     assert!(inutiles.is_empty(), "icônes inutilisées : {inutiles:?}");
 }
+
+#[test]
+fn un_mot_de_passe_ne_sort_pas_par_l_accessibilite() {
+    let texte = std::fs::read_to_string(ui().join(THEME)).unwrap();
+    // Le seul champ à pouvoir être secret.
+    let champ = texte
+        .split("component ChampLigne ")
+        .nth(1)
+        .unwrap_or_default();
+    let champ = champ.split("export component ").next().unwrap_or_default();
+    assert!(!champ.contains("accessible-value: self.text;"));
+    assert!(
+        champ.contains(
+            "accessible-value: self.input-type == InputType.password ? \"\" : self.text;"
+        )
+    );
+}
