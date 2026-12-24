@@ -32,6 +32,12 @@ csv = "1.4.0"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.10.9"
+# Éditions PDF et Excel ; rustybuzz à la même version que celle de krilla.
+krilla = "0.8.2"
+rustybuzz = "0.20.1"
+rust_xlsxwriter = { version = "0.102.0", features = ["chrono"] }
+# Essais seulement : relecture des classeurs.
+calamine = "0.38.0"
 # Essais de propriétés seulement.
 proptest = { version = "1", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
