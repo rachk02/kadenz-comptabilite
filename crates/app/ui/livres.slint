@@ -1,0 +1,748 @@
+// Écrans des livres (J6) : Journaux, Grand-livre et Balance. Tableau repris de
+// tableau.slint de Kadenz (hauteurs, filets, survol, clavier), avec des lignes servies
+// par tranches et une ligne de totaux fixe.
+import { ListView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+import { Infobulle } from "navigation.slint";
+import { Affichage, Bouton, ChampLigne, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente } from "composants.slint";
+
+// Une ligne de tableau : ses cellules, et `fort` pour un intertitre ou un total.
+export struct RangeeUi {
+    cellules: [string],
+    fort: bool,
+}
+
+// Une colonne : `champ` est le rang de la cellule montrée ; largeur 0 : la colonne
+// prend la place restante.
+export struct ColonneUi {
+    titre: string,
+    champ: int,
+    largeur: int,
+    nombre: bool,
+}
+
+export struct LigneFicheUi {
+    compte: string,
+    libelle: string,
+    debit: string,
+    credit: string,
+}
+
+export global LivresApi {
+    // Choix communs aux trois écrans.
+    in property <[string]> exercices;
+    in-out property <int> exercice: -1;
+    in property <[string]> periodes;
+    in-out property <int> periode: 0;
+    in property <[string]> journaux;
+    in-out property <int> journal: 0;
+    // Onglet des Journaux (0 écritures, 1 centralisation) et de la Balance (0 générale,
+    // 1 comptes de tiers).
+    in-out property <int> onglet-journaux: 0;
+    in-out property <int> onglet-balance: 0;
+    // Début de numéro de compte cherché dans le Grand-livre.
+    in-out property <string> compte-cherche;
+    // Compte ouvert depuis la Balance ; vide : la balance.
+    in-out property <string> compte-ouvert;
+
+    // Vues : 0 journal, 1 grand-livre, 2 balance, 3 compte, 4 centralisation.
+    in property <[RangeeUi]> journal-lignes;
+    in property <[RangeeUi]> grand-livre-lignes;
+    in property <[RangeeUi]> balance-lignes;
+    in property <[RangeeUi]> compte-lignes;
+    in property <[RangeeUi]> centralisation-lignes;
+    in property <[[string]]> totaux;
+    in property <[string]> resumes;
+    in property <[int]> nombres;
+    // Position et ligne choisie de chaque vue, gardées d'une visite à l'autre.
+    in-out property <int> journal-choisie: -1;
+    in-out property <int> grand-livre-choisie: -1;
+    in-out property <int> balance-choisie: -1;
+    in-out property <int> compte-choisie: -1;
+    in-out property <int> centralisation-choisie: -1;
+    in-out property <length> journal-defile;
+    in-out property <length> grand-livre-defile;
+    in-out property <length> balance-defile;
+    in-out property <length> compte-defile;
+    in-out property <length> centralisation-defile;
+
+    in property <bool> occupe;
+    in property <string> erreur;
+
+    // Fiche d'une écriture, à côté de la liste.
+    in property <bool> fiche-ouverte;
+    in property <string> fiche-titre;
+    in property <[string]> fiche-infos;
+    in property <[LigneFicheUi]> fiche-lignes;
+    in property <string> fiche-total;
+
+    // Relit la vue (entrée sur un écran, choix changé, nouvel essai).
+    callback afficher(vue: int);
+    callback ouvrir(vue: int, ligne: int);
+    callback fermer-fiche();
+    callback oublier();
+}
+
+component Cellule inherits Rectangle {
+    in property <ColonneUi> colonne;
+    in property <string> texte;
+    in property <bool> fort;
+    in property <bool> premiere;
+    in property <bool> derniere;
+
+    min-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 120px;
+    max-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 100000px;
+    preferred-width: self.min-width;
+    horizontal-stretch: root.colonne.largeur > 0 ? 0 : 1;
+    clip: true;
+
+    Text {
+        x: root.premiere ? 10px : 6px;
+        width: parent.width - (root.premiere ? 10px : 6px) - (root.derniere ? 10px : 6px);
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: root.colonne.nombre ? Theme.fin : Theme.debut;
+        text: root.texte;
+        font-weight: root.fort ? 700 : 400;
+        font-size: root.colonne.nombre ? Theme.taille-petite : Theme.taille-courante;
+        color: Theme.texte;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}
+
+component Tableau inherits Rectangle {
+    in property <[ColonneUi]> colonnes;
+    in property <[RangeeUi]> lignes;
+    in property <[string]> totaux;
+    in property <int> nombre;
+    in property <string> vide;
+    in-out property <int> choisie;
+    in-out property <length> defile;
+    // Au clavier, la fiche ouverte suit la ligne.
+    in property <bool> suit;
+    callback ouvrir(int);
+
+    property <length> hauteur-ligne: 40px;
+    property <int> par-page: max(1, floor(liste.visible-height / root.hauteur-ligne));
+    property <bool> au-clavier;
+
+    function montrer(rang: int) {
+        if (root.nombre == 0) {
+            return;
+        }
+        root.choisie = clamp(rang, 0, root.nombre - 1);
+        if (root.choisie * root.hauteur-ligne + liste.content-y < 0) {
+            liste.content-y = -root.choisie * root.hauteur-ligne;
+        }
+        if ((root.choisie + 1) * root.hauteur-ligne + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (root.choisie + 1) * root.hauteur-ligne;
+        }
+        if (root.suit) {
+            root.ouvrir(root.choisie);
+        }
+    }
+
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    accessible-role: table;
+    forward-focus: clavier;
+
+    VerticalLayout {
+        Rectangle {
+            height: 40px;
+
+            HorizontalLayout {
+                for c[i] in root.colonnes: Cellule {
+                    colonne: c;
+                    texte: c.titre;
+                    premiere: i == 0;
+                    derniere: i == root.colonnes.length - 1;
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.bordure;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            liste := ListView {
+                content-y <=> root.defile;
+
+                for ligne[idx] in root.lignes: Rectangle {
+                    height: root.hauteur-ligne;
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.fond-discret;
+                    }
+
+                    Rectangle {
+                        y: 0px;
+                        height: parent.height - 1px;
+                        border-radius: Theme.rayon;
+                        background: idx == root.choisie ? Theme.accent-survol : zone.pressed ? Theme.doux-survol : zone.has-hover ? Theme.fond-lateral : transparent;
+                        animate background { duration: Affichage.duree / 2; }
+                    }
+
+                    zone := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            clavier.focus();
+                            root.au-clavier = false;
+                            root.choisie = idx;
+                            root.ouvrir(idx);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        for c[i] in root.colonnes: Cellule {
+                            colonne: c;
+                            texte: c.champ < ligne.cellules.length ? ligne.cellules[c.champ] : "";
+                            fort: ligne.fort;
+                            premiere: i == 0;
+                            derniere: i == root.colonnes.length - 1;
+                        }
+                    }
+                }
+            }
+
+            if root.nombre == 0 && root.vide != "": Text {
+                x: 24px;
+                width: parent.width - 48px;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.vide;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+        }
+
+        // Totaux fixes, sous les mêmes colonnes.
+        if root.totaux.length > 0: Rectangle {
+            height: 40px;
+            background: Theme.surface;
+
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: Theme.bordure;
+            }
+
+            HorizontalLayout {
+                for c[i] in root.colonnes: Cellule {
+                    colonne: c;
+                    texte: c.champ < root.totaux.length ? root.totaux[c.champ] : "";
+                    fort: true;
+                    premiere: i == 0;
+                    derniere: i == root.colonnes.length - 1;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-width: 2px;
+        border-color: Theme.focus;
+        border-radius: Theme.rayon;
+        visible: clavier.has-focus && root.au-clavier;
+    }
+
+    clavier := FocusScope {
+        x: 0px;
+        width: 0px;
+
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) {
+                root.au-clavier = true;
+                root.montrer(root.choisie - 1);
+                return accept;
+            }
+            if (e.text == Key.DownArrow) {
+                root.au-clavier = true;
+                root.montrer(root.choisie + 1);
+                return accept;
+            }
+            if (e.text == Key.PageUp) {
+                root.au-clavier = true;
+                root.montrer(root.choisie - root.par-page);
+                return accept;
+            }
+            if (e.text == Key.PageDown) {
+                root.au-clavier = true;
+                root.montrer(root.choisie + root.par-page);
+                return accept;
+            }
+            if (e.text == Key.Home) {
+                root.au-clavier = true;
+                root.montrer(0);
+                return accept;
+            }
+            if (e.text == Key.End) {
+                root.au-clavier = true;
+                root.montrer(root.nombre - 1);
+                return accept;
+            }
+            if (e.text == Key.Return && root.choisie >= 0) {
+                root.ouvrir(root.choisie);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// Titre de la page et son action principale. L'export vient d'un autre chantier : le
+// bouton est là, inactif, et dit pourquoi au survol.
+component Entete inherits HorizontalLayout {
+    in property <string> titre;
+
+    height: 34px;
+    spacing: 8px;
+
+    Titre {
+        horizontal-stretch: 1;
+        text: root.titre;
+    }
+
+    place := Rectangle {
+        width: bouton.preferred-width;
+
+        bouton := Bouton {
+            width: parent.width;
+            primary: true;
+            enabled: false;
+            text: @tr("Exporter");
+        }
+
+        TouchArea {
+            changed has-hover => {
+                if (self.has-hover) {
+                    Infobulle.x = Theme.rtl ? place.absolute-position.x + place.width : place.absolute-position.x - 180px;
+                    Infobulle.y = place.absolute-position.y + place.height + 6px;
+                    Infobulle.texte = @tr("L'export n'est pas encore disponible.");
+                } else {
+                    Infobulle.texte = "";
+                }
+            }
+        }
+    }
+}
+
+// Attente (après 200 ms) et erreur, à une place réservée.
+component Etats inherits VerticalLayout {
+    in property <int> vue;
+    property <bool> lente;
+    property <bool> occupe: LivresApi.occupe;
+
+    changed occupe => {
+        if (!self.occupe) {
+            self.lente = false;
+        }
+    }
+
+    Timer {
+        interval: 200ms;
+        running: root.occupe && !root.lente;
+        triggered => {
+            root.lente = true;
+        }
+    }
+
+    Rectangle {
+        height: 3px;
+
+        if root.lente: TraitAttente {
+            width: parent.width;
+        }
+    }
+
+    if LivresApi.erreur != "": HorizontalLayout {
+        spacing: 12px;
+
+        MessageErreur {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: LivresApi.erreur;
+        }
+
+        Bouton {
+            text: @tr("Réessayer");
+            clicked => {
+                LivresApi.afficher(root.vue);
+            }
+        }
+    }
+}
+
+component ChoixPeriode inherits HorizontalLayout {
+    in property <int> vue;
+
+    height: 34px;
+    spacing: 8px;
+    alignment: start;
+
+    ListeDeroulante {
+        width: 130px;
+        model: LivresApi.exercices;
+        current-index <=> LivresApi.exercice;
+        selected => {
+            LivresApi.periode = 0;
+            LivresApi.afficher(root.vue);
+        }
+    }
+
+    ListeDeroulante {
+        width: 180px;
+        model: LivresApi.periodes;
+        current-index <=> LivresApi.periode;
+        selected => {
+            LivresApi.afficher(root.vue);
+        }
+    }
+
+    @children
+}
+
+component Fiche inherits FicheLaterale {
+    ouverte: LivresApi.fiche-ouverte;
+    titre: LivresApi.fiche-titre;
+    fermer => {
+        LivresApi.fermer-fiche();
+    }
+
+    Flickable {
+        content-height: corps.preferred-height;
+
+        corps := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            spacing: 6px;
+
+            for info in LivresApi.fiche-infos: Text {
+                horizontal-alignment: Theme.debut;
+                text: info;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+
+            for l in LivresApi.fiche-lignes: VerticalLayout {
+                padding-top: 6px;
+                spacing: 2px;
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.bordure;
+                }
+
+                Text {
+                    horizontal-alignment: Theme.debut;
+                    text: l.compte + " " + l.libelle;
+                    color: Theme.texte;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    horizontal-alignment: Theme.fin;
+                    text: l.debit != "" ? @tr("Débit {}", l.debit) : @tr("Crédit {}", l.credit);
+                    color: Theme.texte;
+                    font-weight: 500;
+                }
+            }
+
+            Section {
+                horizontal-alignment: Theme.fin;
+                text: LivresApi.fiche-total;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// Cadre commun : marges des pages de Kadenz ; Échap ferme la fiche, puis le compte.
+component PageLivre inherits FocusScope {
+    key-pressed(e) => {
+        if (e.text == Key.Escape && LivresApi.fiche-ouverte) {
+            LivresApi.fermer-fiche();
+            return accept;
+        }
+        if (e.text == Key.Escape && LivresApi.compte-ouvert != "") {
+            LivresApi.compte-ouvert = "";
+            LivresApi.afficher(2);
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        @children
+    }
+}
+
+// Colonnes des lignes d'écriture : date, journal, pièce, compte, libellé, débit, crédit.
+// La fiche ouverte retire le journal et la pièce, qu'elle montre.
+global Colonnes {
+    public pure function lignes(reduit: bool) -> [ColonneUi] {
+        return reduit ? [
+            { titre: @tr("Date"), champ: 0, largeur: 86, nombre: false },
+            { titre: @tr("Compte"), champ: 3, largeur: 70, nombre: false },
+            { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
+            { titre: @tr("Débit"), champ: 5, largeur: 96, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 96, nombre: true },
+        ] : [
+            { titre: @tr("Date"), champ: 0, largeur: 90, nombre: false },
+            { titre: @tr("Journal"), champ: 1, largeur: 66, nombre: false },
+            { titre: @tr("Pièce"), champ: 2, largeur: 100, nombre: false },
+            { titre: @tr("Compte"), champ: 3, largeur: 74, nombre: false },
+            { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
+            { titre: @tr("Débit"), champ: 5, largeur: 112, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 112, nombre: true },
+        ];
+    }
+}
+
+export component PageJournaux inherits PageLivre {
+    property <int> vue: LivresApi.onglet-journaux == 0 ? 0 : 4;
+    // Changement d'onglet : relire la vue montrée.
+    property <int> onglet: LivresApi.onglet-journaux;
+    changed onglet => {
+        LivresApi.fermer-fiche();
+        LivresApi.afficher(root.vue);
+    }
+    init => {
+        LivresApi.afficher(root.vue);
+    }
+
+    Entete {
+        titre: @tr("Journaux");
+    }
+
+    Onglets {
+        titres: [@tr("Écritures"), @tr("Centralisation")];
+        courant <=> LivresApi.onglet-journaux;
+    }
+
+    ChoixPeriode {
+        vue: root.vue;
+
+        ListeDeroulante {
+            width: 240px;
+            model: LivresApi.journaux;
+            current-index <=> LivresApi.journal;
+            selected => {
+                LivresApi.afficher(root.vue);
+            }
+        }
+    }
+
+    Etats {
+        vue: root.vue;
+    }
+
+    if LivresApi.onglet-journaux == 0: HorizontalLayout {
+        vertical-stretch: 1;
+
+        Tableau {
+            colonnes: Colonnes.lignes(LivresApi.fiche-ouverte);
+            lignes: LivresApi.journal-lignes;
+            totaux: LivresApi.totaux[0];
+            nombre: LivresApi.nombres[0];
+            vide: LivresApi.occupe ? "" : @tr("Aucune écriture pour ce choix. Les écritures apparaissent ici après leur validation.");
+            choisie <=> LivresApi.journal-choisie;
+            defile <=> LivresApi.journal-defile;
+            suit: LivresApi.fiche-ouverte;
+            ouvrir(i) => {
+                LivresApi.ouvrir(0, i);
+            }
+        }
+
+        Fiche { }
+    }
+
+    if LivresApi.onglet-journaux == 1: Tableau {
+        colonnes: [
+            { titre: @tr("Mois et journal"), champ: 0, largeur: 190, nombre: false },
+            { titre: @tr("Compte"), champ: 1, largeur: 80, nombre: false },
+            { titre: @tr("Libellé"), champ: 2, largeur: 0, nombre: false },
+            { titre: @tr("Débit"), champ: 3, largeur: 130, nombre: true },
+            { titre: @tr("Crédit"), champ: 4, largeur: 130, nombre: true },
+        ];
+        lignes: LivresApi.centralisation-lignes;
+        totaux: LivresApi.totaux[4];
+        nombre: LivresApi.nombres[4];
+        vide: LivresApi.occupe ? "" : @tr("Aucune écriture à centraliser pour ce choix.");
+        choisie <=> LivresApi.centralisation-choisie;
+        defile <=> LivresApi.centralisation-defile;
+    }
+}
+
+export component PageGrandLivre inherits PageLivre {
+    init => {
+        LivresApi.afficher(1);
+    }
+
+    Entete {
+        titre: @tr("Grand-livre");
+    }
+
+    ChoixPeriode {
+        vue: 1;
+
+        ChampLigne {
+            width: 180px;
+            text <=> LivresApi.compte-cherche;
+            placeholder-text: @tr("Numéro de compte");
+            edited => {
+                LivresApi.afficher(1);
+            }
+        }
+    }
+
+    Etats {
+        vue: 1;
+    }
+
+    if LivresApi.resumes[1] != "": Text {
+        horizontal-alignment: Theme.debut;
+        text: LivresApi.resumes[1];
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+
+        Tableau {
+            colonnes: Colonnes.lignes(LivresApi.fiche-ouverte);
+            lignes: LivresApi.grand-livre-lignes;
+            totaux: LivresApi.totaux[1];
+            nombre: LivresApi.nombres[1];
+            vide: LivresApi.occupe ? "" : @tr("Aucun mouvement pour ce choix. Les écritures apparaissent ici après leur validation.");
+            choisie <=> LivresApi.grand-livre-choisie;
+            defile <=> LivresApi.grand-livre-defile;
+            suit: LivresApi.fiche-ouverte;
+            ouvrir(i) => {
+                LivresApi.ouvrir(1, i);
+            }
+        }
+
+        Fiche { }
+    }
+}
+
+export component PageBalance inherits PageLivre {
+    property <int> onglet: LivresApi.onglet-balance;
+    changed onglet => {
+        LivresApi.afficher(2);
+    }
+    init => {
+        LivresApi.afficher(LivresApi.compte-ouvert == "" ? 2 : 3);
+    }
+
+    Entete {
+        titre: @tr("Balance");
+    }
+
+    if LivresApi.compte-ouvert == "": Onglets {
+        titres: [@tr("Générale"), @tr("Comptes de tiers (40 et 41)")];
+        courant <=> LivresApi.onglet-balance;
+    }
+
+    if LivresApi.compte-ouvert == "": ChoixPeriode {
+        vue: 2;
+    }
+
+    if LivresApi.compte-ouvert != "": HorizontalLayout {
+        height: 34px;
+        spacing: 12px;
+        alignment: start;
+
+        Bouton {
+            text: @tr("Revenir");
+            clicked => {
+                LivresApi.fermer-fiche();
+                LivresApi.compte-ouvert = "";
+                LivresApi.afficher(2);
+            }
+        }
+
+        Section {
+            vertical-alignment: center;
+            text: @tr("Compte {}", LivresApi.compte-ouvert);
+        }
+    }
+
+    Etats {
+        vue: LivresApi.compte-ouvert == "" ? 2 : 3;
+    }
+
+    Text {
+        horizontal-alignment: Theme.debut;
+        text: LivresApi.resumes[LivresApi.compte-ouvert == "" ? 2 : 3];
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+
+        // La balance reste en place sous le compte : on la retrouve à la même ligne.
+        Tableau {
+            visible: LivresApi.compte-ouvert == "";
+            colonnes: [
+                { titre: @tr("Compte"), champ: 0, largeur: 66, nombre: false },
+                { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
+                { titre: @tr("Ouverture débit"), champ: 2, largeur: 102, nombre: true },
+                { titre: @tr("Ouverture crédit"), champ: 3, largeur: 102, nombre: true },
+                { titre: @tr("Mouvements débit"), champ: 4, largeur: 102, nombre: true },
+                { titre: @tr("Mouvements crédit"), champ: 5, largeur: 102, nombre: true },
+                { titre: @tr("Solde débiteur"), champ: 6, largeur: 102, nombre: true },
+                { titre: @tr("Solde créditeur"), champ: 7, largeur: 102, nombre: true },
+            ];
+            lignes: LivresApi.balance-lignes;
+            totaux: LivresApi.totaux[2];
+            nombre: LivresApi.nombres[2];
+            vide: LivresApi.occupe ? "" : @tr("Aucun compte mouvementé. La balance se remplit à la validation des écritures.");
+            choisie <=> LivresApi.balance-choisie;
+            defile <=> LivresApi.balance-defile;
+            ouvrir(i) => {
+                if (LivresApi.compte-ouvert == "") {
+                    LivresApi.ouvrir(2, i);
+                }
+            }
+        }
+
+        if LivresApi.compte-ouvert != "": HorizontalLayout {
+            Tableau {
+                init => {
+                    self.focus();
+                }
+                colonnes: Colonnes.lignes(LivresApi.fiche-ouverte);
+                lignes: LivresApi.compte-lignes;
+                totaux: LivresApi.totaux[3];
+                nombre: LivresApi.nombres[3];
+                vide: LivresApi.occupe ? "" : @tr("Aucun mouvement sur ce compte.");
+                choisie <=> LivresApi.compte-choisie;
+                defile <=> LivresApi.compte-defile;
+                suit: LivresApi.fiche-ouverte;
+                ouvrir(i) => {
+                    LivresApi.ouvrir(3, i);
+                }
+            }
+
+            Fiche { }
+        }
+    }
+}

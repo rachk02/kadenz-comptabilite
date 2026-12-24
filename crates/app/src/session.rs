@@ -42,9 +42,25 @@ enum Ordre {
     Deconnecter,
     Regler(String, String, String),
     Sauvegarder,
+    /// Lecture pour un écran (livres), faite par ce fil.
+    Lire(Lecture),
     Finir,
     #[cfg(test)]
     Paniquer,
+}
+
+/// Ce qu'un écran fait du dossier ouvert ; rien si aucun compte n'est connecté.
+pub(crate) type Lecture = Box<dyn FnOnce(Option<(&Dossier, &Utilisateur)>) + Send>;
+
+/// Envoi des lectures d'un écran au fil de travail, sans poser « occupé ».
+#[derive(Clone)]
+pub(crate) struct Lecteur(Sender<Ordre>);
+
+impl Lecteur {
+    pub(crate) fn lire(&self, lecture: Lecture) {
+        // Fil arrêté : la fenêtre se ferme.
+        let _ = self.0.send(Ordre::Lire(lecture));
+    }
 }
 
 struct Ligne {
@@ -605,6 +621,10 @@ impl Session {
                 self.regler(&emplacement, &mdp, &confirmation)
             }
             Ordre::Sauvegarder => self.sauvegarder(),
+            Ordre::Lire(lecture) => {
+                lecture(self.dossier.as_ref().zip(self.utilisateur.as_ref()));
+                Vec::new()
+            }
             Ordre::Finir => {
                 self.quitter();
                 Vec::new()
@@ -744,6 +764,10 @@ pub(crate) struct Fil {
 }
 
 impl Fil {
+    pub(crate) fn lecteur(&self) -> Lecteur {
+        Lecteur(self.envoi.clone())
+    }
+
     pub(crate) fn finir(self) {
         let _ = self.envoi.send(Ordre::Finir);
         if self.poignee.join().is_err() {

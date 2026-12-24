@@ -10,6 +10,7 @@ mod donnees;
 #[cfg(debug_assertions)]
 mod essai_ecran;
 mod instance;
+mod livres;
 mod produit;
 mod session;
 mod theme;
@@ -62,6 +63,9 @@ fn main() -> Result<(), slint::PlatformError> {
     theme::installer(&fenetre);
     let _suivi_windows = theme::suivre_windows(&fenetre);
     let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
+    if let Some(fil) = &fil {
+        livres::installer(&fenetre, fil.lecteur());
+    }
 
     // Fenêtre tenue trois secondes : le démarrage a abouti (garde du démarrage).
     let marque = dossier.clone();

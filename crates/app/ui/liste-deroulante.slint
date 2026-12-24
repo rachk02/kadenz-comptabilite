@@ -1,0 +1,253 @@
+// Liste déroulante de Kadenz, à la place du ComboBox du style Fluent (choix de
+// l'utilisateur du 2026-11-15 ; planche : docs/marque/propositions-2026-11-15-
+// selection). Même interface que ComboBox (model, current-index, current-value,
+// enabled, has-focus, selected) : le remplacer ne change que le nom du composant.
+//
+// - Champ de 34 px sur fond doux, sans contour ; désactivé, un simple filet, comme un
+//   champ en lecture seule.
+// - Liste sous le champ, ouverte en fondu : entrées de 32 px, survol doux, coche sur
+//   l'entrée choisie.
+// - Focus clavier : bord de 2 px Theme.accent par-dessus le cadre ; flèches haut
+//   et bas pour changer d'entrée, Entrée ou Espace pour ouvrir la liste.
+
+import { ScrollView } from "std-widgets.slint";
+import { Affichage, Theme } from "composants.slint";
+
+component Chevron inherits Path {
+    width: 8px;
+    height: 8px;
+    viewbox-width: 8;
+    viewbox-height: 8;
+    stroke-width: 1.5px;
+    commands: "M 1 2.5 L 4 5.5 L 7 2.5";
+}
+
+component EntreeListe inherits Rectangle {
+    in property <string> texte;
+    in property <bool> choisie;
+    callback clicked <=> zone.clicked;
+
+    height: 32px;
+    border-radius: Theme.rayon;
+    background: zone.pressed ? Theme.doux-survol : zone.has-hover ? Theme.doux : transparent;
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+    }
+
+    if root.choisie: Image {
+        x: Theme.rtl ? 8px : parent.width - 26px;
+        width: 18px;
+        height: 18px;
+        source: @image-url("icones/actions/valider.svg");
+        colorize: Theme.accent;
+    }
+
+    Text {
+        x: Theme.rtl ? 32px : 10px;
+        width: parent.width - 42px;
+        font-weight: root.choisie ? 500 : 400;
+        height: 100%;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.debut;
+        text: root.texte;
+        color: Theme.texte;
+        overflow: elide;
+    }
+}
+
+export component ListeDeroulante {
+    in property <[string]> model;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: (clavier.has-focus || root.liste-ouverte) && root.enabled;
+    in-out property <int> current-index: 0;
+    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+
+    callback selected(current-value: string);
+
+    property <bool> liste-ouverte;
+    property <length> hauteur-entree: 32px;
+    property <int> entrees-visibles: min(8, root.model.length);
+
+    // Choisit une entrée et prévient l'écran, comme ComboBox.
+    public function select(index: int) {
+        if (!root.enabled || index < 0 || index >= root.model.length) {
+            return;
+        }
+        root.current-index = index;
+        root.selected(root.current-value);
+    }
+
+    function ouvrir() {
+        if (root.enabled && root.model.length > 0) {
+            liste.show();
+        }
+    }
+
+    // Un nouveau modèle garde l'indice dans ses bornes, comme ComboBox.
+    changed model => {
+        if (root.model.length == 0) {
+            root.current-index = 0;
+        } else {
+            root.current-index = root.current-index.clamp(0, root.model.length - 1);
+        }
+    }
+
+    min-width: max(160px, disposition.min-width);
+    min-height: 34px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: clavier;
+    accessible-role: combobox;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.liste-ouverte;
+    accessible-value: root.current-value;
+    accessible-action-expand => {
+        root.ouvrir();
+    }
+
+    fond := Rectangle {
+        background: !root.enabled ? transparent : zone.pressed || root.liste-ouverte ? Theme.doux-survol : zone.has-hover ? Theme.doux : Theme.champ;
+        border-width: root.enabled ? 1px : 0px;
+        border-color: root.liste-ouverte ? Theme.focus : Theme.contour;
+        animate border-color { duration: Affichage.duree; }
+        animate background { duration: Affichage.duree; }
+        border-radius: Theme.rayon;
+
+        disposition := HorizontalLayout {
+            padding-left: root.enabled ? 12px : 0px;
+            padding-right: root.enabled ? 12px : 0px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+                text: root.current-value;
+                color: Theme.texte;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            if root.enabled: VerticalLayout {
+                alignment: center;
+
+                Chevron {
+                    stroke: Theme.texte-secondaire;
+                }
+            }
+        }
+    }
+
+    // Choix qu'on ne peut pas modifier : un filet, comme un champ en lecture seule.
+    if !root.enabled: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+
+    // Bord de focus : 2 px, mêmes angles, sans décalage.
+    Rectangle {
+        border-width: 2px;
+        border-color: Theme.focus;
+        border-radius: Theme.rayon;
+        visible: clavier.has-focus && root.enabled;
+    }
+
+    clavier := FocusScope {
+        enabled: root.enabled;
+
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.select(max(root.current-index - 1, 0));
+                return accept;
+            } else if (event.text == Key.DownArrow) {
+                root.select(min(root.current-index + 1, root.model.length - 1));
+                return accept;
+            } else if (event.text == Key.Return || event.text == " ") {
+                root.ouvrir();
+                return accept;
+            }
+            reject
+        }
+
+        zone := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                clavier.focus();
+                root.ouvrir();
+            }
+        }
+    }
+
+    liste := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.entrees-visibles * root.hauteur-entree + 10px;
+        close-policy: close-on-click-outside;
+        forward-focus: clavier-liste;
+
+        clavier-liste := FocusScope {
+            focus-changed-event => {
+                root.liste-ouverte = self.has-focus;
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    root.select(max(root.current-index - 1, 0));
+                    return accept;
+                } else if (event.text == Key.DownArrow) {
+                    root.select(min(root.current-index + 1, root.model.length - 1));
+                    return accept;
+                } else if (event.text == Key.Return || event.text == Key.Escape) {
+                    liste.close();
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                property <bool> montre;
+                init => {
+                    self.montre = true;
+                }
+                y: self.montre ? 0px : -6px;
+                opacity: self.montre ? 1 : 0;
+                animate y { duration: Affichage.duree; easing: ease-out; }
+                animate opacity { duration: Affichage.duree / 2; }
+                background: Theme.fond;
+                border-width: 1px;
+                border-color: Theme.bordure;
+                border-radius: Theme.rayon;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: Theme.nuit.with-alpha(0.12);
+
+                ScrollView {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    content-y: -max(0, root.current-index - root.entrees-visibles + 1) * root.hauteur-entree;
+
+                    VerticalLayout {
+                        alignment: start;
+                        padding: 4px;
+
+                        for valeur[index] in root.model: EntreeListe {
+                            texte: valeur;
+                            choisie: index == root.current-index;
+                            clicked => {
+                                root.select(index);
+                                liste.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
