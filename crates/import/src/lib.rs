@@ -5,9 +5,11 @@
 
 mod dossier;
 mod lecture;
+mod releve;
 
 pub use dossier::{Apercu, Correspondances, PieceApercue, apercu, importer};
 pub use lecture::{ClePiece, LigneCsv, PieceCsv, lire};
+pub use releve::{ColonnesMontant, FormatReleve, lire_releve};
 
 use std::fmt;
 
