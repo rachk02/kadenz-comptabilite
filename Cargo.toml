@@ -8,6 +8,7 @@ members = [
     "crates/editions",
     "crates/app",
     "crates/essais",
+    "crates/etats",
 ]
 exclude = ["vendor"]
 

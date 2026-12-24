@@ -852,6 +852,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "compta-etats"
+version = "0.1.0"
+dependencies = [
+ "compta-domaine",
+ "compta-plan",
+ "csv",
+ "proptest",
+]
+
+[[package]]
 name = "compta-import"
 version = "0.1.0"
 dependencies = [
