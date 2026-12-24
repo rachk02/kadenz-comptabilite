@@ -6,9 +6,9 @@ use chrono::NaiveDate;
 use compta_domaine::{
     Brouillard, CodeJournal, EcritureValidee, Ligne, Montant, NumeroCompte, Sens,
 };
-use compta_stockage::{Dossier, Suivi, Utilisateur, empreinte_fichier};
+use compta_stockage::{Dossier, Suivi, Utilisateur, empreinte_fichier, est_un_reglement};
 
-use crate::lecture::{PieceCsv, lire};
+use crate::lecture::{ClePiece, PieceCsv, lire};
 use crate::{ErreurImport, Refus};
 
 /// Ce que l'utilisateur fait correspondre. Sans entrée, un code de journal est
@@ -21,6 +21,8 @@ pub struct Correspondances {
     /// (compte, compte tiers) du fichier vers compte du dossier ; compte tiers
     /// vide dans les exports actuels de Kadenz.
     pub comptes: BTreeMap<(String, String), NumeroCompte>,
+    /// Factures et avoirs à ligne répétée que l'utilisateur confirme, un par un.
+    pub pieces_confirmees: BTreeSet<ClePiece>,
 }
 
 #[derive(Debug, Clone)]
@@ -34,9 +36,12 @@ pub struct PieceApercue {
     pub deja_presente: bool,
     /// Lignes déjà enregistrées, ignorées elles aussi.
     pub lignes_ignorees: usize,
-    /// Règlements seulement : une même ligne (compte, tiers, montants) revient.
-    /// À montrer avant d'importer ; n'empêche rien.
+    /// Une même ligne (compte, tiers, montants) revient. À montrer avant
+    /// d'importer.
     pub lignes_repetees: bool,
+    /// Facture ou avoir neuf à ligne répétée, pas encore confirmé : l'import
+    /// l'attend. Un règlement n'en demande pas.
+    pub a_confirmer: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +91,15 @@ impl Apercu {
             refus.push(global("Le journal {} n'existe pas.", &[journal]));
         }
         refus.extend(self.refus.iter().cloned());
+        for p in self.pieces.iter().filter(|p| p.a_confirmer) {
+            refus.push(Refus {
+                ligne: Some(p.piece.lignes[0].ligne),
+                message: compta_domaine::message::MessageCompose::new(
+                    "La pièce {} répète une ligne : vérifiez-la puis confirmez cette pièce.",
+                    &[&p.piece.piece],
+                ),
+            });
+        }
         if refus.is_empty() && self.pieces.iter().all(|p| p.deja_presente) {
             refus.push(global(
                 "Le fichier n'apporte aucune écriture nouvelle.",
@@ -198,6 +212,7 @@ pub fn apercu(
             .all(|l| vues.insert((&l.compte, &l.compte_tiers, l.debit, l.credit)));
         apercu.pieces.push(PieceApercue {
             lignes_repetees,
+            a_confirmer: false,
             piece,
             saisie,
             date_enregistrement,
@@ -227,6 +242,12 @@ pub fn apercu(
                 message: e.message(),
             });
         }
+    }
+    for p in &mut apercu.pieces {
+        p.a_confirmer = p.lignes_repetees
+            && !p.deja_presente
+            && !est_un_reglement(&p.piece.libelle)
+            && !correspondances.pieces_confirmees.contains(&p.piece.cle());
     }
     Ok(apercu)
 }

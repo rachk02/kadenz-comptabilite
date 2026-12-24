@@ -7,7 +7,7 @@ mod dossier;
 mod lecture;
 
 pub use dossier::{Apercu, Correspondances, PieceApercue, apercu, importer};
-pub use lecture::{LigneCsv, PieceCsv, lire};
+pub use lecture::{ClePiece, LigneCsv, PieceCsv, lire};
 
 use std::fmt;
 
