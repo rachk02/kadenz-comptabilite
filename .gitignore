@@ -13,3 +13,6 @@ build.out
 
 # Police sous licence commerciale : jamais dans le dépôt.
 ABCDiatype*
+
+# Python
+__pycache__/
