@@ -93,7 +93,7 @@ enum Reponse {
     Retour(String, bool),
     Sauvegardes(Vec<restauration::LigneSauvegarde>),
     /// Question à confirmer avant de restaurer.
-    AConfirmer(String),
+    AConfirmer(String, bool),
     /// Dossier restauré et rouvert : son nom.
     Restauree(String),
     FicheEnregistree(Box<Fiche>),
@@ -821,7 +821,7 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             api.set_sauvegardes(restauration::modele_sauvegardes(lignes));
             api.set_sauvegarde_choisie("".into());
         }
-        Reponse::AConfirmer(question) => restauration::confirmer(f, &question),
+        Reponse::AConfirmer(question, danger) => restauration::confirmer(f, &question, danger),
         Reponse::Restauree(nom) => {
             oublier(f);
             api.set_nom_entreprise(nom.into());

@@ -44,26 +44,31 @@ component ChampChemin inherits Rectangle {
         height: parent.height - 2px;
         border-radius: Theme.rayon;
         background: Theme.champ;
-        clip: true;
+
+        // La fin du chemin, coupée après le « … » : rien ne touche le bord du champ.
+        Rectangle {
+            x: 22px;
+            width: parent.width - 30px;
+            height: parent.height;
+            clip: true;
+
+            Text {
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                height: parent.height;
+                vertical-alignment: center;
+                text: root.valeur;
+                color: Theme.texte;
+            }
+        }
 
         Text {
-            x: parent.width - self.width - 9px;
+            x: 7px;
             width: self.preferred-width;
             height: parent.height;
             vertical-alignment: center;
-            text: root.valeur;
-            color: Theme.texte;
-        }
-
-        Rectangle {
-            x: 0px;
-            width: 24px;
-            background: Theme.champ;
-
-            Text {
-                text: "…";
-                color: Theme.texte-secondaire;
-            }
+            text: "…";
+            color: Theme.texte-secondaire;
         }
 
         TouchArea {

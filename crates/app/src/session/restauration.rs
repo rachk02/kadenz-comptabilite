@@ -86,22 +86,25 @@ fn question(apercu: &ApercuRestauration, sauvegarde: &str) -> String {
                                mise de côté, pas effacée."
             .into(),
         Pertes::Comptees {
-            ecritures: 0,
-            brouillards: 0,
-        } => "Aucune écriture ni brouillard ne manque à cette sauvegarde. La fiche de \
-              l'entreprise, les comptes utilisateurs, les mots de passe et les réglages \
-              redeviennent ceux de cette date. La base actuelle est mise de côté, pas effacée."
-            .into(),
-        Pertes::Comptees {
             ecritures,
             brouillards,
-        } => format!(
-            "Tout ce qui a été fait depuis est perdu, dont {} et {} : saisies, fiche de \
-             l'entreprise, comptes utilisateurs et mots de passe redeviennent ceux de cette date. \
-             La base actuelle est mise de côté, pas effacée.",
-            pluriel(ecritures, "écriture validée", "écritures validées"),
-            pluriel(brouillards, "brouillard", "brouillards"),
-        ),
+        } => {
+            let comptees = if ecritures == 0 && brouillards == 0 {
+                "aucune écriture ni brouillard ne manque".into()
+            } else {
+                format!(
+                    "dont {} et {}",
+                    pluriel(ecritures, "écriture validée", "écritures validées"),
+                    pluriel(brouillards, "brouillard", "brouillards"),
+                )
+            };
+            format!(
+                "Tout ce qui a été fait depuis est perdu ({comptees}) : saisies, lettrages, \
+                 rapprochements, clôtures, journaux, comptes du plan, fiche de l'entreprise, \
+                 utilisateurs et mots de passe redeviennent ceux de cette date. Le réglage des \
+                 sauvegardes est gardé. La base actuelle est mise de côté, pas effacée."
+            )
+        }
     };
     format!(
         "Restaurer « {} », sauvegarde {sauvegarde} ? {pertes}",
@@ -170,13 +173,15 @@ impl Session {
             };
         let sauvegarde = quand(&chemin, &apercu.identifiant);
         let question = question(&apercu, &sauvegarde);
+        // Rouge seulement quand ce poste a quelque chose à perdre.
+        let danger = !matches!(apercu.pertes, Pertes::DossierAbsent);
         self.a_restaurer = Some(Demande {
             chemin,
             mot_de_passe,
             identifiant: apercu.identifiant,
             entreprise: apercu.raison_sociale,
         });
-        vec![Reponse::AConfirmer(question)]
+        vec![Reponse::AConfirmer(question, danger)]
     }
 
     /// Remplace la base par la sauvegarde confirmée. Pas de sauvegarde
@@ -273,7 +278,7 @@ fn quand(chemin: &Path, identifiant: &str) -> String {
 }
 
 /// La question ne s'ouvre que si l'écran qui l'a demandée est encore là.
-pub(super) fn confirmer(f: &FenetrePrincipale, question: &str) {
+pub(super) fn confirmer(f: &FenetrePrincipale, question: &str, danger: bool) {
     let api = f.global::<SessionApi>();
     let la = api.get_ecran() == Ecran::Restauration
         || (api.get_ecran() == Ecran::Application
@@ -284,7 +289,7 @@ pub(super) fn confirmer(f: &FenetrePrincipale, question: &str) {
     }
     api.set_message_restauration(question.into());
     f.global::<Confirmation>()
-        .invoke_demander(question.into(), "Restaurer".into(), true);
+        .invoke_demander(question.into(), "Restaurer".into(), danger);
 }
 
 /// Avancement envoyé à l'écran, au plus une fois par point gagné.
@@ -426,7 +431,7 @@ mod essais {
     fn message(reponses: &[Reponse]) -> &str {
         match reponses {
             [Reponse::Retour(m, true)] => m,
-            [Reponse::AConfirmer(m)] => m,
+            [Reponse::AConfirmer(m, _)] => m,
             _ => panic!("réponse inattendue"),
         }
     }
@@ -439,10 +444,11 @@ mod essais {
         assert!(session.utilisateur.is_some() && session.a_restaurer.is_none());
 
         let apercu = session.apercu(&copie, MDP.into());
+        assert!(matches!(&apercu[..], [Reponse::AConfirmer(_, true)]));
         let question = message(&apercu);
         assert!(
             question.starts_with("Restaurer « Voltania Génie Électrique SARL », sauvegarde du ")
-                && question.contains("Aucune écriture ni brouillard"),
+                && question.contains("est perdu (aucune écriture ni brouillard ne manque)"),
             "{question}"
         );
         assert!(matches!(&session.restaurer()[..], [Reponse::Restauree(_)]));
@@ -506,6 +512,8 @@ mod essais {
         assert_eq!(lignes[0].entreprise, "Voltania Génie Électrique SARL");
         let question = neuf.apercu(&lignes[0].chemin, MDP.into());
         assert!(message(&question).contains("rien n'y est perdu"));
+        // Rien à perdre : bouton bleu, pas rouge.
+        assert!(matches!(&question[..], [Reponse::AConfirmer(_, false)]));
         assert!(matches!(&neuf.restaurer()[..], [Reponse::Restauree(_)]));
         assert_eq!(neuf.lignes().unwrap().len(), 1);
         assert!(matches!(neuf.connecter("essai", MDP), Reponse::Ouvert(_)));
