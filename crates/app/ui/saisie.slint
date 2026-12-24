@@ -271,8 +271,12 @@ component Saisie inherits FocusScope {
             changed choisie => { self.montrer(self.choisie); }
             changed nombre => { self.montrer(self.nombre - 1); }
 
+            // La hauteur des lignes, réduite si la place manque : la ligne
+            // en cours reste sous la dernière.
+            preferred-height: self.nombre * 30px;
+            max-height: self.nombre * 30px;
+            min-height: min(self.nombre, 3) * 30px;
             vertical-stretch: 1;
-            min-height: 90px;
 
             for ligne[i] in SaisieApi.lignes: Rectangle {
                 height: 30px;
@@ -308,7 +312,7 @@ component Saisie inherits FocusScope {
                 padding-right: 18px;
 
                 compte := ChampCompletion {
-                    vers-le-haut: true;
+                    vers-le-haut: SaisieApi.lignes.length >= 6;
                     raccourci(e) => { root.raccourci(e) }
                     texte <=> SaisieApi.compte;
                     placeholder-text: @tr("Numéro ou nom du compte");
@@ -371,6 +375,8 @@ component Saisie inherits FocusScope {
             text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut : reprendre une ligne. Ctrl+Suppr : la retirer.");
             wrap: word-wrap;
         }
+
+        Rectangle { vertical-stretch: 1; }
     }
 }
 
