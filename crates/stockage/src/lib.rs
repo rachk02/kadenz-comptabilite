@@ -12,6 +12,7 @@ mod ecritures;
 mod erreur;
 mod import;
 mod lecture;
+mod rapprochement;
 mod sauvegarde;
 mod structure;
 mod suivi;

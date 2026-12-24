@@ -101,6 +101,19 @@ impl Exercice {
         }
     }
 
+    /// Bornes du début d'un premier exercice que l'on crée. 2018 : entrée en
+    /// vigueur pour les comptes des entités (article 113, page 53 du texte
+    /// `…-ocr-acte_uniforme.pdf`, page imprimée 50). La borne haute, année en
+    /// cours plus 1, est un choix de la direction. Un exercice déjà conservé
+    /// n'est pas recontrôlé.
+    pub fn verifier_debut_premier(debut: NaiveDate, annee_en_cours: i32) -> Result<(), Erreur> {
+        let annee_max = annee_en_cours + 1;
+        (2018..=annee_max)
+            .contains(&debut.year())
+            .then_some(())
+            .ok_or(Erreur::PremierExerciceHorsBornes { annee_max })
+    }
+
     /// Article 7 (page 18) : année civile ; premier exercice plus court, ou
     /// plus long s'il commence au second semestre. La liquidation n'est pas
     /// couverte.
@@ -234,6 +247,18 @@ mod essais {
 
     fn annee(a: i32) -> Exercice {
         exercice(&a.to_string(), jour(a, 1, 1), jour(a, 12, 31))
+    }
+
+    #[test]
+    fn bornes_du_premier_exercice() {
+        let essai = |a, m, j| {
+            Exercice::verifier_debut_premier(NaiveDate::from_ymd_opt(a, m, j).unwrap(), 2026)
+        };
+        assert!(essai(2018, 1, 1).is_ok());
+        assert!(essai(2027, 12, 31).is_ok());
+        let refus = Err(Erreur::PremierExerciceHorsBornes { annee_max: 2027 });
+        assert_eq!(essai(2017, 12, 31), refus);
+        assert_eq!(essai(2028, 1, 1), refus);
     }
 
     #[test]

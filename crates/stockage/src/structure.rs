@@ -1,6 +1,6 @@
 //! Exercices, périodes, plan de comptes et journaux.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use compta_domaine::{Calendrier, CodeExercice, CodeJournal, Exercice, NumeroCompte, Periode};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
@@ -85,6 +85,10 @@ pub(crate) fn inserer_exercice(
 ) -> Resultat<()> {
     let nouveau = Exercice::nouveau(code.clone(), debut, fin)?;
     let mut tous = calendrier(conn)?.exercices().to_vec();
+    // Tout exercice qui devient le premier, même ajouté après coup.
+    if tous.iter().all(|e| debut < e.debut()) {
+        Exercice::verifier_debut_premier(debut, chrono::Local::now().year())?;
+    }
     tous.push(nouveau.clone());
     Calendrier::nouveau(tous)?;
     conn.execute(

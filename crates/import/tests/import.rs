@@ -228,7 +228,7 @@ fn apercu_des_correspondances_sans_rien_ecrire() {
 }
 
 #[test]
-fn reglement_repete_signale_mais_facture_repetee_refusee() {
+fn lignes_repetees_signalees_et_facture_a_confirmer() {
     let e = neuf();
     let facture = facture("05/01/2027", "F-1", 100, 18);
     let reglement = reglement("06/01/2027", "F-1", 50);
@@ -238,8 +238,54 @@ fn reglement_repete_signale_mais_facture_repetee_refusee() {
     assert!(vu.importable());
     let repetees: Vec<bool> = vu.pieces.iter().map(|p| p.lignes_repetees).collect();
     assert_eq!(repetees, [false, true]);
-    let double = format!("{EN_TETE}{facture}{facture}");
-    assert_eq!(lire(double.as_bytes()).unwrap_err().ligne, Some(5));
+}
+
+/// Une facture à ligne répétée s'importe après confirmation de cette pièce
+/// seulement ; déjà enregistrée, elle reste ignorée.
+#[test]
+fn facture_a_lignes_identiques_confirmee_piece_par_piece() {
+    let mut e = neuf();
+    let deux = format!(
+        "{EN_TETE}{}{}{}{}",
+        facture("05/01/2027", "F-1", 100, 18),
+        facture("05/01/2027", "F-1", 100, 18),
+        facture("06/01/2027", "F-2", 100, 18),
+        facture("06/01/2027", "F-2", 100, 18),
+    );
+    let mut c = e.correspondances();
+    let voir = |e: &Essai, c: &Correspondances| {
+        apercu(&e.dossier, &e.admin, "j.csv", deux.as_bytes(), c).unwrap()
+    };
+    let vu = voir(&e, &c);
+    assert!(!vu.importable());
+    assert!(vu.pieces.iter().all(|p| p.a_confirmer));
+    c.pieces_confirmees.insert(vu.pieces[0].piece.cle());
+    let vu = voir(&e, &c);
+    assert_eq!(
+        vu.pieces.iter().map(|p| p.a_confirmer).collect::<Vec<_>>(),
+        [false, true]
+    );
+    assert!(!vu.importable());
+    assert!(e.importer(deux.as_bytes()).is_err());
+    assert_eq!(e.total(), Montant::ZERO);
+    c.pieces_confirmees.insert(vu.pieces[1].piece.cle());
+    let suivi = Suivi::default();
+    let n = importer(
+        &mut e.dossier,
+        &e.admin,
+        "j.csv",
+        deux.as_bytes(),
+        &c,
+        &suivi,
+    )
+    .unwrap();
+    assert_eq!(n.len(), 2);
+    assert_eq!(e.total(), Montant::new(472));
+    let refait = format!("{deux}{}", reglement("07/01/2027", "F-1", 50));
+    c.pieces_confirmees.clear();
+    let vu = apercu(&e.dossier, &e.admin, "j.csv", refait.as_bytes(), &c).unwrap();
+    assert!(vu.importable());
+    assert!(vu.pieces[0].deja_presente && !vu.pieces[0].a_confirmer);
 }
 
 /// Un second règlement identique, ajouté entre deux exports, entre une fois.

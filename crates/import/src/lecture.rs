@@ -3,11 +3,10 @@
 //! Une coupure entre deux pièces entières ne se voit pas : le format n'a pas de
 //! ligne de total.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use compta_domaine::Montant;
-use compta_stockage::est_un_reglement;
 
 use crate::Refus;
 
@@ -41,6 +40,29 @@ pub struct PieceCsv {
     pub piece: String,
     pub libelle: String,
     pub lignes: Vec<LigneCsv>,
+}
+
+/// Ce qui désigne une pièce telle qu'elle a été montrée : date, numéro, libellé
+/// et toutes ses lignes (compte, tiers, débit, crédit), répétitions comprises.
+pub type ClePiece = (NaiveDate, String, String, Vec<(String, String, i64, i64)>);
+
+impl PieceCsv {
+    pub fn cle(&self) -> ClePiece {
+        let mut lignes: Vec<_> = self
+            .lignes
+            .iter()
+            .map(|l| {
+                (
+                    l.compte.clone(),
+                    l.compte_tiers.clone(),
+                    l.debit.unites(),
+                    l.credit.unites(),
+                )
+            })
+            .collect();
+        lignes.sort();
+        (self.date, self.piece.clone(), self.libelle.clone(), lignes)
+    }
 }
 
 fn date(texte: &str) -> Option<NaiveDate> {
@@ -209,24 +231,6 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
         ));
     }
     for p in &pieces {
-        // Une facture ou un avoir ne répète pas une ligne : elle est en double.
-        if !est_un_reglement(&p.libelle) {
-            let mut vues = HashSet::new();
-            if let Some(l) = p.lignes.iter().find(|l| {
-                !vues.insert((
-                    &l.compte,
-                    &l.compte_tiers,
-                    l.debit.unites(),
-                    l.credit.unites(),
-                ))
-            }) {
-                return Err(Refus::a_la_ligne(
-                    l.ligne,
-                    "La pièce {} répète une ligne : elle figure sans doute deux fois dans le fichier.",
-                    &[&p.piece],
-                ));
-            }
-        }
         let ligne = p.lignes[0].ligne;
         let depassement = |_| Refus::a_la_ligne(ligne, "Montants trop grands.", &[]);
         let debit = Montant::somme(p.lignes.iter().map(|l| l.debit)).map_err(depassement)?;
