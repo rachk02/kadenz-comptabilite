@@ -26,6 +26,12 @@ impl Drop for Essai {
 }
 
 fn neuf() -> Essai {
+    neuf_en(2027)
+}
+
+/// Dossier dont le premier exercice est `annee`. Une clôture ne vaut que pour un
+/// exercice terminé à l'horloge du poste : les essais de report prennent 2024.
+fn neuf_en(annee: i32) -> Essai {
     static SUITE: AtomicU32 = AtomicU32::new(0);
     let racine = std::env::temp_dir().join(format!(
         "compta relecture banque é n° {} {}",
@@ -34,9 +40,11 @@ fn neuf() -> Essai {
     ));
     let _ = fs::remove_dir_all(&racine);
     let depot = Depot::new(&racine);
-    let mut dossier = depot
-        .creer(&demonstration::nouveau_dossier("aïcha", MDP).unwrap())
-        .unwrap();
+    let mut nouveau = demonstration::nouveau_dossier("aïcha", MDP).unwrap();
+    nouveau.exercice = CodeExercice::nouveau(&annee.to_string()).unwrap();
+    nouveau.debut = jour(annee, 1, 1);
+    nouveau.fin = jour(annee, 12, 31);
+    let mut dossier = depot.creer(&nouveau).unwrap();
     let admin = dossier.connecter("aïcha", MDP).unwrap();
     for (code, libelle) in [("VT", "Ventes"), ("BQ", "Banque"), ("AN", "À-nouveaux")] {
         let code = CodeJournal::nouveau(code).unwrap();
@@ -82,19 +90,29 @@ impl Essai {
             .unwrap();
     }
 
-    fn exercice_2028(&mut self) -> CodeExercice {
-        let code = CodeExercice::nouveau("2028").unwrap();
+    /// Crée 2025 et clôt 2024 : la clôture passe les à-nouveaux.
+    fn reporter_2024(&mut self) -> CodeExercice {
+        let code = CodeExercice::nouveau("2025").unwrap();
         self.dossier
-            .creer_exercice(&self.admin, &code, jour(2028, 1, 1), jour(2028, 12, 31))
+            .creer_exercice(&self.admin, &code, jour(2025, 1, 1), jour(2025, 12, 31))
+            .unwrap();
+        for _ in 0..11 {
+            self.dossier
+                .clore_periode(&self.admin, jour(2025, 1, 15))
+                .unwrap();
+        }
+        let clos = CodeExercice::nouveau("2024").unwrap();
+        self.dossier
+            .cloturer_exercice(&self.admin, &clos, jour(2025, 1, 15), &Suivi::default())
             .unwrap();
         code
     }
 
-    /// Solde d'un compte à la balance générale 2028, à-nouveaux à part.
-    fn solde_2028(&self, exercice: &CodeExercice, compte: &NumeroCompte) -> i64 {
+    /// Solde d'un compte à la balance générale 2025, à-nouveaux à part.
+    fn solde_2025(&self, exercice: &CodeExercice, compte: &NumeroCompte) -> i64 {
         let an = [CodeJournal::nouveau("AN").unwrap()];
         self.dossier
-            .balance_generale(&self.admin, exercice, Some(jour(2028, 1, 31)), &an)
+            .balance_generale(&self.admin, exercice, Some(jour(2025, 1, 31)), &an)
             .unwrap()
             .0[compte]
             .solde
@@ -125,18 +143,17 @@ fn format_releve() -> FormatReleve {
     }
 }
 
-/// 1 000 encaissés en 2027, reportés au 01/01/2028 par le journal AN : le
-/// compte de banque vaut 1 000 en 2028, pas 2 000.
+/// 1 000 encaissés en 2024, reportés au 01/01/2025 par la clôture : le
+/// compte de banque vaut 1 000 en 2025, pas 2 000.
 #[test]
 fn etat_de_rapprochement_apres_a_nouveaux() {
-    let mut e = neuf();
+    let mut e = neuf_en(2024);
     let banque = e.detail("521");
-    e.valider("BQ", jour(2027, 3, 5), "521", "411", 1_000);
-    let exercice = e.exercice_2028();
-    e.valider("AN", jour(2028, 1, 1), "521", "411", 1_000);
-    assert_eq!(e.solde_2028(&exercice, &banque), 1_000);
+    e.valider("BQ", jour(2024, 3, 5), "521", "411", 1_000);
+    let exercice = e.reporter_2024();
+    assert_eq!(e.solde_2025(&exercice, &banque), 1_000);
 
-    let csv = "Date;Libellé;Débit;Crédit\n05/03/2027;Virement;;1000\n";
+    let csv = "Date;Libellé;Débit;Crédit\n05/03/2024;Virement;;1000\n";
     let releve = lire_releve(
         csv.as_bytes(),
         &format_releve(),
@@ -149,7 +166,7 @@ fn etat_de_rapprochement_apres_a_nouveaux() {
         .unwrap();
     let etat = e
         .dossier
-        .etat_rapprochement(&e.admin, &banque, jour(2028, 1, 31))
+        .etat_rapprochement(&e.admin, &banque, jour(2025, 1, 31))
         .unwrap();
     assert_eq!(etat.solde_banque, Montant::new(1_000));
     assert_eq!(
@@ -162,15 +179,14 @@ fn etat_de_rapprochement_apres_a_nouveaux() {
 /// Même faute sur la balance âgée : une créance reportée reste due une fois.
 #[test]
 fn balance_agee_apres_a_nouveaux() {
-    let mut e = neuf();
+    let mut e = neuf_en(2024);
     let client = e.detail("411");
-    e.valider("VT", jour(2027, 3, 5), "411", "701", 1_000);
-    let exercice = e.exercice_2028();
-    e.valider("AN", jour(2028, 1, 1), "411", "701", 1_000);
-    assert_eq!(e.solde_2028(&exercice, &client), 1_000);
+    e.valider("VT", jour(2024, 3, 5), "411", "701", 1_000);
+    let exercice = e.reporter_2024();
+    assert_eq!(e.solde_2025(&exercice, &client), 1_000);
     let balance = e
         .dossier
-        .balance_agee(&e.admin, "41", jour(2028, 1, 31), &[30, 60, 90])
+        .balance_agee(&e.admin, "41", jour(2025, 1, 31), &[30, 60, 90])
         .unwrap();
     assert_eq!(
         balance[0].total.unites(),

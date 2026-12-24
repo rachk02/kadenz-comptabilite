@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::NaiveDate;
 use compta_domaine::balance_agee::{LigneAgee, SoldeAge, balance_agee};
 use compta_domaine::lettrage::{IdLigne, LigneTiers, Propositions, proposer, signe, solde_exact};
+use compta_domaine::message::MessageCompose;
 use compta_domaine::rapprochement::{
     Element, EtatRapprochement, IdElement, Releve, etat, pointable,
 };
@@ -211,6 +212,41 @@ fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
     Ok(sortie)
 }
 
+/// Comptes qui commencent par `prefixe` et portent, au journal AN, une ouverture
+/// saisie à la main (non corrigée) après un exercice où ils ont mouvementé :
+/// elle s'ajoute à ces écritures au lieu de les reporter.
+fn ouvertures_doublees(
+    conn: &Connection,
+    prefixe: &str,
+    arrete: NaiveDate,
+) -> Resultat<Vec<String>> {
+    let mut requete = conn.prepare(&format!(
+        "SELECT DISTINCT l.compte
+         FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
+             JOIN exercice x ON x.code = e.exercice
+         WHERE e.journal = ?1 AND l.ecriture NOT IN ({REPORTS}) AND x.debut <= ?2
+             AND l.compte >= ?3 AND l.compte < ?3 || ':'
+             AND EXISTS (SELECT 1 FROM ligne m JOIN ecriture f ON f.rang = m.ecriture
+                             JOIN exercice y ON y.code = f.exercice
+                         WHERE m.compte = l.compte AND y.debut < x.debut)
+         GROUP BY e.exercice, l.compte
+         HAVING sum(iif(l.sens = 1, l.montant, -l.montant)) <> 0"
+    ))?;
+    let comptes = requete
+        .query_map(params![JOURNAL_A_NOUVEAUX, iso(arrete), prefixe], |r| {
+            r.get(0)
+        })?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(comptes)
+}
+
+fn anomalie_d_ouverture() -> MessageCompose {
+    MessageCompose::new(
+        "Une ouverture saisie au journal AN s'ajoute aux écritures d'un exercice antérieur : le solde peut être compté deux fois. Corrigez-la en négatif ; le report de la clôture la remplace.",
+        &[],
+    )
+}
+
 fn lignes_du_compte(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<Lue>> {
     let mut l = lignes(conn, compte.as_str())?;
     l.retain(|l| l.ligne.compte == *compte);
@@ -382,7 +418,14 @@ impl Dossier {
             .filter(|l| l.neutralisee_le.is_none_or(|d| d > arrete))
             .map(|l| l.ligne)
             .collect();
-        Ok(balance_agee(&presentes, arrete, bornes)?)
+        let mut soldes = balance_agee(&presentes, arrete, bornes)?;
+        let doubles = ouvertures_doublees(&self.conn, prefixe, arrete)?;
+        for s in &mut soldes {
+            if doubles.iter().any(|c| c == s.compte.as_str()) {
+                s.anomalie = Some(anomalie_d_ouverture());
+            }
+        }
+        Ok(soldes)
     }
 
     /// Garde un relevé lu et son fichier. Il prend la suite du précédent : même
@@ -585,7 +628,14 @@ impl Dossier {
                 &[&arrete.format("%d/%m/%Y")],
             ));
         }
-        Ok(etat(&elements(&self.conn, compte)?, arrete)?)
+        let mut etat = etat(&elements(&self.conn, compte)?, arrete)?;
+        if ouvertures_doublees(&self.conn, compte.as_str(), arrete)?
+            .iter()
+            .any(|c| c == compte.as_str())
+        {
+            etat.anomalie = Some(anomalie_d_ouverture());
+        }
+        Ok(etat)
     }
 
     fn annuler(

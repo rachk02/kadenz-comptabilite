@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 
 use crate::lettrage::IdLigne;
+use crate::message::MessageCompose;
 use crate::{Erreur, Montant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +100,8 @@ pub struct EtatRapprochement {
     /// Dans les livres, pas encore au relevé.
     pub livres_en_suspens: Vec<Element>,
     pub ecart: Montant,
+    /// Ce qui rend le solde des livres douteux, à montrer avec l'état.
+    pub anomalie: Option<MessageCompose>,
 }
 
 /// `elements` : toute l'histoire du compte, des deux côtés (date
@@ -142,5 +145,6 @@ pub fn etat(elements: &[Element], arrete: NaiveDate) -> Result<EtatRapprochement
         banque_en_suspens,
         livres_en_suspens,
         ecart,
+        anomalie: None,
     })
 }
