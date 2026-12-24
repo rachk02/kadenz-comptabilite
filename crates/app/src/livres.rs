@@ -1023,6 +1023,7 @@ fn afficher(e: &mut Ecrans, f: &FenetrePrincipale, n: usize) {
     let api = f.global::<LivresApi>();
     let choix = choix_courant(&api, VUES[n]);
     e.courante = n;
+    api.set_export_message("".into());
     let vue = &mut e.vues[n];
     if vue.choix != choix {
         // Autre choix : rien des anciens chiffres ne reste à l'écran.

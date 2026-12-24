@@ -28,8 +28,8 @@ def parcours(suffixe):
     return CONNEXION + [
         f"clic {BALANCE}", "attendre 1500", f"image balance-{suffixe}",
         # Menu Exporter, puis PDF : sous le pilote, le fichier va dans son dossier.
-        "clic 1130 48", "attendre 500", f"image export-menu-{suffixe}",
-        "clic 1100 90", "attendre 4000", f"image export-fait-{suffixe}",
+        "clic 1128 70", "attendre 500", f"image export-menu-{suffixe}",
+        "clic 1070 115", "attendre 4000", f"image export-fait-{suffixe}",
         # Loin dans la balance, puis compte, ecriture, Echap deux fois.
         "molette 700 450 -120", "attendre 500", "image balance-defilee-" + suffixe,
         "clic 600 400", "attendre 1500", f"image compte-{suffixe}",

@@ -112,7 +112,8 @@ component Cellule inherits Rectangle {
         x: root.premiere ? 10px : root.colonne.nombre ? 4px : 6px;
         width: parent.width - self.x - (root.derniere ? 6px : root.colonne.nombre ? 2px : 6px);
         height: parent.height;
-        vertical-alignment: center;
+        // Un texte plus haut que la ligne part du haut : son début reste lisible.
+        vertical-alignment: self.preferred-height > self.height ? top : center;
         horizontal-alignment: root.colonne.nombre ? Theme.fin : Theme.debut;
         text: root.texte;
         font-weight: root.fort ? 700 : 400;
@@ -135,7 +136,7 @@ component Tableau inherits Rectangle {
     in property <bool> suit;
     callback ouvrir(int);
 
-    property <length> hauteur-ligne: 40px;
+    in property <length> hauteur-ligne: 40px;
     property <int> par-page: max(1, floor(liste.visible-height / root.hauteur-ligne));
     property <bool> au-clavier;
 
@@ -832,6 +833,8 @@ export component PageBalance inherits PageLivre {
         // La balance reste en place sous le compte : on la retrouve à la même ligne.
         Tableau {
             visible: LivresApi.compte-ouvert == "";
+            // Libellés composés des sous-comptes : jusqu'à trois lignes.
+            hauteur-ligne: 56px;
             colonnes: [
                 { titre: @tr("Compte"), champ: 0, largeur: 66, nombre: false },
                 { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
