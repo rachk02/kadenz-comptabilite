@@ -87,6 +87,9 @@ pub struct EtatRapprochement {
     pub arrete: NaiveDate,
     pub solde_livres: Montant,
     pub solde_banque: Montant,
+    /// Le solde de la banque n'est connu que jusqu'à ce mouvement : à montrer
+    /// avec l'état.
+    pub dernier_mouvement_banque: Option<NaiveDate>,
     /// Au relevé, pas encore dans les livres.
     pub banque_en_suspens: Vec<Element>,
     /// Dans les livres, pas encore au relevé.
@@ -123,8 +126,13 @@ pub fn etat(elements: &[Element], arrete: NaiveDate) -> Result<EtatRapprochement
     let (livres_en_suspens, banque_en_suspens) = suspens
         .into_iter()
         .partition(|e| matches!(e.id, IdElement::Livres(_)));
+    let dernier_mouvement_banque = presents()
+        .filter(|e| matches!(e.id, IdElement::Banque { .. }))
+        .map(|e| e.date)
+        .max();
     Ok(EtatRapprochement {
         arrete,
+        dernier_mouvement_banque,
         solde_livres,
         solde_banque,
         banque_en_suspens,

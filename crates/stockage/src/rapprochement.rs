@@ -193,7 +193,12 @@ impl Dossier {
     }
 
     pub fn delettrer(&mut self, acteur: &Utilisateur, lettrage: i64) -> Resultat<()> {
-        self.annuler(acteur, "lettrage", lettrage)
+        self.annuler(
+            acteur,
+            "lettrage",
+            lettrage,
+            "Lettrage introuvable ou déjà annulé.",
+        )
     }
 
     /// Balance âgée des comptes qui commencent par `prefixe` (40 ou 41).
@@ -263,7 +268,7 @@ impl Dossier {
             {
                 return Err(refus(
                     "Le relevé ne suit pas le précédent, arrêté au {} avec un solde de {}.",
-                    &[fin_precedente, cloture],
+                    &[&date(fin_precedente)?.format("%d/%m/%Y"), cloture],
                 ));
             }
             tx.execute(
@@ -320,7 +325,12 @@ impl Dossier {
 
     /// Retire le dernier relevé d'un compte, s'il n'est pas pointé.
     pub fn annuler_releve(&mut self, acteur: &Utilisateur, releve: i64) -> Resultat<()> {
-        self.annuler(acteur, "releve", releve)
+        self.annuler(
+            acteur,
+            "releve",
+            releve,
+            "Relevé introuvable ou déjà annulé.",
+        )
     }
 
     pub fn pointer(
@@ -379,7 +389,12 @@ impl Dossier {
     }
 
     pub fn depointer(&mut self, acteur: &Utilisateur, pointage: i64) -> Resultat<()> {
-        self.annuler(acteur, "pointage", pointage)
+        self.annuler(
+            acteur,
+            "pointage",
+            pointage,
+            "Pointage introuvable ou déjà annulé.",
+        )
     }
 
     /// État de rapprochement à une date ; toujours recalculé.
@@ -390,10 +405,28 @@ impl Dossier {
         arrete: NaiveDate,
     ) -> Resultat<EtatRapprochement> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
+        let couvert: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM releve
+             WHERE compte = ?1 AND annule_le IS NULL AND debut <= ?2)",
+            params![compte.as_str(), iso(arrete)],
+            |r| r.get(0),
+        )?;
+        if !couvert {
+            return Err(refus(
+                "Aucun relevé de ce compte ne commence au plus tard le {}.",
+                &[&arrete.format("%d/%m/%Y")],
+            ));
+        }
         Ok(etat(&elements(&self.conn, compte)?, arrete)?)
     }
 
-    fn annuler(&mut self, acteur: &Utilisateur, table: &'static str, id: i64) -> Resultat<()> {
+    fn annuler(
+        &mut self,
+        acteur: &Utilisateur,
+        table: &'static str,
+        id: i64,
+        absent: &'static str,
+    ) -> Resultat<()> {
         ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
             let n = tx.execute(
                 &format!(
@@ -403,7 +436,7 @@ impl Dossier {
                 params![maintenant(), a.identifiant, id],
             )?;
             if n == 0 {
-                return Err(refus("Rien à annuler : {} introuvable.", &[&table]));
+                return Err(refus(absent, &[]));
             }
             journaliser(
                 tx,

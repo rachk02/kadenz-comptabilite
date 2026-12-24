@@ -135,13 +135,13 @@ fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
     assert_eq!(montants(&etat.banque_en_suspens), [500, -200]);
     assert_eq!(montants(&etat.livres_en_suspens), [300]);
     assert_eq!(etat.ecart, Montant::ZERO);
-    // La veille du relevé, le règlement reste en suspens dans les livres.
-    let veille = e
-        .dossier
-        .etat_rapprochement(&e.admin, &banque, jour(3, 5))
-        .unwrap();
-    assert_eq!(montants(&veille.livres_en_suspens), [1_000, 300]);
-    assert_eq!(veille.ecart, Montant::ZERO);
+    assert_eq!(etat.dernier_mouvement_banque, Some(jour(3, 6)));
+    // Avant le premier relevé, le solde de la banque est inconnu.
+    assert!(
+        e.dossier
+            .etat_rapprochement(&e.admin, &banque, jour(3, 5))
+            .is_err()
+    );
 
     let sql = format!("INSERT INTO pointage_element VALUES ({pointage}, 2, {importe}, 1, 1)");
     for sql in [
@@ -173,4 +173,19 @@ fn migration_depuis_le_schema_2() {
         .query_row("SELECT libelle FROM journal", [], |r| r.get(0))
         .unwrap();
     assert_eq!(libelle, "Banque « locale »");
+}
+
+#[test]
+fn premier_exercice_borne_meme_ajoute_apres_coup() {
+    let mut e = Essai::neuf();
+    let mut creer = |annee: i32| {
+        let date = |m, j| NaiveDate::from_ymd_opt(annee, m, j).unwrap();
+        let code = CodeExercice::nouveau(&annee.to_string()).unwrap();
+        e.dossier
+            .creer_exercice(&e.admin, &code, date(1, 1), date(12, 31))
+    };
+    for annee in (2018..=2026).rev() {
+        creer(annee).unwrap();
+    }
+    assert!(creer(2017).is_err());
 }

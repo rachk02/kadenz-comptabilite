@@ -85,7 +85,8 @@ pub(crate) fn inserer_exercice(
 ) -> Resultat<()> {
     let nouveau = Exercice::nouveau(code.clone(), debut, fin)?;
     let mut tous = calendrier(conn)?.exercices().to_vec();
-    if tous.is_empty() {
+    // Tout exercice qui devient le premier, même ajouté après coup.
+    if tous.iter().all(|e| debut < e.debut()) {
         Exercice::verifier_debut_premier(debut, chrono::Local::now().year())?;
     }
     tous.push(nouveau.clone());

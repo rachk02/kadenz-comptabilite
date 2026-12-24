@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use compta_domaine::balance_agee::{LigneAgee, balance_agee};
 use compta_domaine::lettrage::{IdLigne, LigneTiers, proposer};
+use compta_domaine::rapprochement::{Element, IdElement, etat};
 use compta_domaine::{Montant, NumeroCompte};
 
 fn jour(m: u32, j: u32) -> NaiveDate {
@@ -66,4 +67,35 @@ fn balance_agee_a_une_date_passee() {
     // Au 31 mars, le règlement de mai n'a pas encore soldé la facture.
     assert_eq!(montants(jour(3, 31)), (vec![70, 0, 100], 170));
     assert_eq!(montants(jour(5, 31)), (vec![0, 0, 70], 70));
+}
+
+#[test]
+fn pointage_a_cheval_sur_l_arrete() {
+    let element = |id, mois| Element {
+        id,
+        date: jour(mois, 1),
+        libelle: "Chèque n°7".into(),
+        reference: String::new(),
+        montant: Montant::new(100),
+        pointage: Some(1),
+    };
+    let elements = [
+        element(IdElement::Livres(IdLigne { rang: 1, ordre: 0 }), 3),
+        element(
+            IdElement::Banque {
+                releve: 1,
+                ordre: 1,
+            },
+            4,
+        ),
+    ];
+    let mars = etat(&elements, jour(3, 31)).unwrap();
+    assert_eq!(mars.livres_en_suspens.len(), 1);
+    assert_eq!(mars.ecart, Montant::ZERO);
+    assert!(
+        etat(&elements, jour(4, 30))
+            .unwrap()
+            .livres_en_suspens
+            .is_empty()
+    );
 }
