@@ -12,7 +12,7 @@ Les règles comptables de ce logiciel viennent seulement des textes ci-dessous o
 - **Notice** de la bibliothèque numérique de l'OHADA : https://biblio.ohada.org/pmb/opac_css/index.php?lvl=notice_display&id=4847
 - **explnum\_id=2061** : l'Acte seul, 54 pages, avec une couche de texte. https://biblio.ohada.org/pmb/opac_css/doc_num.php?explnum_id=2061
 - **explnum\_id=2063** : version complète signée, 1 246 pages scannées (images), avec le SYSCOHADA révisé en annexe : plan de comptes, fonctionnement des comptes, modèles des états financiers. Les numéros de page cités sont ceux du PDF ; page imprimée = page du PDF moins 3. https://biblio.ohada.org/pmb/opac_css/doc_num.php?explnum_id=2063
-- **Copie dans le dépôt** : aucune pour l'instant ; le téléchargement attend l'accord de l'utilisateur. Le fichier 2063 est lourd : vérifier sa taille avant de le verser (GitHub refuse un fichier de plus de 100 Mo).
+- **Copie dans le dépôt** : téléchargées le 2026-12-24 avec l'accord de l'utilisateur, dans sources/ : audcif_jo-ohada-15-02-2017-ocr-acte_uniforme.pdf (explnum_id=2061, 5,7 Mo, SHA-256 6444eb3865dc866a3a986e241c41a41e96045b9263b9a77a8992c7398dac17a6) et audcif_jo-ohada-15-02-2017.pdf (explnum_id=2063, 81,4 Mo, SHA-256 d5ecb380984b792c4d586b0efa77931249a4c0c25daf39d3c50b27648dd05300).
 - **Réserve de lecture** : la couche de texte de 2061 est par endroits une reconnaissance de caractères abîmée (articles 6, 13, 18, 19 et 23 notamment). Une citation se relit sur l'image du PDF avant de devenir une règle du code.
 
 ## 2. Ce que l'Acte uniforme impose à la tenue des comptes
