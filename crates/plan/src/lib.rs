@@ -1,5 +1,7 @@
 //! Plan de comptes SYSCOHADA, transcrit dans `donnees/plan.csv` avec la page du PDF officiel.
 
+use std::collections::BTreeMap;
+
 use compta_domaine as _;
 
 const PLAN: &str = include_str!("../donnees/plan.csv");
@@ -42,9 +44,82 @@ pub fn plan_officiel() -> Result<Vec<CompteOfficiel>, csv::Error> {
     Ok(comptes)
 }
 
+/// Un libellé qui ne se comprend pas sans celui de son compte : « dans la Région »,
+/// « Aux entités du groupe », « SUR PRODUITS À L'EXPORTATION ».
+fn dependant(libelle: &str) -> bool {
+    let premier = libelle
+        .split([' ', ','])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    libelle.starts_with(char::is_lowercase)
+        || ["aux", "au", "sur", "en", "dans", "hors"].contains(&premier.as_str())
+}
+
+/// Un libellé tout en capitales écrit en phrase ; les autres restent tels quels.
+fn en_phrase(libelle: &str) -> String {
+    if libelle.chars().any(char::is_lowercase) {
+        return libelle.to_string();
+    }
+    let mut lettres = libelle.chars();
+    lettres.next().map_or_else(String::new, |p| {
+        p.to_string() + &lettres.as_str().to_lowercase()
+    })
+}
+
+/// Libellés à montrer, par numéro (écrans, saisie, éditions) : un sous-compte au
+/// libellé dépendant montre celui de son compte, « Ventes de marchandises, dans la
+/// Région ». La table officielle ne change pas.
+pub fn libelles_affiches<'a>(
+    comptes: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> BTreeMap<String, String> {
+    let bruts: BTreeMap<&str, &str> = comptes.into_iter().collect();
+    let mut affiches: BTreeMap<String, String> = BTreeMap::new();
+    // Dans l'ordre des numéros, un compte vient avant ses subdivisions.
+    for (&numero, &libelle) in &bruts {
+        let parent = (1..numero.len())
+            .rev()
+            .find_map(|n| numero.get(..n).and_then(|p| affiches.get(p)));
+        let affiche = match parent {
+            Some(parent) if dependant(libelle) => {
+                let libelle = en_phrase(libelle);
+                let mut lettres = libelle.chars();
+                let suite = lettres.next().map_or_else(String::new, |p| {
+                    p.to_lowercase().to_string() + lettres.as_str()
+                });
+                format!("{}, {suite}", en_phrase(parent))
+            }
+            _ => libelle.to_string(),
+        };
+        affiches.insert(numero.to_string(), affiche);
+    }
+    affiches
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_sous_compte_dependant_montre_son_compte() {
+        let l = libelles_affiches([
+            ("70", "VENTES"),
+            ("701", "VENTES DE MARCHANDISES"),
+            ("7011", "dans la Région"),
+            ("7013", "Aux entités du groupe dans la Région"),
+            ("70111", "Client d'essai é"),
+            ("411", "CLIENTS"),
+            ("4111", "Clients"),
+        ]);
+        assert_eq!(l["7011"], "Ventes de marchandises, dans la Région");
+        assert_eq!(
+            l["7013"],
+            "Ventes de marchandises, aux entités du groupe dans la Région"
+        );
+        assert_eq!(l["701"], "VENTES DE MARCHANDISES");
+        assert_eq!(l["70111"], "Client d'essai é");
+        assert_eq!(l["4111"], "Clients");
+    }
     use std::collections::HashSet;
 
     #[test]

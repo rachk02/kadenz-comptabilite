@@ -618,3 +618,43 @@ fn ouverture_saisie_en_double_signalee() {
         .unwrap();
     assert_eq!(signalees(&e), (false, false));
 }
+
+/// Relecture des écrans des livres : ce que la balance et le compte lisent quand
+/// un à-nouveau est enregistré après la période montrée.
+#[test]
+fn relecture_un_a_nouveau_enregistre_apres_coup_reste_visible_dans_le_compte() {
+    let mut e = Essai::neuf();
+    e.dossier.clore_periode(&e.admin, aujourd_hui()).unwrap();
+    let (banque, capital) = (compte_de(&e, "521"), compte_de(&e, "101"));
+    let mut s = e.saisie("AN-2027", 50_000);
+    s.journal = "AN".into();
+    s.date_valeur = Some(le(2027, 1, 1));
+    s.lignes = vec![
+        Ligne::new(banque, Sens::Debit, Montant::new(50_000)),
+        Ligne::new(capital.clone(), Sens::Credit, Montant::new(50_000)),
+    ];
+    let ecriture = e
+        .dossier
+        .valider(&e.admin, &[s], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    println!("enregistrée le {}", ecriture.donnees().date_enregistrement);
+
+    let au = le(2027, 1, 31);
+    let an = [compta_domaine::CodeJournal::nouveau("AN").unwrap()];
+    let balance = e
+        .dossier
+        .balance_generale(&e.admin, &code(2027), Some(au), &an)
+        .unwrap();
+    let ouvertures = balance.des_comptes(&[capital.as_str()]).totaux().unwrap();
+    println!("balance au 31/01 : {:?}", ouvertures.ouverture);
+    let filtre = crate::Filtre {
+        exercice: Some(code(2027)),
+        compte: capital.as_str().into(),
+        au: Some(au),
+        ..crate::Filtre::default()
+    };
+    let lignes = e.dossier.grand_livre(&e.admin, &filtre, 0, 100).unwrap();
+    assert_eq!(ouvertures.ouverture.credit, Montant::new(50_000));
+    assert!(lignes.total > 0, "solde à la balance, compte vide");
+}

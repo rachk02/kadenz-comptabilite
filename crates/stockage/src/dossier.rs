@@ -419,6 +419,38 @@ impl Dossier {
         })
     }
 
+    /// Numéro de la dernière édition produite ; 0 s'il n'y en a pas.
+    pub fn derniere_edition(&self) -> Resultat<u64> {
+        Ok(self
+            .parametre("edition_numero")?
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0))
+    }
+
+    /// Retient une édition produite, avec sa trace au journal d'audit.
+    pub fn noter_edition(
+        &mut self,
+        acteur: &Utilisateur,
+        numero: u64,
+        titre: &str,
+        format: &str,
+    ) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Consulter, |tx, a| {
+            tx.execute(
+                "INSERT INTO parametre VALUES ('edition_numero', ?1)
+                 ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur",
+                params![numero.to_string()],
+            )?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("edition", &numero.to_string(), "production"),
+                None,
+                Some(json!({ "titre": titre, "format": format })),
+            )
+        })
+    }
+
     /// Journal d'audit, le plus récent d'abord.
     pub fn audit(
         &self,

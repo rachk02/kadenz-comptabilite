@@ -8,8 +8,10 @@ import { PageReglages, SommaireReglages, ReglagesApi, Rubrique } from "reglages.
 import { Produit } from "produit.slint";
 import { Accueil } from "accueil.slint";
 import { Ecran, SessionApi } from "session.slint";
+import { LivresApi, PageBalance, PageGrandLivre, PageJournaux, LigneFicheUi, RangeeUi } from "livres.slint";
 import { PageBrouillard, PageSaisie, SaisieApi } from "saisie.slint";
 
+export { LigneFicheUi, LivresApi, RangeeUi }
 export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
 
 // Écran d'une page dont le contenu n'existe pas encore.
@@ -111,6 +113,7 @@ export component FenetrePrincipale inherits Window {
             root.page = Page.tableau-de-bord;
             root.barre-flottante = false;
             ReglagesApi.rubrique = Rubrique.navigation;
+            LivresApi.oublier();
         }
     }
 
@@ -164,6 +167,11 @@ export component FenetrePrincipale inherits Window {
             }
         }
         key-pressed(e) => {
+            if (root.page == Page.journaux && !Confirmation.ouverte && e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                LivresApi.onglet-journaux = 0;
+                LivresApi.demande-recherche += 1;
+                return accept;
+            }
             if (root.barre && !Confirmation.ouverte && e.modifiers.control && (e.text == "b" || e.text == "B")) {
                 root.barre-epinglee = !root.barre-epinglee;
                 root.barre-flottante = false;
@@ -304,11 +312,15 @@ export component FenetrePrincipale inherits Window {
                         for courante in [root.page]: Apparition {
                             if courante == Page.saisir-ecriture: PageSaisie { }
                             if courante == Page.brouillard: PageBrouillard { }
-                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard: PageVide {
+                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard && courante != Page.journaux && courante != Page.grand-livre && courante != Page.balance: PageVide {
                                 titre: Pages.libelle(courante);
                                 icone: Pages.icone(courante);
                                 onglets: Pages.onglets(courante);
                             }
+
+                            if courante == Page.journaux: PageJournaux { }
+                            if courante == Page.grand-livre: PageGrandLivre { }
+                            if courante == Page.balance: PageBalance { }
 
                             if courante == Page.parametres: PageReglages {
                                 sommaire-a-part: root.barre && root.barre-epinglee;

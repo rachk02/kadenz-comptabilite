@@ -65,6 +65,41 @@ pub(crate) enum Ordre {
     Paniquer,
 }
 
+/// Ce qu'un écran fait du dossier ouvert ; rien si aucun compte n'est connecté.
+pub(crate) type Lecture = Box<dyn FnOnce(Option<(&Dossier, &Utilisateur)>) + Send>;
+
+/// Ce qu'un écran écrit dans le dossier ouvert.
+pub(crate) type Ecriture = Box<dyn FnOnce(Option<(&mut Dossier, &Utilisateur)>) + Send>;
+
+/// Envoi des lectures d'un écran au fil de travail, sans poser « occupé ».
+#[derive(Clone)]
+pub(crate) struct Lecteur(Sender<Ordre>);
+
+impl Lecteur {
+    pub(crate) fn new(envoi: Sender<Ordre>) -> Self {
+        Lecteur(envoi)
+    }
+
+    pub(crate) fn lire(&self, lecture: Lecture) {
+        let travail: Travail = Box::new(move |ouvert| {
+            lecture(ouvert.map(|(dossier, u)| (&*dossier, u)));
+            // La lecture poste elle-même son résultat.
+            Box::new(|_| {})
+        });
+        // Fil arrêté : la fenêtre se ferme.
+        let _ = self.0.send(Ordre::Travail(travail));
+    }
+
+    /// Comme `lire`, pour la trace d'un export.
+    pub(crate) fn ecrire(&self, action: Ecriture) {
+        let travail: Travail = Box::new(move |ouvert| {
+            action(ouvert);
+            Box::new(|_| {})
+        });
+        let _ = self.0.send(Ordre::Travail(travail));
+    }
+}
+
 struct Ligne {
     identifiant: String,
     nom: String,

@@ -10,6 +10,7 @@ mod donnees;
 #[cfg(debug_assertions)]
 mod essai_ecran;
 mod instance;
+mod livres;
 mod produit;
 mod saisie;
 mod session;
@@ -63,6 +64,9 @@ fn main() -> Result<(), slint::PlatformError> {
     theme::installer(&fenetre);
     let _suivi_windows = theme::suivre_windows(&fenetre);
     let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
+    if let Some(fil) = &fil {
+        livres::installer(&fenetre, session::Lecteur::new(fil.envoi()));
+    }
 
     if let Some(fil) = &fil {
         saisie::installer(&fenetre, fil.envoi());
