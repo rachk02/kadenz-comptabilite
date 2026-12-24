@@ -289,3 +289,67 @@ pub fn verifier_chaine<'a>(
 ) -> Result<TeteChaine, Rupture> {
     Registre::reprendre(ecritures, attendue).map(|r| r.tete)
 }
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::compte::NumeroCompte;
+    use crate::montant::Montant;
+
+    fn donnees(montant: i64, cible: Option<u64>) -> DonneesEcriture {
+        let exercice = CodeExercice::nouveau("2027").unwrap();
+        let journal = CodeJournal::nouveau("VT").unwrap();
+        let date = NaiveDate::from_ymd_opt(2027, 3, 5).unwrap();
+        let ligne = |compte, sens| Ligne {
+            compte: NumeroCompte::nouveau(compte).unwrap(),
+            sens,
+            montant: Montant::new(montant),
+            corrige: cible.map(|numero| RefEcriture {
+                exercice: exercice.clone(),
+                journal: journal.clone(),
+                numero,
+            }),
+        };
+        DonneesEcriture {
+            lignes: vec![ligne("4111", Sens::Debit), ligne("701", Sens::Credit)],
+            exercice: exercice.clone(),
+            journal: journal.clone(),
+            date_valeur: date,
+            date_enregistrement: date,
+            reference_piece: "Pièce n°1".into(),
+            libelle: "Essai".into(),
+            origine: "saisie".into(),
+            auteur: "Démo".into(),
+        }
+    }
+
+    /// Une chaîne aux empreintes justes, comme écrite hors de `valider`.
+    fn forger(contenus: Vec<DonneesEcriture>) -> Vec<EcritureValidee> {
+        let mut precedente = Empreinte::default();
+        (1..)
+            .zip(contenus)
+            .map(|(n, d)| {
+                precedente = empreinte(precedente, &d, n, n);
+                EcritureValidee::reconstruire(d, n, n, precedente).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn la_verification_refuse_une_correction_forgee() {
+        let vente = || donnees(1_000, None);
+        let juste = || donnees(-1_000, Some(1));
+        assert!(verifier_chaine(&forger(vec![vente(), juste()]), None).is_ok());
+        for (rang, contenus) in [
+            (3, vec![vente(), juste(), juste()]),
+            (2, vec![vente(), donnees(-5_000, Some(1))]),
+            (2, vec![vente(), donnees(-1_000, Some(9))]),
+        ] {
+            let motif = MotifRupture::Correction;
+            assert_eq!(
+                verifier_chaine(&forger(contenus), None),
+                Err(Rupture { rang, motif })
+            );
+        }
+    }
+}
