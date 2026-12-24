@@ -135,6 +135,25 @@ fn correction_et_piece_tardive() {
 }
 
 #[test]
+fn un_compte_mouvemente_figure_a_la_balance() {
+    let mut e = Essai::neuf();
+    let fausse = e.valider("FAC-1", 900);
+    e.dossier
+        .corriger(
+            &e.admin,
+            &fausse.reference(),
+            jour(3, 5),
+            "COR-1",
+            "Annulation de la pièce n°1",
+            "correction",
+        )
+        .unwrap();
+    let generale = concorder(&e, &[]);
+    assert_eq!(generale.0[&e.client].mouvements, Cumuls::default());
+    assert_eq!(generale.0[&e.client].solde, Montant::ZERO);
+}
+
+#[test]
 fn a_nouveaux_et_plusieurs_journaux() {
     let mut e = Essai::neuf();
     for (code, libelle) in [("AN", "À-nouveaux"), ("BQ", "Banque")] {
