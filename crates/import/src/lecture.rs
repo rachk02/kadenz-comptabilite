@@ -42,12 +42,26 @@ pub struct PieceCsv {
     pub lignes: Vec<LigneCsv>,
 }
 
-/// Ce qui désigne une pièce : date, numéro et libellé.
-pub type ClePiece = (NaiveDate, String, String);
+/// Ce qui désigne une pièce telle qu'elle a été montrée : date, numéro, libellé
+/// et toutes ses lignes (compte, tiers, débit, crédit), répétitions comprises.
+pub type ClePiece = (NaiveDate, String, String, Vec<(String, String, i64, i64)>);
 
 impl PieceCsv {
     pub fn cle(&self) -> ClePiece {
-        (self.date, self.piece.clone(), self.libelle.clone())
+        let mut lignes: Vec<_> = self
+            .lignes
+            .iter()
+            .map(|l| {
+                (
+                    l.compte.clone(),
+                    l.compte_tiers.clone(),
+                    l.debit.unites(),
+                    l.credit.unites(),
+                )
+            })
+            .collect();
+        lignes.sort();
+        (self.date, self.piece.clone(), self.libelle.clone(), lignes)
     }
 }
 

@@ -189,3 +189,74 @@ fn premier_exercice_borne_meme_ajoute_apres_coup() {
     }
     assert!(creer(2017).is_err());
 }
+
+/// Une base au schéma 2 qui porte déjà des écritures monte au schéma 3.
+#[test]
+fn base_du_schema_2_avec_ecritures() {
+    let mut e = Essai::neuf();
+    let facture = e.valider("F-1", 1_000);
+    let paiement = regler(&mut e, "F-1", 1_000);
+    e.dossier
+        .conn
+        .execute_batch(
+            "DROP TABLE pointage_element; DROP TABLE pointage; DROP TABLE releve_ligne;
+             DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage;
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    crate::base::migrer(&mut e.dossier.conn).unwrap();
+    assert_eq!(e.verifier(), 2);
+    let client = e.client.clone();
+    let ids = [
+        ligne_de(&e, &facture, &client),
+        ligne_de(&e, &paiement, &client),
+    ];
+    e.dossier.lettrer(&e.admin, &client, &ids).unwrap();
+}
+
+/// Une correction défait aussi le pointage, et des lignes de banque seules
+/// restent en suspens ; un relevé importé ne reçoit plus de ligne.
+#[test]
+fn correction_pointee_banque_seule_et_releve_scelle() {
+    let mut e = Essai::neuf();
+    let banque = e.banque.clone();
+    let paiement = regler(&mut e, "F-1", 1_000);
+    let releve = Releve {
+        ouverture: Montant::ZERO,
+        cloture: Montant::new(1_000),
+        lignes: [1_000, 50, -50]
+            .map(|m| LigneReleve {
+                date: jour(3, 5),
+                libelle: "Virement".into(),
+                reference: String::new(),
+                montant: Montant::new(m),
+            })
+            .into(),
+    };
+    let id = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"r", &releve)
+        .unwrap();
+    let element = |ordre| IdElement::Banque { releve: id, ordre };
+    assert!(
+        e.dossier
+            .pointer(&e.admin, &banque, &[element(2), element(3)])
+            .is_err()
+    );
+    let livres = IdElement::Livres(ligne_de(&e, &paiement, &banque));
+    let pointage = e
+        .dossier
+        .pointer(&e.admin, &banque, &[livres, element(1)])
+        .unwrap();
+    let sql = format!("INSERT INTO releve_ligne VALUES ({id}, 9, '2027-03-05', 'x', '', 1)");
+    assert!(e.dossier.conn.execute(&sql, []).is_err());
+    let cible = RefEcriture {
+        exercice: paiement.donnees().exercice.clone(),
+        journal: paiement.donnees().journal.clone(),
+        numero: paiement.numero(),
+    };
+    e.dossier
+        .corriger(&e.admin, &cible, jour(3, 6), "C-1", "Erreur", "saisie")
+        .unwrap();
+    assert!(e.dossier.depointer(&e.admin, pointage).is_err());
+}

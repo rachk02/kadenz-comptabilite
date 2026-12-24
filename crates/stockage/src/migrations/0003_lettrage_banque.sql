@@ -58,7 +58,7 @@ BEGIN SELECT RAISE(ABORT, 'une ligne lettrée se libère par le délettrage'); E
 CREATE TRIGGER lettrage_ligne_suppression BEFORE DELETE ON lettrage_ligne
 BEGIN SELECT RAISE(ABORT, 'un lettrage ne se supprime pas'); END;
 
--- Fichier du relevé gardé avec son empreinte.
+-- Fichier du relevé gardé ; l'empreinte ignore les fins de ligne.
 CREATE TABLE releve (
     id INTEGER PRIMARY KEY,
     compte TEXT NOT NULL REFERENCES compte (numero) CHECK (substr(compte, 1, 1) = '5'),
@@ -72,7 +72,8 @@ CREATE TABLE releve (
     importe_le TEXT NOT NULL,
     importe_par TEXT NOT NULL,
     annule_le TEXT,
-    annule_par TEXT
+    annule_par TEXT,
+    nombre_lignes INTEGER NOT NULL CHECK (nombre_lignes > 0)
 ) STRICT;
 
 CREATE UNIQUE INDEX releve_fichier ON releve (empreinte) WHERE annule_le IS NULL;
@@ -89,6 +90,7 @@ WHEN OLD.annule_le IS NOT NULL OR NEW.annule_le IS NULL OR NEW.id <> OLD.id
     OR NEW.contenu <> OLD.contenu OR NEW.debut <> OLD.debut OR NEW.fin <> OLD.fin
     OR NEW.ouverture <> OLD.ouverture OR NEW.cloture <> OLD.cloture
     OR NEW.importe_le <> OLD.importe_le OR NEW.importe_par <> OLD.importe_par
+    OR NEW.nombre_lignes <> OLD.nombre_lignes
     OR EXISTS (SELECT 1 FROM pointage_element WHERE cote = 2 AND piece = OLD.id AND actif = 1)
     OR EXISTS (SELECT 1 FROM releve WHERE compte = OLD.compte AND annule_le IS NULL
                AND id > OLD.id)
@@ -109,6 +111,8 @@ CREATE TABLE releve_ligne (
 
 CREATE TRIGGER releve_ligne_insertion BEFORE INSERT ON releve_ligne
 WHEN EXISTS (SELECT 1 FROM releve_ligne WHERE releve = NEW.releve AND ordre = NEW.ordre)
+    OR (SELECT count(*) FROM releve_ligne WHERE releve = NEW.releve)
+        >= (SELECT nombre_lignes FROM releve WHERE id = NEW.releve)
 BEGIN SELECT RAISE(ABORT, 'ligne de relevé déjà là'); END;
 
 CREATE TRIGGER releve_ligne_modification BEFORE UPDATE ON releve_ligne

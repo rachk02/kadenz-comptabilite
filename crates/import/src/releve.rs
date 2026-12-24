@@ -68,6 +68,31 @@ fn montant(texte: &str) -> Option<i64> {
     Some(if negatif { -v } else { v })
 }
 
+/// Ligne d'un champ entre guillemets jamais refermé, ou refermé au milieu d'un
+/// champ : le lecteur CSV avalerait les lignes suivantes sans rien dire.
+fn guillemet_fautif(texte: &str, separateur: u8) -> Option<u64> {
+    let fin_de_champ = |c: char| c == char::from(separateur) || c == '\r' || c == '\n';
+    let (mut ligne, mut ouvert_a, mut debut_de_champ) = (1, None, true);
+    let mut caracteres = texte.chars().peekable();
+    while let Some(c) = caracteres.next() {
+        if c == '\n' {
+            ligne += 1;
+        }
+        if let Some(debut) = ouvert_a {
+            if c == '"' && caracteres.next_if_eq(&'"').is_none() {
+                if caracteres.peek().is_some_and(|&s| !fin_de_champ(s)) {
+                    return Some(debut);
+                }
+                ouvert_a = None;
+            }
+        } else if c == '"' && debut_de_champ {
+            ouvert_a = Some(ligne);
+        }
+        debut_de_champ = ouvert_a.is_none() && fin_de_champ(c);
+    }
+    ouvert_a
+}
+
 /// Lit le relevé entier ; la première faute le refuse, avec sa ligne. Deux
 /// lignes identiques sont admises.
 pub fn lire_releve(
@@ -77,6 +102,9 @@ pub fn lire_releve(
     cloture: Montant,
 ) -> Result<Releve, Refus> {
     let texte = decoder(octets);
+    if let Some(ligne) = guillemet_fautif(&texte, format.separateur) {
+        return Err(Refus::a_la_ligne(ligne, "Guillemet non refermé.", &[]));
+    }
     let mut lecteur = csv::ReaderBuilder::new()
         .delimiter(format.separateur)
         .flexible(true)
@@ -117,6 +145,13 @@ pub fn lire_releve(
         let ligne = numero(r.position());
         if r.iter().all(|c| c.trim().is_empty()) {
             continue;
+        }
+        if r.iter().skip(en_tete.len()).any(|c| !c.trim().is_empty()) {
+            return Err(Refus::a_la_ligne(
+                ligne,
+                "La ligne compte plus de champs que l'en-tête.",
+                &[],
+            ));
         }
         let champ = |i: usize| r.get(i).unwrap_or("").trim();
         let lue = champ(date);

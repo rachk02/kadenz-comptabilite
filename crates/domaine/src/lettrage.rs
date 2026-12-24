@@ -58,9 +58,11 @@ pub struct Propositions {
     pub ambigues: Vec<Vec<IdLigne>>,
 }
 
-/// Lignes non lettrées d'un seul compte. D'abord les lignes de même référence
-/// de pièce qui se soldent, puis les montants opposés présents une seule fois
-/// de chaque côté.
+/// Lignes non lettrées d'un seul compte. La référence de pièce prime : dans une
+/// référence, les montants opposés s'apparient du plus ancien au plus récent,
+/// puis le reste se groupe s'il se solde. Ensuite les montants opposés présents
+/// une seule fois de chaque côté, hors lignes qu'une référence rattache déjà à
+/// une ligne de sens contraire.
 pub fn proposer(lignes: &[LigneTiers]) -> Result<Propositions, Erreur> {
     let mut p = Propositions::default();
     let mut references: BTreeMap<&str, Vec<&LigneTiers>> = BTreeMap::new();
@@ -68,12 +70,35 @@ pub fn proposer(lignes: &[LigneTiers]) -> Result<Propositions, Erreur> {
         references.entry(&l.reference).or_default().push(l);
     }
     let mut prises = BTreeSet::new();
-    for groupe in references.values() {
-        if solde_exact(groupe)? {
-            let mut ids: Vec<IdLigne> = groupe.iter().map(|l| l.id).collect();
+    for groupe in references.values_mut() {
+        groupe.sort_by_key(|l| (l.date_valeur, l.id));
+        let rattachee = groupe.iter().any(|l| l.solde.unites() > 0)
+            && groupe.iter().any(|l| l.solde.unites() < 0);
+        let mut libres = groupe.clone();
+        let mut i = 0;
+        while i < libres.len() {
+            let solde = libres[i].solde.unites();
+            let oppose = (i + 1..libres.len())
+                .find(|&j| libres[j].solde.unites().checked_neg() == Some(solde));
+            match oppose {
+                Some(j) => {
+                    let mut ids = vec![libres[i].id, libres.remove(j).id];
+                    libres.remove(i);
+                    ids.sort();
+                    prises.extend(ids.iter().copied());
+                    p.groupes.push(ids);
+                }
+                None => i += 1,
+            }
+        }
+        if solde_exact(&libres)? {
+            let mut ids: Vec<IdLigne> = libres.iter().map(|l| l.id).collect();
             ids.sort();
             prises.extend(ids.iter().copied());
             p.groupes.push(ids);
+        }
+        if rattachee {
+            prises.extend(groupe.iter().map(|l| l.id));
         }
     }
     let mut montants: BTreeMap<u64, (Vec<IdLigne>, Vec<IdLigne>)> = BTreeMap::new();

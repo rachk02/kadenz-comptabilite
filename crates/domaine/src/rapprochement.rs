@@ -74,10 +74,14 @@ fn totaux<'a>(e: impl IntoIterator<Item = &'a Element>) -> Result<(Montant, Mont
 }
 
 /// Un pointage réunit au moins deux éléments dont le total des livres égale
-/// celui de la banque (une ligne et sa correction se pointent sans relevé).
+/// celui de la banque (une ligne et sa correction se pointent sans relevé). Des
+/// lignes de banque seules restent en suspens, même si elles s'annulent.
 pub fn pointable(elements: &[&Element]) -> Result<bool, Erreur> {
     let (livres, banque) = totaux(elements.iter().copied())?;
-    Ok(elements.len() >= 2 && livres == banque)
+    let livres_presents = elements
+        .iter()
+        .any(|e| matches!(e.id, IdElement::Livres(_)));
+    Ok(elements.len() >= 2 && livres_presents && livres == banque)
 }
 
 /// `solde_livres + banque en suspens = solde_banque + livres en suspens`, à

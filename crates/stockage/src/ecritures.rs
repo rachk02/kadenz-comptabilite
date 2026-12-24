@@ -166,6 +166,7 @@ fn verifier_imputations(conn: &Connection, d: &DonneesEcriture) -> Resultat<()> 
 
 /// Lignes puis en-tête (le sceau), puis audit, dans la transaction en cours.
 fn inserer(tx: &Connection, e: &EcritureValidee, auteur: &str) -> Resultat<()> {
+    crate::rapprochement::neutraliser(tx, e, auteur)?;
     let d = e.donnees();
     let rang = e.rang() as i64;
     crate::coupure("avant_lignes");

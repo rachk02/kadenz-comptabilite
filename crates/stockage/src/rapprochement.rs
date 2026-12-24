@@ -2,13 +2,15 @@
 //! on lit les lignes validées et l'on garde lettrages, relevés et pointages
 //! dans leurs tables, sans toucher aux écritures.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use chrono::NaiveDate;
 use compta_domaine::balance_agee::{LigneAgee, SoldeAge, balance_agee};
 use compta_domaine::lettrage::{IdLigne, LigneTiers, Propositions, proposer, signe, solde_exact};
 use compta_domaine::rapprochement::{
     Element, EtatRapprochement, IdElement, Releve, etat, pointable,
 };
-use compta_domaine::{Montant, NumeroCompte, Sens};
+use compta_domaine::{EcritureValidee, Empreinte, Montant, NumeroCompte, Sens};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -20,22 +22,135 @@ use crate::erreur::{Resultat, refus};
 use crate::import::empreinte_fichier;
 use crate::structure::{date, iso};
 
+/// Code du journal des à-nouveaux : convention du logiciel. Passé le premier
+/// exercice du dossier, ses écritures reportent un détail déjà là : les compter
+/// doublerait les soldes, et la ligne d'origine garde sa date.
+const JOURNAL_A_NOUVEAUX: &str = "AN";
+
+/// Écriture désignée comme son numéro la désigne : exercice, journal, numéro.
+type Cible = (String, String, i64);
+
+/// Écritures inscrites en négatif (article 20), avec la date de l'inscription.
+fn corrections(conn: &Connection) -> Resultat<BTreeMap<Cible, NaiveDate>> {
+    let mut requete = conn.prepare(
+        "SELECT DISTINCT e.exercice, e.journal, l.corrige_numero, e.date_enregistrement
+         FROM ligne l JOIN ecriture e ON e.rang = l.ecriture
+         WHERE l.corrige_numero IS NOT NULL",
+    )?;
+    let mut curseur = requete.query([])?;
+    let mut sortie = BTreeMap::new();
+    while let Some(r) = curseur.next()? {
+        sortie.insert(
+            (r.get(0)?, r.get(1)?, r.get(2)?),
+            date(&r.get::<_, String>(3)?)?,
+        );
+    }
+    Ok(sortie)
+}
+
+/// Une correction défait les lettrages et les pointages de l'écriture corrigée,
+/// dans la transaction qui l'enregistre.
+pub(crate) fn neutraliser(
+    conn: &Connection,
+    correction: &EcritureValidee,
+    auteur: &str,
+) -> Resultat<()> {
+    let d = correction.donnees();
+    let mut numeros: Vec<i64> = d
+        .lignes
+        .iter()
+        .filter_map(|l| l.corrige.as_ref().map(|r| r.numero as i64))
+        .collect();
+    numeros.dedup();
+    for numero in numeros {
+        for (table, lien) in [
+            (
+                "lettrage",
+                "SELECT t.lettrage FROM lettrage_ligne t JOIN ecriture e ON e.rang = t.ecriture
+                 WHERE t.actif = 1",
+            ),
+            (
+                "pointage",
+                "SELECT t.pointage FROM pointage_element t JOIN ecriture e ON e.rang = t.piece
+                 WHERE t.actif = 1 AND t.cote = 1",
+            ),
+        ] {
+            let ids = conn
+                .prepare(&format!(
+                    "{lien} AND e.exercice = ?1 AND e.journal = ?2 AND e.numero = ?3"
+                ))?
+                .query_map(
+                    params![d.exercice.as_str(), d.journal.as_str(), numero],
+                    |r| r.get::<_, i64>(0),
+                )?
+                .collect::<rusqlite::Result<BTreeSet<_>>>()?;
+            for id in ids {
+                annuler_dans(conn, auteur, table, id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn annuler_dans(conn: &Connection, auteur: &str, table: &str, id: i64) -> Resultat<bool> {
+    let n = conn.execute(
+        &format!(
+            "UPDATE {table} SET annule_le = ?1, annule_par = ?2
+             WHERE id = ?3 AND annule_le IS NULL"
+        ),
+        params![maintenant(), auteur, id],
+    )?;
+    if n > 0 {
+        journaliser(
+            conn,
+            auteur,
+            (table, &id.to_string(), "annulation"),
+            None,
+            None,
+        )?;
+    }
+    Ok(n > 0)
+}
+
+/// Une ligne lue, et la date à partir de laquelle une correction la neutralise
+/// (sa propre date si elle est elle-même la correction).
+struct Lue {
+    ligne: LigneAgee,
+    neutralisee_le: Option<NaiveDate>,
+}
+
+/// L'empreinte d'un relevé ignore la marque UTF-8 et les fins de ligne : le même
+/// fichier réenregistré reste le même.
+fn empreinte_releve(contenu: &[u8]) -> Empreinte {
+    let corps = contenu.strip_prefix(b"\xef\xbb\xbf").unwrap_or(contenu);
+    let mut net: Vec<u8> = corps.iter().copied().filter(|&b| b != b'\r').collect();
+    while net.last() == Some(&b'\n') {
+        net.pop();
+    }
+    empreinte_fichier(&net)
+}
+
 fn numero(texte: String) -> Resultat<NumeroCompte> {
     Ok(NumeroCompte::nouveau(&texte)?)
 }
 
-/// Lignes validées dont le compte commence par `prefixe`, avec leur lettrage.
-fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<LigneAgee>> {
+/// Lignes validées dont le compte commence par `prefixe`, avec leur lettrage,
+/// à-nouveaux de report écartés.
+fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
+    let corrigees = corrections(conn)?;
     let mut requete = conn.prepare(
         "SELECT l.ecriture, l.ordre, e.date_enregistrement, e.date_valeur, e.reference_piece,
              e.libelle, l.compte, l.sens, l.montant,
              (SELECT t.lettrage FROM lettrage_ligne t
-              WHERE t.ecriture = l.ecriture AND t.ordre = l.ordre AND t.actif = 1)
+              WHERE t.ecriture = l.ecriture AND t.ordre = l.ordre AND t.actif = 1),
+             e.exercice, e.journal, e.numero, l.corrige_numero IS NOT NULL
          FROM ligne l JOIN ecriture e ON e.rang = l.ecriture
          WHERE l.compte >= ?1 AND l.compte < ?1 || ':'
+             AND NOT (e.journal = ?2
+                 AND e.exercice <> (SELECT code FROM exercice ORDER BY debut LIMIT 1))
          ORDER BY e.date_valeur, l.ecriture, l.ordre",
     )?;
-    let mut curseur = requete.query([prefixe])?;
+    let mut curseur = requete.query([prefixe, JOURNAL_A_NOUVEAUX])?;
     let mut sortie = Vec::new();
     while let Some(r) = curseur.next()? {
         let sens = if r.get::<_, i64>(7)? == 1 {
@@ -43,28 +158,47 @@ fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<LigneAgee>> {
         } else {
             Sens::Credit
         };
-        sortie.push(LigneAgee {
-            compte: numero(r.get(6)?)?,
-            lettrage: r.get(9)?,
-            ligne: LigneTiers {
-                id: IdLigne {
-                    rang: r.get::<_, i64>(0)? as u64,
-                    ordre: r.get(1)?,
+        let enregistrement = date(&r.get::<_, String>(2)?)?;
+        let valeur = date(&r.get::<_, String>(3)?)?;
+        let journal: String = r.get(11)?;
+        let neutralisee_le = if r.get(13)? {
+            Some(enregistrement)
+        } else {
+            corrigees
+                .get(&(r.get(10)?, journal.clone(), r.get(12)?))
+                .copied()
+        };
+        sortie.push(Lue {
+            neutralisee_le,
+            ligne: LigneAgee {
+                compte: numero(r.get(6)?)?,
+                lettrage: r.get(9)?,
+                ligne: LigneTiers {
+                    id: IdLigne {
+                        rang: r.get::<_, i64>(0)? as u64,
+                        ordre: r.get(1)?,
+                    },
+                    // Date d'arrêté : un à-nouveau, saisi après coup, vaut à
+                    // sa date de valeur.
+                    date_enregistrement: if journal == JOURNAL_A_NOUVEAUX {
+                        valeur
+                    } else {
+                        enregistrement
+                    },
+                    date_valeur: valeur,
+                    reference: r.get(4)?,
+                    libelle: r.get(5)?,
+                    solde: signe(sens, Montant::new(r.get(8)?))?,
                 },
-                date_enregistrement: date(&r.get::<_, String>(2)?)?,
-                date_valeur: date(&r.get::<_, String>(3)?)?,
-                reference: r.get(4)?,
-                libelle: r.get(5)?,
-                solde: signe(sens, Montant::new(r.get(8)?))?,
             },
         });
     }
     Ok(sortie)
 }
 
-fn lignes_du_compte(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<LigneAgee>> {
+fn lignes_du_compte(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<Lue>> {
     let mut l = lignes(conn, compte.as_str())?;
-    l.retain(|l| l.compte == *compte);
+    l.retain(|l| l.ligne.compte == *compte);
     Ok(l)
 }
 
@@ -80,7 +214,7 @@ fn elements(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<Element>> 
             .optional()?)
     };
     let mut sortie = Vec::new();
-    for l in lignes_du_compte(conn, compte)? {
+    for Lue { ligne: l, .. } in lignes_du_compte(conn, compte)? {
         let id = l.ligne.id;
         sortie.push(Element {
             pointage: pointage(1, id.rang as i64, id.ordre)?,
@@ -112,14 +246,19 @@ fn elements(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<Element>> 
 }
 
 impl Dossier {
-    /// Toutes les lignes d'un compte de tiers, avec leur lettrage.
+    /// Les lignes d'un compte de tiers, avec leur lettrage ; une ligne corrigée
+    /// et sa correction (article 20) n'y sont plus.
     pub fn lignes_a_lettrer(
         &self,
         acteur: &Utilisateur,
         compte: &NumeroCompte,
     ) -> Resultat<Vec<LigneAgee>> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
-        lignes_du_compte(&self.conn, compte)
+        Ok(lignes_du_compte(&self.conn, compte)?
+            .into_iter()
+            .filter(|l| l.neutralisee_le.is_none())
+            .map(|l| l.ligne)
+            .collect())
     }
 
     /// Lettrages à confirmer un par un ; rien n'est écrit.
@@ -152,16 +291,17 @@ impl Dossier {
             let toutes = lignes_du_compte(tx, compte)?;
             let mut choisies = Vec::new();
             for id in ids {
-                let Some(l) = toutes
-                    .iter()
-                    .find(|l| l.ligne.id == *id && l.lettrage.is_none())
-                else {
+                let Some(l) = toutes.iter().find(|l| {
+                    l.neutralisee_le.is_none()
+                        && l.ligne.ligne.id == *id
+                        && l.ligne.lettrage.is_none()
+                }) else {
                     return Err(refus(
                         "Une ligne est déjà lettrée ou n'est pas de ce compte.",
                         &[],
                     ));
                 };
-                choisies.push(&l.ligne);
+                choisies.push(&l.ligne.ligne);
             }
             if !solde_exact(&choisies)? {
                 return Err(refus(
@@ -216,7 +356,18 @@ impl Dossier {
                 &[],
             ));
         }
-        Ok(balance_agee(&lignes(&self.conn, prefixe)?, arrete, bornes)?)
+        if !bornes.windows(2).all(|b| b[0] < b[1]) {
+            return Err(refus(
+                "Les bornes des tranches doivent être croissantes et distinctes.",
+                &[],
+            ));
+        }
+        let presentes: Vec<LigneAgee> = lignes(&self.conn, prefixe)?
+            .into_iter()
+            .filter(|l| l.neutralisee_le.is_none_or(|d| d > arrete))
+            .map(|l| l.ligne)
+            .collect();
+        Ok(balance_agee(&presentes, arrete, bornes)?)
     }
 
     /// Garde un relevé lu et son fichier. Il prend la suite du précédent : même
@@ -229,7 +380,7 @@ impl Dossier {
         contenu: &[u8],
         releve: &Releve,
     ) -> Resultat<i64> {
-        let empreinte = empreinte_fichier(contenu);
+        let empreinte = empreinte_releve(contenu);
         ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
             if !compte.as_str().starts_with('5') {
                 return Err(refus(
@@ -271,10 +422,11 @@ impl Dossier {
                     &[&date(fin_precedente)?.format("%d/%m/%Y"), cloture],
                 ));
             }
+            let ouverture_gardee = dernier.is_none() && releve.ouverture != Montant::ZERO;
             tx.execute(
                 "INSERT INTO releve (compte, empreinte, nom, contenu, debut, fin, ouverture,
-                     cloture, importe_le, importe_par)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                     cloture, importe_le, importe_par, nombre_lignes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     compte.as_str(),
                     empreinte.0.as_slice(),
@@ -286,12 +438,13 @@ impl Dossier {
                     releve.cloture.unites(),
                     maintenant(),
                     a.identifiant,
+                    (releve.lignes.len() + usize::from(ouverture_gardee)) as i64,
                 ],
             )?;
             let id = tx.last_insert_rowid();
             let mut requete =
                 tx.prepare("INSERT INTO releve_ligne VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-            if dernier.is_none() && releve.ouverture != Montant::ZERO {
+            if ouverture_gardee {
                 requete.execute(params![
                     id,
                     0,
@@ -428,23 +581,10 @@ impl Dossier {
         absent: &'static str,
     ) -> Resultat<()> {
         ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
-            let n = tx.execute(
-                &format!(
-                    "UPDATE {table} SET annule_le = ?1, annule_par = ?2
-                     WHERE id = ?3 AND annule_le IS NULL"
-                ),
-                params![maintenant(), a.identifiant, id],
-            )?;
-            if n == 0 {
+            if !annuler_dans(tx, &a.identifiant, table, id)? {
                 return Err(refus(absent, &[]));
             }
-            journaliser(
-                tx,
-                &a.identifiant,
-                (table, &id.to_string(), "annulation"),
-                None,
-                None,
-            )
+            Ok(())
         })
     }
 }
