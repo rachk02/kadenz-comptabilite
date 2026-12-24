@@ -296,6 +296,60 @@ fn elements(conn: &Connection, compte: &NumeroCompte) -> Resultat<Vec<Element>> 
     Ok(sortie)
 }
 
+fn cle_lecture(compte: &NumeroCompte) -> String {
+    format!("releve_lecture_{}", compte.as_str())
+}
+
+fn lettrer_dans(
+    tx: &Connection,
+    auteur: &str,
+    compte: &NumeroCompte,
+    ids: &[IdLigne],
+) -> Resultat<i64> {
+    if !["40", "41"].iter().any(|p| compte.as_str().starts_with(p)) {
+        return Err(refus("Seuls les comptes 40 et 41 se lettrent.", &[]));
+    }
+    let toutes = lignes_du_compte(tx, compte)?;
+    let mut choisies = Vec::new();
+    for id in ids {
+        let Some(l) = toutes.iter().find(|l| {
+            l.neutralisee_le.is_none() && l.ligne.ligne.id == *id && l.ligne.lettrage.is_none()
+        }) else {
+            return Err(refus(
+                "Une ligne est déjà lettrée ou n'est pas de ce compte.",
+                &[],
+            ));
+        };
+        choisies.push(&l.ligne.ligne);
+    }
+    if !solde_exact(&choisies)? {
+        return Err(refus(
+            "Un lettrage réunit au moins deux lignes différentes qui se soldent exactement.",
+            &[],
+        ));
+    }
+    tx.execute(
+        "INSERT INTO lettrage (compte, cree_le, cree_par) VALUES (?1, ?2, ?3)",
+        params![compte.as_str(), maintenant(), auteur],
+    )?;
+    let lettrage = tx.last_insert_rowid();
+    for id in ids {
+        tx.execute(
+            "INSERT INTO lettrage_ligne VALUES (?1, ?2, ?3, 1)",
+            params![lettrage, id.rang as i64, id.ordre],
+        )?;
+    }
+    let lignes: Vec<_> = ids.iter().map(|i| json!([i.rang, i.ordre])).collect();
+    journaliser(
+        tx,
+        auteur,
+        ("lettrage", &lettrage.to_string(), "creation"),
+        None,
+        Some(json!({ "compte": compte.as_str(), "lignes": lignes })),
+    )?;
+    Ok(lettrage)
+}
+
 impl Dossier {
     /// Les lignes d'un compte de tiers, avec leur lettrage ; une ligne corrigée
     /// et sa correction (article 20) n'y sont plus.
@@ -336,50 +390,51 @@ impl Dossier {
         ids: &[IdLigne],
     ) -> Resultat<i64> {
         ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
-            if !["40", "41"].iter().any(|p| compte.as_str().starts_with(p)) {
-                return Err(refus("Seuls les comptes 40 et 41 se lettrent.", &[]));
+            lettrer_dans(tx, &a.identifiant, compte, ids)
+        })
+    }
+
+    /// Plusieurs lettrages d'un coup, tous ou aucun.
+    pub fn lettrer_groupes(
+        &mut self,
+        acteur: &Utilisateur,
+        compte: &NumeroCompte,
+        groupes: &[Vec<IdLigne>],
+    ) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
+            for ids in groupes {
+                lettrer_dans(tx, &a.identifiant, compte, ids)?;
             }
-            let toutes = lignes_du_compte(tx, compte)?;
-            let mut choisies = Vec::new();
-            for id in ids {
-                let Some(l) = toutes.iter().find(|l| {
-                    l.neutralisee_le.is_none()
-                        && l.ligne.ligne.id == *id
-                        && l.ligne.lettrage.is_none()
-                }) else {
-                    return Err(refus(
-                        "Une ligne est déjà lettrée ou n'est pas de ce compte.",
-                        &[],
-                    ));
-                };
-                choisies.push(&l.ligne.ligne);
-            }
-            if !solde_exact(&choisies)? {
-                return Err(refus(
-                    "Un lettrage réunit au moins deux lignes différentes qui se soldent exactement.",
-                    &[],
-                ));
-            }
+            Ok(())
+        })
+    }
+
+    /// La lecture du relevé retenue pour un compte de banque.
+    pub fn lecture_releve(&self, compte: &NumeroCompte) -> Resultat<Option<serde_json::Value>> {
+        self.parametre(&cle_lecture(compte))
+    }
+
+    /// Retenue par qui importe : le droit de saisir suffit.
+    pub fn regler_lecture_releve(
+        &mut self,
+        acteur: &Utilisateur,
+        compte: &NumeroCompte,
+        lecture: &serde_json::Value,
+    ) -> Resultat<()> {
+        let cle = cle_lecture(compte);
+        ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
             tx.execute(
-                "INSERT INTO lettrage (compte, cree_le, cree_par) VALUES (?1, ?2, ?3)",
-                params![compte.as_str(), maintenant(), a.identifiant],
+                "INSERT INTO parametre VALUES (?1, ?2)
+                 ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur",
+                params![cle, lecture.to_string()],
             )?;
-            let lettrage = tx.last_insert_rowid();
-            for id in ids {
-                tx.execute(
-                    "INSERT INTO lettrage_ligne VALUES (?1, ?2, ?3, 1)",
-                    params![lettrage, id.rang as i64, id.ordre],
-                )?;
-            }
-            let lignes: Vec<_> = ids.iter().map(|i| json!([i.rang, i.ordre])).collect();
             journaliser(
                 tx,
                 &a.identifiant,
-                ("lettrage", &lettrage.to_string(), "creation"),
+                ("parametre", &cle, "modification"),
                 None,
-                Some(json!({ "compte": compte.as_str(), "lignes": lignes })),
-            )?;
-            Ok(lettrage)
+                Some(lecture.clone()),
+            )
         })
     }
 

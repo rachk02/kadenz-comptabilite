@@ -424,6 +424,17 @@ impl Dossier {
                     &[&numero],
                 ));
             };
+            let rattache: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM tiers_compte WHERE compte = ?1)",
+                [numero],
+                |r| r.get(0),
+            )?;
+            if rattache {
+                return Err(refus(
+                    "Le compte {} est rattaché à un tiers : détachez-le d'abord.",
+                    &[&numero],
+                ));
+            }
             tx.execute("DELETE FROM compte WHERE numero = ?1", [numero])?;
             journaliser(
                 tx,
