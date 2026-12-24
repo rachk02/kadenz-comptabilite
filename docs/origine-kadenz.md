@@ -7,3 +7,20 @@ Chaque fichier copié de Kadenz est inscrit ici : fichier d’origine, commit, c
 | Cargo.toml (versions, profils) | Cargo.toml | 8afeb41 | versions reprises ; crates propres à ce produit |
 | Cargo.lock | Cargo.lock | 8afeb41 | copié puis réduit aux dépendances utilisées |
 | .github/workflows/ci.yml | .github/workflows/ci.yml | 8afeb41 | branches atelier, contrôle des fichiers interdits |
+
+Copies du domaine et de la coque (commit d’origine 8afeb41, chemins sous crates/ de Kadenz).
+
+| Fichier ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| domaine/src/message.rs | domaine/src/message.rs | commentaire d’en-tête |
+| app/ui/barre-fenetre.slint, reglage.slint, vignettes.slint, grains, icônes | mêmes chemins | tels quels |
+| app/ui/polices (Inter, Space Grotesk, licences OFL) | mêmes chemins | tels quels |
+| app/ui/icones/kadenz-icone.svg, kadenz-64.png, compta.ico | mêmes chemins, kadenz.ico | tels quels, provisoires |
+| app/ui/composants.slint | app/ui/composants.slint | polices à part ; licence, droits, serveur, marque et états commerciaux retirés |
+| app/ui/navigation.slint, reglages.slint, fenetre-principale.slint | mêmes chemins | menu comptable, deux rubriques, sans compte ni serveur |
+| app/src/theme.rs | app/src/theme.rs | réglage par poste, sans compte |
+| app/src/barre_fenetre.rs | app/src/barre_fenetre.rs, apercu.rs | poignée de fenêtre déplacée ici |
+| app/src/instance.rs, diagnostic.rs, essai_ecran.rs | mêmes chemins | noms et variables propres à ce produit |
+| app/src/main.rs, donnees.rs | app/src/main.rs | réécrits sur le modèle |
+| app/build.rs | app/build.rs | polices à la compilation, sans traductions |
+| app/outils/icones.py | scripts/icones.py | liste réduite, texte de licence corrigé |
