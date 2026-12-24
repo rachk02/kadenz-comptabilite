@@ -1,0 +1,12 @@
+/target
+.quiet/
+.claude/
+CLAUDE.md
+AGENTS.md
+.opencode/
+*.pem
+*.key
+.env
+*.orig
+build.log
+build.out
