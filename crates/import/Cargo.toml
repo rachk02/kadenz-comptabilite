@@ -9,3 +9,5 @@ publish.workspace = true
 compta-domaine.workspace = true
 compta-plan.workspace = true
 compta-stockage.workspace = true
+chrono.workspace = true
+csv.workspace = true

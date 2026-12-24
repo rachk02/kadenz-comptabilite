@@ -10,6 +10,7 @@ mod dossier;
 mod droits;
 mod ecritures;
 mod erreur;
+mod import;
 mod lecture;
 mod sauvegarde;
 mod structure;
@@ -25,6 +26,7 @@ pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDos
 pub use droits::{Droit, Role, acces_ecriture};
 pub use ecritures::SortBrouillon;
 pub use erreur::{Erreur, Resultat};
+pub use import::{ControleImport, empreinte_fichier};
 pub use lecture::{Filtre, LigneLivre, Tranche};
 pub use sauvegarde::{AUTOMATIQUES_GARDEES, Genre, InfoSauvegarde, Reglage, liste_sauvegardes};
 pub use structure::{Compte, Journal};

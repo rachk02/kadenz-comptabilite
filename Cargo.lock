@@ -853,9 +853,11 @@ dependencies = [
 name = "compta-import"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "compta-domaine",
  "compta-plan",
  "compta-stockage",
+ "csv",
 ]
 
 [[package]]
@@ -877,6 +879,7 @@ dependencies = [
  "getrandom 0.3.4",
  "rusqlite",
  "serde_json",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 

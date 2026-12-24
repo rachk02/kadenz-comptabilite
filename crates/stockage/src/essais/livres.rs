@@ -182,3 +182,33 @@ fn le_dernier_mois_se_ferme_avec_l_exercice() {
     assert_eq!(calendrier.exercices()[0].periodes_closes(), 12);
     assert!(calendrier.exercice_a_clore().is_none());
 }
+
+#[test]
+fn migration_depuis_le_schema_1() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(crate::base::MIGRATIONS[0]).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    conn.execute_batch(
+        "INSERT INTO journal VALUES ('VT', 'Ventes « à crédit »');
+         INSERT INTO exercice VALUES ('2027', '2027-01-01', '2027-12-31');",
+    )
+    .unwrap();
+    crate::base::migrer(&mut conn).unwrap();
+    crate::base::verifier_schema(&conn).unwrap();
+    let libelle: String = conn
+        .query_row("SELECT libelle FROM journal", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(libelle, "Ventes « à crédit »");
+    conn.execute(
+        "INSERT INTO import_lot VALUES (1, zeroblob(32), 'a.csv', x'00', 'd', 'a', 1, 1)",
+        [],
+    )
+    .unwrap();
+    for sql in [
+        "INSERT OR REPLACE INTO import_lot VALUES (1, zeroblob(32), 'b', x'', 'd', 'a', 1, 1)",
+        "UPDATE import_lot SET nom = 'b'",
+        "DELETE FROM import_lot",
+    ] {
+        assert!(conn.execute(sql, []).is_err(), "{sql}");
+    }
+}
