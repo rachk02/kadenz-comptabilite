@@ -401,7 +401,8 @@ export component ChampLigne inherits Rectangle {
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.texte-sur-accent;
         accessible-role: text-input;
-        accessible-value: self.text;
+        // Un mot de passe ne sort pas par l'accessibilité.
+        accessible-value: self.input-type == InputType.password ? "" : self.text;
         accessible-placeholder-text: root.placeholder-text;
         edited => {
             root.edited(self.text);

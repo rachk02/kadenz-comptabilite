@@ -3,7 +3,9 @@
 //! le fil de l'interface ne fait que contrôler la saisie et afficher.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
@@ -12,8 +14,8 @@ use std::time::{Duration, Instant};
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::{CodeExercice, Exercice, Monnaie, Pays};
 use compta_stockage::{
-    Depot, Dossier, Fiche, LONGUEUR_MIN_MOT_DE_PASSE, NouveauDossier, NouvelUtilisateur, Resultat,
-    Role, Systeme, Utilisateur,
+    Depot, Dossier, Droit, Fiche, LONGUEUR_MIN_MOT_DE_PASSE, NouveauDossier, NouvelUtilisateur,
+    Resultat, Role, Suivi, Systeme, Utilisateur, liste_sauvegardes,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -28,6 +30,8 @@ const NOM_MONNAIE: &str = "Franc CFA";
 const DOUBLE_CLIC: Duration = Duration::from_millis(500);
 const ETAPE_SAUVEGARDES: i32 = 3;
 const ETAPES: i32 = 4;
+const PANNE: &str =
+    "Le travail s'est arrêté sur une erreur inattendue. Fermez le logiciel puis rouvrez-le.";
 
 enum Ordre {
     Demarrer,
@@ -36,7 +40,11 @@ enum Ordre {
     Creer(Box<Saisie>),
     Connecter(String, String),
     Deconnecter,
+    Regler(String, String, String),
+    Sauvegarder,
     Finir,
+    #[cfg(test)]
+    Paniquer,
 }
 
 struct Ligne {
@@ -53,6 +61,11 @@ struct Ouverture {
     systeme: Systeme,
     exercice: String,
     sauvegardes: String,
+    emplacement: String,
+    derniere: String,
+    alerte: String,
+    prete: bool,
+    peut_sauvegarder: bool,
     utilisateur: (String, Role),
     comptes: Vec<(String, String, Role, bool)>,
 }
@@ -62,6 +75,8 @@ enum Reponse {
     Connexion(String),
     Ouvert(Box<Ouverture>),
     Deconnecte,
+    /// Résultat d'un réglage ou d'une sauvegarde : texte, et vrai s'il est refusé.
+    Retour(String, bool),
     Echec {
         erreurs: Box<Erreurs>,
         dossier_cree: bool,
@@ -181,16 +196,81 @@ struct Session {
     depot: Depot,
     dossier: Option<Dossier>,
     utilisateur: Option<Utilisateur>,
+    /// Dossier écrit mais pas encore ouvert par l'assistant.
+    en_attente: Option<String>,
+    /// Un compte est entré depuis l'ouverture : à sauvegarder en quittant.
+    a_sauvegarder: bool,
+    /// Où les sauvegardes ne se rangent pas.
+    interdits: Vec<PathBuf>,
+}
+
+/// Données de l'application, et celles de Kadenz sur ce poste.
+fn interdits(racine: &Path) -> Vec<PathBuf> {
+    let mut interdits = vec![racine.to_path_buf()];
+    for variable in ["APPDATA", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(variable) {
+            interdits.push(PathBuf::from(base).join("Kadenz"));
+        }
+    }
+    interdits
+}
+
+/// Forme comparable d'un chemin, sans rien créer : `..` résolus, liens du plus
+/// long début existant suivis, casse ignorée.
+fn forme_reelle(chemin: &Path) -> PathBuf {
+    let mut net = PathBuf::new();
+    for partie in chemin.components() {
+        match partie {
+            Component::ParentDir => {
+                net.pop();
+            }
+            Component::CurDir => {}
+            autre => net.push(autre),
+        }
+    }
+    let reel = net
+        .ancestors()
+        .find_map(|a| Some((a, a.canonicalize().ok()?)))
+        .map(|(a, c)| c.join(net.strip_prefix(a).unwrap_or(Path::new(""))));
+    PathBuf::from(reel.unwrap_or(net).to_string_lossy().to_lowercase())
 }
 
 impl Session {
     fn new(racine: PathBuf) -> Self {
         Session {
             depot: Depot::new(&racine),
+            interdits: interdits(&racine),
             racine,
             dossier: None,
             utilisateur: None,
+            en_attente: None,
+            a_sauvegarder: false,
         }
+    }
+
+    /// Sauvegarde automatique en quittant un dossier (fermeture du logiciel ou
+    /// changement de dossier), comme Kadenz à la fermeture : un échec va dans
+    /// erreurs.log.
+    fn quitter(&mut self) {
+        if let Some(dossier) = self.dossier.as_ref().filter(|_| self.a_sauvegarder)
+            && let Err(e) = dossier.sauvegarde_automatique(&Suivi::default())
+        {
+            crate::donnees::consigner_erreur(&format!("Sauvegarde automatique : {e}"));
+        }
+        self.dossier = None;
+        self.utilisateur = None;
+        self.en_attente = None;
+        self.a_sauvegarder = false;
+    }
+
+    /// Noms des dossiers écrits, sans les ouvrir.
+    fn identifiants(&self) -> BTreeSet<String> {
+        std::fs::read_dir(self.racine.join("dossiers"))
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|id| self.depot.chemin_base(id).is_ok_and(|c| c.is_file()))
+            .collect()
     }
 
     fn lignes(&self) -> Resultat<Vec<Ligne>> {
@@ -218,6 +298,7 @@ impl Session {
     fn choisir(&mut self, identifiant: &str, nom: String) -> Reponse {
         match self.depot.ouvrir(identifiant) {
             Ok(dossier) => {
+                self.quitter();
                 self.dossier = Some(dossier);
                 self.utilisateur = None;
                 Reponse::Connexion(nom)
@@ -250,6 +331,7 @@ impl Session {
         match dossier.connecter(identifiant, mot_de_passe) {
             Ok(u) => {
                 self.utilisateur = Some(u);
+                self.a_sauvegarder = true;
                 self.ouverture()
             }
             Err(e) => echec(e),
@@ -271,24 +353,53 @@ impl Session {
                     ecrire_date(e.fin())
                 )
             });
-            Ok(Ouverture {
+            let mut o = Ouverture {
                 fiche: dossier.fiche(u)?,
                 pays: pays.nom().into(),
                 monnaie: format!("{} ({})", pays.monnaie().symbole(), pays.monnaie().code()),
                 systeme,
                 exercice: exercice.unwrap_or_default(),
-                // Un réglage abîmé n'empêche pas d'entrer : la ligne le dit.
-                sauvegardes: match dossier.reglage_sauvegarde() {
-                    Ok(r) => r.map_or_else(String::new, |r| r.dossier.display().to_string()),
-                    Err(e) => e.to_string(),
-                },
+                sauvegardes: String::new(),
+                emplacement: String::new(),
+                derniere: "Aucune sauvegarde dans ce dossier.".into(),
+                alerte: String::new(),
+                prete: false,
+                peut_sauvegarder: u.role.autorise(Droit::Sauvegarder),
                 utilisateur: (u.nom_complet.clone(), u.role),
                 comptes: dossier
                     .utilisateurs(u)?
                     .into_iter()
                     .map(|c| (c.nom_complet, c.identifiant, c.role, c.actif))
                     .collect(),
-            })
+            };
+            // Un réglage abîmé n'empêche pas d'entrer : l'alerte le dit.
+            match dossier.reglage_sauvegarde() {
+                Ok(None) => {
+                    o.alerte = "Les sauvegardes ne sont pas réglées : aucune ne se fait.".into();
+                }
+                Ok(Some(r)) => {
+                    o.sauvegardes = r.dossier.display().to_string();
+                    o.emplacement = r
+                        .dossier
+                        .parent()
+                        .map_or_else(String::new, |p| p.display().to_string());
+                    o.prete = r.mot_de_passe_present;
+                    if !o.prete {
+                        o.alerte = "Le mot de passe des sauvegardes est illisible sur ce poste : \
+                                    choisissez-le de nouveau. Aucune sauvegarde ne se fait."
+                            .into();
+                    }
+                    let faites = liste_sauvegardes(&r.dossier, dossier.identifiant());
+                    if let Some(derniere) = faites.ok().and_then(|l| l.into_iter().next()) {
+                        o.derniere = format!(
+                            "Dernière sauvegarde : {}",
+                            derniere.date.format("%d/%m/%Y %H:%M")
+                        );
+                    }
+                }
+                Err(e) => o.alerte = e.to_string(),
+            }
+            Ok(o)
         })();
         match lue {
             Ok(o) => Reponse::Ouvert(Box::new(o)),
@@ -296,34 +407,76 @@ impl Session {
         }
     }
 
-    /// L'emplacement des sauvegardes est utilisable et hors des données : contrôlé
-    /// avant de créer le dossier, qui ne se supprime pas.
+    /// L'emplacement des sauvegardes est utilisable et hors des données :
+    /// refusé avant de créer quoi que ce soit, puis créé.
     fn emplacement(&self, texte: &str) -> Result<PathBuf, String> {
         let chemin = PathBuf::from(texte.trim());
-        let donnees = self.racine.join("dossiers");
-        let bas = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
-        let dedans = "Les sauvegardes ne se rangent pas dans le dossier des données.";
         if !chemin.is_absolute() {
             return Err("Le dossier des sauvegardes doit être un chemin complet.".into());
         }
-        if bas(&chemin).starts_with(bas(&donnees)) {
-            return Err(dedans.into());
+        let reel = forme_reelle(&chemin);
+        if self
+            .interdits
+            .iter()
+            .any(|i| reel.starts_with(forme_reelle(i)))
+        {
+            return Err(
+                "Les sauvegardes ne se rangent pas dans le dossier des données, ni dans celui de Kadenz."
+                    .into(),
+            );
         }
-        let erreur = |e: std::io::Error| compta_stockage::Erreur::from(e).to_string();
-        std::fs::create_dir_all(&chemin).map_err(erreur)?;
-        std::fs::create_dir_all(&donnees).map_err(erreur)?;
-        let reel = |p: &Path| p.canonicalize().map(|c| bas(&c)).map_err(erreur);
-        if reel(&chemin)?.starts_with(reel(&donnees)?) {
-            return Err(dedans.into());
-        }
+        std::fs::create_dir_all(&chemin)
+            .map_err(|e| compta_stockage::Erreur::from(e).to_string())?;
         Ok(chemin)
+    }
+
+    fn regler(&mut self, emplacement: &str, mdp: &str, confirmation: &str) -> Vec<Reponse> {
+        let refus = |m: String| vec![Reponse::Retour(m, true)];
+        if mdp != confirmation {
+            return refus("Les deux mots de passe ne correspondent pas.".into());
+        }
+        if mdp.chars().count() < LONGUEUR_MIN_MOT_DE_PASSE {
+            return refus(
+                "Le mot de passe des sauvegardes doit compter au moins 8 caractères.".into(),
+            );
+        }
+        let emplacement = match self.emplacement(emplacement) {
+            Ok(chemin) => chemin,
+            Err(message) => return refus(message),
+        };
+        let (Some(dossier), Some(u)) = (self.dossier.as_mut(), self.utilisateur.as_ref()) else {
+            return refus("Aucun dossier n'est ouvert.".into());
+        };
+        match dossier.regler_sauvegarde(u, &emplacement, mdp) {
+            Ok(_) => vec![
+                self.ouverture(),
+                Reponse::Retour("Réglage enregistré.".into(), false),
+            ],
+            Err(e) => refus(e.to_string()),
+        }
+    }
+
+    fn sauvegarder(&mut self) -> Vec<Reponse> {
+        let (Some(dossier), Some(u)) = (self.dossier.as_mut(), self.utilisateur.as_ref()) else {
+            return vec![Reponse::Retour("Aucun dossier n'est ouvert.".into(), true)];
+        };
+        match dossier.sauvegarder(u, &Suivi::default()) {
+            Ok(chemin) => vec![
+                self.ouverture(),
+                Reponse::Retour(
+                    format!("Sauvegarde enregistrée : {}", chemin.display()),
+                    false,
+                ),
+            ],
+            Err(e) => vec![Reponse::Retour(e.to_string(), true)],
+        }
     }
 
     /// Crée le dossier, connecte l'administrateur, puis règle les sauvegardes. Si
     /// seules les sauvegardes échouent, le dossier est gardé : un nouvel essai ne
     /// les règle que, et n'en crée pas un second.
     fn creer(&mut self, s: &Saisie) -> Reponse {
-        let dossier_cree = self.utilisateur.is_some();
+        let dossier_cree = self.utilisateur.is_some() || self.en_attente.is_some();
         let sur_les_sauvegardes = |message: String, dossier_cree| Reponse::Echec {
             erreurs: Box::new(Erreurs {
                 dossier: message.into(),
@@ -366,33 +519,66 @@ impl Session {
                     role: Role::Administrateur,
                 },
             };
-            let cree = self.depot.creer(&nouveau).and_then(|mut dossier| {
+            let avant = self.identifiants();
+            match self.depot.creer(&nouveau) {
+                Ok(dossier) => self.en_attente = Some(dossier.identifiant().into()),
+                Err(e) => {
+                    // Le dossier a pu être écrit avant l'échec de son ouverture.
+                    self.en_attente = self.identifiants().difference(&avant).next().cloned();
+                    return self.echec_apres_creation(e);
+                }
+            }
+        }
+        if let (None, Some(identifiant)) = (&self.utilisateur, &self.en_attente) {
+            let ouvert = self.depot.ouvrir(identifiant).and_then(|mut dossier| {
                 let u = dossier.connecter(&s.identifiant, &s.mot_de_passe)?;
                 Ok((dossier, u))
             });
-            match cree {
+            match ouvert {
                 Ok((dossier, u)) => {
                     self.dossier = Some(dossier);
                     self.utilisateur = Some(u);
+                    self.a_sauvegarder = true;
                 }
-                Err(e) => return echec(e),
+                Err(e) => return self.echec_apres_creation(e),
             }
         }
         let (Some(dossier), Some(u)) = (self.dossier.as_mut(), self.utilisateur.as_ref()) else {
             return echec("Aucun dossier n'est ouvert.");
         };
         match dossier.regler_sauvegarde(u, &emplacement, &s.mdp_sauvegarde) {
-            Ok(_) => self.ouverture(),
+            Ok(_) => {
+                self.en_attente = None;
+                self.ouverture()
+            }
             Err(e) => sur_les_sauvegardes(e.to_string(), true),
         }
+    }
+
+    fn echec_apres_creation(&self, erreur: compta_stockage::Erreur) -> Reponse {
+        let mut reponse = echec(erreur);
+        if let Reponse::Echec { dossier_cree, .. } = &mut reponse {
+            *dossier_cree = self.en_attente.is_some();
+        }
+        reponse
+    }
+
+    /// Une panne pendant un travail se dit et rend la main ; le dossier est
+    /// refermé, son état n'étant plus sûr.
+    fn executer(&mut self, ordre: Ordre) -> Vec<Reponse> {
+        catch_unwind(AssertUnwindSafe(|| self.traiter(ordre))).unwrap_or_else(|_| {
+            self.dossier = None;
+            self.utilisateur = None;
+            self.a_sauvegarder = false;
+            vec![echec(PANNE), Reponse::Retour(PANNE.into(), true)]
+        })
     }
 
     fn traiter(&mut self, ordre: Ordre) -> Vec<Reponse> {
         match ordre {
             Ordre::Demarrer => self.demarrer(),
             Ordre::Lister => {
-                self.dossier = None;
-                self.utilisateur = None;
+                self.quitter();
                 match self.lignes() {
                     Ok(lignes) => vec![Reponse::Dossiers(lignes)],
                     Err(e) => vec![echec(e)],
@@ -415,7 +601,16 @@ impl Session {
                 self.utilisateur = None;
                 vec![Reponse::Deconnecte]
             }
-            Ordre::Finir => Vec::new(),
+            Ordre::Regler(emplacement, mdp, confirmation) => {
+                self.regler(&emplacement, &mdp, &confirmation)
+            }
+            Ordre::Sauvegarder => self.sauvegarder(),
+            Ordre::Finir => {
+                self.quitter();
+                Vec::new()
+            }
+            #[cfg(test)]
+            Ordre::Paniquer => panic!("panne d'essai"),
         }
     }
 }
@@ -432,6 +627,8 @@ fn oublier(f: &FenetrePrincipale) {
     let api = f.global::<SessionApi>();
     api.set_entreprise(Entreprise::default());
     api.set_comptes(modele(Vec::new()));
+    api.set_alerte_sauvegarde("".into());
+    api.set_retour_sauvegarde("".into());
 }
 
 fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
@@ -478,7 +675,12 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
                 systeme: libelle_systeme(o.systeme).into(),
                 exercice: o.exercice.into(),
                 sauvegardes: o.sauvegardes.into(),
+                emplacement: o.emplacement.into(),
+                derniere: o.derniere.into(),
             });
+            api.set_alerte_sauvegarde(o.alerte.into());
+            api.set_sauvegarde_prete(o.prete);
+            api.set_peut_sauvegarder(o.peut_sauvegarder);
             api.set_comptes(modele(
                 o.comptes
                     .into_iter()
@@ -500,6 +702,10 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             api.set_erreurs(Erreurs::default());
             api.set_dossier_cree(false);
             api.set_ecran(Ecran::Application);
+        }
+        Reponse::Retour(texte, erreur) => {
+            api.set_retour_sauvegarde(texte.into());
+            api.set_retour_erreur(erreur);
         }
         Reponse::Deconnecte => {
             oublier(f);
@@ -561,12 +767,13 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
     let poignee = std::thread::spawn(move || {
         let mut session = Session::new(racine);
         for ordre in reception {
-            if matches!(ordre, Ordre::Finir) {
-                break;
-            }
-            for reponse in session.traiter(ordre) {
+            let fin = matches!(ordre, Ordre::Finir);
+            for reponse in session.executer(ordre) {
                 // Boucle déjà finie : la fenêtre se ferme, rien à afficher.
                 let _ = faible.upgrade_in_event_loop(move |f| appliquer(&f, reponse));
+            }
+            if fin {
+                break;
             }
         }
     });
@@ -583,7 +790,11 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
                 return;
             }
             api.set_occupe(true);
-            let _ = envoi.send(ordre);
+            api.set_retour_sauvegarde("".into());
+            if envoi.send(ordre).is_err() {
+                appliquer(&f, echec(PANNE));
+                appliquer(&f, Reponse::Retour(PANNE.into(), true));
+            }
         }
     };
     // Partagée avec « Terminer » : il apparaît à la place de « Suivant ».
@@ -637,6 +848,20 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
     api.on_deconnecter({
         let demander = demander.clone();
         move || demander(Ordre::Deconnecter)
+    });
+    api.on_regler_sauvegardes({
+        let demander = demander.clone();
+        move |emplacement, mdp, confirmation| {
+            demander(Ordre::Regler(
+                emplacement.to_string(),
+                mdp.to_string(),
+                confirmation.to_string(),
+            ));
+        }
+    });
+    api.on_sauvegarder({
+        let demander = demander.clone();
+        move || demander(Ordre::Sauvegarder)
     });
     api.on_nouveau_dossier({
         let faible = f.as_weak();
@@ -792,5 +1017,87 @@ mod essais {
         assert!(!controler(2, &s).confirmation.is_empty());
         s.dossier = "relatif".into();
         assert!(!controler(ETAPE_SAUVEGARDES, &s).dossier.is_empty());
+    }
+
+    #[test]
+    fn sauvegardes_reglage_manuelle_et_fermeture() {
+        let racine = racine("sauvegardes");
+        let donnees = racine.join("données");
+        let mut session = Session::new(donnees.clone());
+        let Reponse::Ouvert(o) = session.creer(&saisie(&racine.join("copies"))) else {
+            panic!("création refusée");
+        };
+        assert!(o.alerte.is_empty() && o.prete);
+        assert!(
+            matches!(&session.sauvegarder()[..], [Reponse::Ouvert(o), Reponse::Retour(_, false)]
+            if o.derniere.starts_with("Dernière sauvegarde"))
+        );
+        let autre = racine.join("autres copies");
+        assert!(matches!(
+            &session.regler(autre.to_str().unwrap(), MDP, MDP)[..],
+            [Reponse::Ouvert(_), Reponse::Retour(_, false)]
+        ));
+        session.traiter(Ordre::Finir);
+        let dossier = std::fs::read_dir(&autre)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(std::fs::read_dir(dossier).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
+    fn dossiers_interdits_refuses_sans_rien_creer() {
+        let racine = racine("interdits");
+        let donnees = racine.join("données");
+        let mut session = Session::new(donnees.clone());
+        session.interdits.push(racine.join("Kadenz"));
+        for refuse in [
+            donnees.join("copies"),
+            racine.join("kadenz").join("x"),
+            racine.join("ailleurs").join("..").join("Kadenz"),
+        ] {
+            assert!(matches!(
+                session.creer(&saisie(&refuse)),
+                Reponse::Echec {
+                    dossier_cree: false,
+                    ..
+                }
+            ));
+        }
+        assert!(!racine.exists());
+    }
+
+    #[test]
+    fn dossier_deja_ecrit_repris_sans_second() {
+        let racine = racine("attente");
+        let mut session = Session::new(racine.join("données"));
+        let mut s = saisie(&racine.join("copies"));
+        s.mdp_sauvegarde = "court".into();
+        session.creer(&s);
+        // Comme après un échec d'ouverture : seul l'identifiant est resté.
+        session.en_attente = session.identifiants().into_iter().next();
+        session.dossier = None;
+        session.utilisateur = None;
+        s.mdp_sauvegarde = MDP.into();
+        assert!(matches!(session.creer(&s), Reponse::Ouvert(_)));
+        assert_eq!(session.identifiants().len(), 1);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
+    fn liste_illisible_et_panne_dites() {
+        let racine = racine("pannes");
+        std::fs::create_dir_all(&racine).unwrap();
+        std::fs::write(racine.join("dossiers"), "pas un dossier").unwrap();
+        let mut session = Session::new(racine.clone());
+        assert!(matches!(&session.demarrer()[..], [Reponse::Echec { .. }]));
+        assert!(
+            matches!(&session.executer(Ordre::Paniquer)[..], [Reponse::Echec { erreurs, .. }, _]
+            if erreurs.general == PANNE)
+        );
+        let _ = std::fs::remove_dir_all(racine);
     }
 }

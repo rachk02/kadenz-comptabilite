@@ -2,8 +2,8 @@
 // rubriques, chacune ouvrant sa page.
 import { ScrollView } from "std-widgets.slint";
 import { MaquetteMode, MaquetteNavigation, Vignette } from "vignettes.slint";
-import { Affichage, Apparition, Confirmation, ElementNavigation, Grain, MessageErreur, Rangee, Segments, Theme, Titre } from "composants.slint";
-import { CorpsReglage, Groupe, Reglage, ReglageBascule, ReglageLarge, ReglageValeur } from "reglage.slint";
+import { Affichage, Apparition, Confirmation, ElementNavigation, Grain, MessageErreur, Bouton, Rangee, Segments, Theme, Titre } from "composants.slint";
+import { CorpsReglage, Groupe, PiedReglage, Reglage, ReglageBascule, ReglageChamp, ReglageLarge, ReglageValeur } from "reglage.slint";
 import { BoutonIcone, Infobulle } from "navigation.slint";
 import { Produit } from "produit.slint";
 import { SessionApi } from "session.slint";
@@ -12,12 +12,13 @@ import { Pied } from "navigation.slint";
 export enum Rubrique {
     entreprise,
     utilisateurs,
+    sauvegardes,
     navigation,
     a-propos,
 }
 
 export global ReglagesApi {
-    out property <[Rubrique]> rubriques: [Rubrique.entreprise, Rubrique.utilisateurs, Rubrique.navigation, Rubrique.a-propos];
+    out property <[Rubrique]> rubriques: [Rubrique.entreprise, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.navigation, Rubrique.a-propos];
     in-out property <Rubrique> rubrique: Rubrique.navigation;
 
     // Réglages de ce poste ; faux si le choix n'a pas pu être enregistré.
@@ -35,6 +36,7 @@ export global ReglagesApi {
 // Libellé et icône de chaque rubrique.
 global Rubriques {
     public pure function libelle(r: Rubrique) -> string {
+        if (r == Rubrique.sauvegardes) { return @tr("Sauvegardes"); }
         if (r == Rubrique.entreprise) { return @tr("Entreprise"); }
         if (r == Rubrique.utilisateurs) { return @tr("Utilisateurs"); }
         if (r == Rubrique.navigation) { return @tr("Navigation et affichage"); }
@@ -42,6 +44,7 @@ global Rubriques {
     }
 
     public pure function icone(r: Rubrique) -> image {
+        if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs.svg"); }
         if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation.svg"); }
@@ -50,6 +53,7 @@ global Rubriques {
 
     // Version de l'icône pour la rubrique active : silhouette teintée.
     public pure function icone-active(r: Rubrique) -> image {
+        if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes-actif.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise-actif.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs-actif.svg"); }
         if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation-actif.svg"); }
@@ -332,7 +336,6 @@ component PageEntreprise inherits CorpsReglage {
         ReglageValeur { titre: @tr("Monnaie"); valeur: SessionApi.entreprise.monnaie; }
         ReglageValeur { titre: @tr("Système comptable"); valeur: SessionApi.entreprise.systeme; }
         ReglageValeur { titre: @tr("Exercice"); valeur: SessionApi.entreprise.exercice; }
-        ReglageLarge { titre: @tr("Dossier des sauvegardes"); note: SessionApi.entreprise.sauvegardes; }
     }
 }
 
@@ -345,6 +348,81 @@ component PageUtilisateurs inherits CorpsReglage {
             note: u.identifiant;
             valeur: u.role;
         }
+    }
+}
+
+component PageSauvegardes inherits CorpsReglage {
+    property <string> emplacement: SessionApi.entreprise.emplacement;
+    property <string> mot-de-passe;
+    property <string> confirmation;
+
+    titre: @tr("Sauvegardes");
+    texte: @tr("Sans ce mot de passe, aucune sauvegarde ne peut être restaurée, et l'éditeur ne peut pas le retrouver : notez-le en lieu sûr.");
+
+    if SessionApi.alerte-sauvegarde != "": MessageErreur {
+        text: SessionApi.alerte-sauvegarde;
+    }
+
+    if SessionApi.peut-sauvegarder: Groupe {
+        titre: @tr("Réglage");
+
+        ReglageChamp {
+            libelle: @tr("Dossier des sauvegardes");
+            note: @tr("De préférence sur un autre disque (externe ou partage réseau).");
+            valeur <=> root.emplacement;
+        }
+        ReglageChamp {
+            libelle: @tr("Mot de passe des sauvegardes");
+            note: @tr("8 caractères au moins.");
+            secret: true;
+            valeur <=> root.mot-de-passe;
+        }
+        ReglageChamp {
+            libelle: @tr("Confirmation du mot de passe");
+            secret: true;
+            valeur <=> root.confirmation;
+        }
+    }
+
+    if SessionApi.peut-sauvegarder: PiedReglage {
+        Bouton {
+            text: @tr("Enregistrer");
+            primary: true;
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.regler-sauvegardes(root.emplacement, root.mot-de-passe, root.confirmation);
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Sauvegardes enregistrées");
+
+        ReglageLarge {
+            titre: @tr("Dossier de l'entreprise");
+            note: SessionApi.entreprise.sauvegardes;
+        }
+
+        Reglage {
+            titre: @tr("Sauvegarder maintenant");
+            note: SessionApi.entreprise.derniere;
+
+            Bouton {
+                text: @tr("Sauvegarder");
+                primary: true;
+                enabled: SessionApi.peut-sauvegarder && SessionApi.sauvegarde-prete && !SessionApi.occupe;
+                clicked => {
+                    SessionApi.sauvegarder();
+                }
+            }
+        }
+    }
+
+    if SessionApi.retour-sauvegarde != "": Text {
+        horizontal-alignment: Theme.debut;
+        text: SessionApi.retour-sauvegarde;
+        color: SessionApi.retour-erreur ? Theme.erreur : Theme.texte-secondaire;
+        wrap: word-wrap;
     }
 }
 
@@ -634,6 +712,10 @@ export component PageReglages inherits Rectangle {
 
         if ReglagesApi.rubrique == Rubrique.utilisateurs: Apparition {
             PageUtilisateurs { }
+        }
+
+        if ReglagesApi.rubrique == Rubrique.sauvegardes: Apparition {
+            PageSauvegardes { }
         }
 
         if ReglagesApi.rubrique == Rubrique.navigation: Apparition {

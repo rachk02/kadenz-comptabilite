@@ -68,6 +68,9 @@ export struct Entreprise {
     systeme: string,
     exercice: string,
     sauvegardes: string,
+    // Emplacement choisi, au-dessus du dossier de l'entreprise.
+    emplacement: string,
+    derniere: string,
 }
 
 export global SessionApi {
@@ -82,6 +85,15 @@ export global SessionApi {
     in-out property <string> nom-entreprise;
     in-out property <Entreprise> entreprise;
     in-out property <[Compte]> comptes;
+    // Sauvegardes : ce qui empêche qu'elles se fassent, droit du compte, et
+    // résultat de la dernière demande.
+    in-out property <string> alerte-sauvegarde;
+    in-out property <bool> peut-sauvegarder;
+    in-out property <bool> sauvegarde-prete;
+    in-out property <string> retour-sauvegarde;
+    in-out property <bool> retour-erreur;
+    callback regler-sauvegardes(string, string, string);
+    callback sauvegarder();
     in property <string> exercice-debut;
     in property <string> exercice-fin;
     // Pays, monnaie et système des dossiers créés par cette version.

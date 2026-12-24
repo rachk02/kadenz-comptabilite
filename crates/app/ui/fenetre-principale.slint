@@ -1,7 +1,7 @@
 // Fenêtre principale, reprise de Kadenz (docs/origine-kadenz.md) : la navigation
 // (bandeau ou barre latérale, navigation.slint) et ses pages.
 import { Palette } from "std-widgets.slint";
-import { Affichage, Alerte, Apparition, Glissement, Confirmation, FenetreAlerte, FenetreConfirmation, Grain, Onglets, Theme, Titre } from "composants.slint";
+import { Affichage, Alerte, Bouton, MessageErreur, Apparition, Glissement, Confirmation, FenetreAlerte, FenetreConfirmation, Grain, Onglets, Theme, Titre } from "composants.slint";
 import { BandeFenetre, BarreFenetreApi, BoutonsFenetre } from "barre-fenetre.slint";
 import { BandeauHaut, BoutonIcone, ContenuBarre, Infobulle, InfobulleFenetre, Menu, Page, Pages, PanneauFlottant, Pied } from "navigation.slint";
 import { PageReglages, SommaireReglages, ReglagesApi, Rubrique } from "reglages.slint";
@@ -267,6 +267,26 @@ export component FenetrePrincipale inherits Window {
                             clique => {
                                 root.barre-epinglee = true;
                                 root.barre-flottante = false;
+                            }
+                        }
+                    }
+
+                    // Les sauvegardes ne se font pas : le dire sur chaque page.
+                    if SessionApi.alerte-sauvegarde != "" && root.page != Page.parametres: HorizontalLayout {
+                        padding: 6px;
+                        spacing: 12px;
+
+                        MessageErreur {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: SessionApi.alerte-sauvegarde;
+                        }
+
+                        Bouton {
+                            text: @tr("Régler");
+                            clicked => {
+                                root.choisir(Page.parametres);
+                                ReglagesApi.rubrique = Rubrique.sauvegardes;
                             }
                         }
                     }

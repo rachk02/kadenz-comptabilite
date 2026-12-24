@@ -600,6 +600,15 @@ component EcranChoix inherits EcranCarte {
 
         Rectangle { height: 8px; }
 
+        // Liste illisible ou vide : la relire.
+        if SessionApi.dossiers.length == 0: Bouton {
+            text: @tr("Réessayer");
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.changer-dossier();
+            }
+        }
+
         Bouton {
             text: @tr("Nouveau dossier");
             primary: true;

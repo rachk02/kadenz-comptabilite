@@ -60,6 +60,7 @@ RETOUR = [
     "attendre 2500", f"clic {PARAMETRES}", "attendre 600",
     f"clic {ENTREPRISE}", "attendre 500", "image 09-parametres-entreprise",
     f"clic {UTILISATEURS}", "attendre 500", "image 10-parametres-utilisateurs",
+    "clic 120 129", "attendre 500", "image 10b-parametres-sauvegardes",
     f"clic {DECONNECTER}", "attendre 600", "image 11-deconnexion",
     f"clic {CONFIRMER}", "attendre 1000", "image 12-deconnecte",
     "clic 600 549", "attendre 1500", "image 13-choix",
