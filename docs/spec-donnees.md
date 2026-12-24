@@ -1,0 +1,123 @@
+# Données et stockage (jalon J3)
+
+Ce document fige ce que `compta-stockage` écrit sur le disque. Les articles cités sont ceux de l'Acte uniforme relatif au droit comptable et à l'information financière. Les choix marqués **proposition** sont à confirmer.
+
+## 1. Fichiers sur le disque
+
+Le stockage reçoit un dossier racine de l'application ; il n'en choisit aucun lui-même.
+
+```
+<racine>/
+  dossiers/
+    <identifiant>/              16 chiffres hexadécimaux tirés au hasard
+      compta.sqlite             base chiffrée d'une entreprise
+      compta.cle                clé de la base, protégée par Windows (compte courant)
+      sauvegarde.reglage        dossier des sauvegardes et mot de passe protégé
+```
+
+- Une base par entreprise. Les utilisateurs, le plan, le journal d'audit sont dans la base de l'entreprise.
+- Moteur : SQLite3 Multiple Ciphers, ChaCha20-Poly1305 (`vendor/libsqlite3-sys`, repris de Kadenz). Journal WAL, `synchronous=FULL` (une validation confirmée survit à une coupure de courant), `foreign_keys=ON`.
+- Un dossier en cours de création est écrit sous `<identifiant>.nouveau` et renommé à la fin : une création interrompue ne laisse pas de demi-dossier listé.
+
+## 2. Tables (migration 0001)
+
+Toutes les tables sont `STRICT`. Les montants sont des `INTEGER` en unités de la monnaie. Les dates sont des textes `AAAA-MM-JJ`.
+
+| Table | Contenu |
+| --- | --- |
+| `dossier` | Une seule ligne : identifiant, raison sociale, forme, adresse, numéros d'immatriculation et fiscal, pays, monnaie, système |
+| `utilisateur` | Nom, identifiant, mot de passe haché (Argon2), rôle, actif |
+| `parametre` | Clé et valeur JSON |
+| `exercice` | Code, début, fin |
+| `periode` | Une ligne par mois d'exercice : début, fin, date et auteur de la clôture |
+| `compte` | Plan officiel copié à la création (verrouillé) et subdivisions de l'entreprise |
+| `journal` | Code, libellé |
+| `brouillon` | Écritures en cours, contenu JSON du `Brouillard` du domaine |
+| `ecriture` | Écritures validées seulement : rang, exercice, journal, numéro, mentions, totaux, nombre de lignes, empreinte |
+| `ligne` | Lignes des écritures validées |
+| `chaine` | Une seule ligne : rang et empreinte du dernier maillon (la tête, gardée à part) |
+| `audit` | Qui, quand, quoi, avant et après ; ajout seul |
+
+Les tables `tiers`, `piece_jointe`, `modele_ecriture`, `modele_ligne`, `lettrage`, `releve`, `releve_ligne`, `rapprochement`, `edition`, `cloture`, `import_lot` et `droit_role` viendront avec leurs jalons, par des migrations suivantes.
+
+**Deux états.** La première intention était une table d'écritures avec un état. Ici les brouillards sont dans leur propre table : `ecriture` et `ligne` ne contiennent que du validé, leurs interdictions sont sans condition et la balance n'a pas d'état à filtrer.
+
+## 3. Validation
+
+Une validation est une seule transaction `BEGIN IMMEDIATE` :
+
+1. droit du compte relu en base, calendrier relu en base ;
+2. registre de la chaîne comparé à la tête conservée, relu s'il diffère ;
+3. contrôle du domaine (`Brouillard::controler` ou `EcritureValidee::correction`) ;
+4. comptes : existants, ouverts et de détail (sauf pour une correction, qui reprend à l'identique les comptes corrigés, même fermés ou subdivisés depuis) ; journal existant ;
+5. `Registre::valider` : numéro, rang, empreinte ;
+6. lignes, puis en-tête, puis audit, puis suppression du brouillard.
+
+Si quoi que ce soit échoue après l'étape 5, le registre en mémoire est jeté et sera relu. L'auteur d'une écriture est l'identifiant du compte connecté, jamais un texte fourni par l'appelant.
+
+**L'en-tête est le sceau.** Les lignes s'insèrent d'abord (clé étrangère différée vers `ecriture`) ; l'insertion de l'en-tête vérifie par déclencheur : rang suivant la tête, numéro suivant dans le journal et l'exercice, au moins deux lignes et deux comptes, nombre de lignes et totaux exacts, débit égal au crédit, période ouverte. Une fois l'en-tête posé, plus aucune ligne ne peut s'ajouter. Des lignes sans en-tête font échouer la transaction tant que les clés étrangères sont actives ; une connexion directe qui les coupe peut en écrire : elles n'entrent dans aucun solde (toute lecture joint l'en-tête), la vérification du dossier les signale, et elles bloquent la validation du rang qu'elles occupent.
+
+**Lots.** Des saisies (import) se valident en une transaction, toutes ou aucune. Des brouillards choisis se valident en une transaction où un brouillard refusé reste en place avec sa raison, sans arrêter les autres.
+
+## 4. Irréversibilité
+
+Les tables protégées n'ont pas de rowid caché. Une écriture ne s'insère que sur une connexion du logiciel (fonction `compta_service`) : un autre outil ne peut pas en forger une qui bloquerait la chaîne. Qui possède la clé et recrée cette fonction le peut encore. L'audit se numérote sans trou.
+
+Des déclencheurs SQL refusent :
+
+- tout `UPDATE`, `DELETE` ou remplacement (`INSERT OR REPLACE`) sur `ecriture`, `ligne` et `audit` ;
+- tout recul de la tête de chaîne, sa suppression, une seconde tête ;
+- la modification des dates d'une période, sa suppression, sa réouverture, la clôture hors de l'ordre ou datée d'avant sa fin (le jour présent, lui, est contrôlé par le service) ;
+- une période ou un exercice qui en chevauche un autre, une période hors de son exercice ;
+- la modification ou la suppression d'un exercice ;
+- la modification ou la suppression d'un compte officiel (sauf sa fermeture), la suppression ou le renumérotage d'un compte mouvementé ;
+- la suppression ou le changement de code d'un journal mouvementé.
+
+**Limite.** Qui possède la clé peut supprimer un déclencheur puis modifier la base. SQL ne peut pas l'empêcher. La commande « Vérifier le dossier » le voit : elle compare les déclencheurs au schéma attendu, refait la chaîne SHA-256, la compare à la tête conservée, puis vérifie que chaque validation citée par l'audit se retrouve dans la chaîne. Une falsification qui recalculerait toute la chaîne et la tête, puis recréerait les déclencheurs, resterait invisible : seule une empreinte notée hors de la base (édition imprimée) la révèle.
+
+## 5. Comptes du plan
+
+- Le plan officiel (`compta-plan`) est copié dans chaque dossier à sa création.
+- Un compte est **de détail** s'il n'a aucun compte dont le numéro commence par le sien.
+- Une subdivision prolonge le numéro d'un compte existant.
+- **Proposition :** subdiviser un compte déjà mouvementé est refusé (ses écritures resteraient sur un compte qui n'est plus de détail).
+
+## 6. Périodes et exercices
+
+- Créer un exercice passe par `Calendrier::nouveau` (contiguïté, article 7) puis écrit ses périodes mensuelles.
+- Le calendrier présenté au domaine est toujours reconstruit des tables, avec les périodes closes.
+- Clore : la plus ancienne période ouverte, seulement si sa fin est passée à l'horloge du poste (la date donnée par l'appelant ne peut que la retarder) et si aucun brouillard n'y est daté.
+
+## 7. Rôles et droits (proposition)
+
+| Droit | Administrateur | Comptable | Saisie | Consultation |
+| --- | --- | --- | --- | --- |
+| Consulter | oui | oui | oui | oui |
+| Saisir un brouillard | oui | oui | oui | non |
+| Valider et corriger | oui | oui | non | non |
+| Clôturer | oui | oui | non | non |
+| Paramétrer (fiche, exercices, comptes, journaux) | oui | oui | non | non |
+| Exporter | oui | oui | non | oui |
+| Sauvegarder | oui | oui | non | non |
+| Gérer les utilisateurs | oui | non | non | non |
+
+La matrice est fixe dans le code. Une session ne vaut que dans le dossier où elle a été ouverte ; les identifiants se comparent sans casse, lettres accentuées comprises. Toute écriture comptable ou de paramétrage passe par un point unique qui relit le rôle en base et appelle `acces_ecriture()`, qui répond oui (décision 14). Restent en dehors : la trace de connexion, le réglage et la trace des sauvegardes (on doit pouvoir sauvegarder en lecture seule) et la restauration.
+
+L'auteur d'une écriture est le compte qui la valide ; qui a saisi le brouillon reste dans le journal d'audit. Un dossier garde au moins un administrateur actif.
+
+## 8. Sauvegarde et restauration
+
+- Copie par l'API de sauvegarde en ligne, rechiffrée par le mot de passe de sauvegarde (8 caractères au moins), en journal `DELETE`.
+- Chaque entreprise a son propre dossier de sauvegarde. Nom : `compta-<identifiant>-<genre>-AAAAMMJJ-HHMMSS.kcs`. La rotation (10 automatiques) ne touche que les fichiers de cet identifiant et garde toujours celle qui vient d'être faite. Un réglage abîmé est une erreur dite. Les sauvegardes ne se rangent pas sous les données (chemins comparés sous leur forme réelle, sans casse) ; un partage réseau est accepté.
+- Restauration : la sauvegarde est recopiée à part, puis migrée et vérifiée (intégrité, clés étrangères, déclencheurs, chaîne et tête) **avant** tout échange. Le WAL de la base courante est replié, puis elle est renommée `.avant-restauration-<horodatage>`, jamais supprimée ; un WAL ou SHM restant prend ce nom suivi de `-wal` ou `-shm`. L'audit note le compte Windows et le nombre d'écritures retirées. Une sauvegarde d'un autre dossier est refusée.
+
+## 9. Migrations
+
+SQL embarqué, rang égal à `PRAGMA user_version`, une transaction par migration, refus d'un schéma plus récent. Une migration publiée ne change plus. À partir de la migration 0002, chaque migration a un essai qui part d'un schéma de la version précédente, rempli par les migrations antérieures (aucune base n'entre dans le dépôt).
+
+## 10. Lectures et tâches longues
+
+- Journal et grand-livre : lignes servies par tranches (`sauter`, `limite`) avec le total. Filtre par exercice, journal, début de compte, dates d'enregistrement et texte (libellé, pièce, compte), sans tenir compte de la casse ni des accents.
+- Balance : recalculée à chaque lecture, jamais stockée.
+- Validation, vérification, sauvegarde et restauration reçoivent un `Suivi` : avancement et annulation. Une tâche annulée n'écrit rien.
+- Journal, grand-livre, balance et contrôle de la base s'arrêtent par `Dossier::interrupteur()`, depuis un autre fil.

@@ -1,4 +1,43 @@
-//! Stockage chiffré des dossiers.
+//! Stockage chiffré des dossiers : une base par entreprise, écritures validées
+//! irréversibles, chaîne vérifiable (`docs/spec-donnees.md`).
 
-use compta_domaine as _;
-use compta_plan as _;
+mod audit;
+mod base;
+mod chiffrement;
+mod comptes;
+pub mod demonstration;
+mod dossier;
+mod droits;
+mod ecritures;
+mod erreur;
+mod lecture;
+mod sauvegarde;
+mod structure;
+mod suivi;
+
+#[cfg(test)]
+mod essais;
+
+pub use audit::EntreeAudit;
+pub use base::version_schema_application;
+pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
+pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
+pub use droits::{Droit, Role, acces_ecriture};
+pub use ecritures::SortBrouillon;
+pub use erreur::{Erreur, Resultat};
+pub use lecture::{Filtre, LigneLivre, Tranche};
+pub use sauvegarde::{AUTOMATIQUES_GARDEES, Genre, InfoSauvegarde, Reglage, liste_sauvegardes};
+pub use structure::{Compte, Journal};
+pub use suivi::Suivi;
+
+/// Point de coupure des essais : arrête le processus net à l'étape nommée par
+/// `COMPTA_COUPURE`, une fois armé. N'existe pas hors des essais.
+#[cfg(test)]
+fn coupure(etape: &str) {
+    if essais::coupure_armee() && std::env::var("COMPTA_COUPURE").is_ok_and(|v| v == etape) {
+        std::process::abort();
+    }
+}
+
+#[cfg(not(test))]
+fn coupure(_etape: &str) {}
