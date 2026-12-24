@@ -1,5 +1,5 @@
-//! Application Kadenz Comptabilité : la coque (fenêtre, menu, thème, Paramètres
-//! d'apparence et À propos).
+//! Application Kadenz Comptabilité : la coque (fenêtre, menu, thème, premier
+//! lancement, connexion et Paramètres).
 
 // Pas de console derrière la fenêtre dans la version publiée.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -11,6 +11,7 @@ mod donnees;
 mod essai_ecran;
 mod instance;
 mod produit;
+mod session;
 mod theme;
 
 use std::time::Duration;
@@ -51,14 +52,16 @@ fn main() -> Result<(), slint::PlatformError> {
     confirmation.on_question(|m| couper_question(&m).0.into());
     confirmation.on_suite(|m| couper_question(&m).1.into());
 
+    // Essai d'une page seule : l'application sans dossier.
     #[cfg(debug_assertions)]
-    if essai {
-        essai_ecran::preparer(&fenetre);
-    }
+    let page_seule = essai && essai_ecran::preparer(&fenetre);
+    #[cfg(not(debug_assertions))]
+    let page_seule = false;
 
     barre_fenetre::installer(&fenetre);
     theme::installer(&fenetre);
     let _suivi_windows = theme::suivre_windows(&fenetre);
+    let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
 
     // Fenêtre tenue trois secondes : le démarrage a abouti (garde du démarrage).
     let marque = dossier.clone();
@@ -66,6 +69,10 @@ fn main() -> Result<(), slint::PlatformError> {
         diagnostic::demarrage_reussi(&marque);
     });
     let resultat = fenetre.run();
+    // Une création en cours va jusqu'au bout.
+    if let Some(fil) = fil {
+        fil.finir();
+    }
     diagnostic::demarrage_reussi(&dossier);
     resultat
 }

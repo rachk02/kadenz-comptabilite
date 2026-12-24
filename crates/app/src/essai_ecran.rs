@@ -61,32 +61,43 @@ const RAFALE: [u64; 6] = [0, 40, 80, 120, 160, 240];
 /// Au-delà, un dessin est signalé (06-COMPORTEMENT.md, partie 2).
 const DESSIN_LENT: Duration = Duration::from_millis(33);
 
-/// Pendant un essai : pied du menu fictif et, avec `COMPTA_ESSAI_PAGE`, page de
-/// départ (nom de la page dans navigation.slint).
-pub(crate) fn preparer(fenetre: &crate::FenetrePrincipale) {
+/// Avec `COMPTA_ESSAI_PAGE` (nom d'une page de navigation.slint), l'application
+/// s'ouvre sur elle sans dossier, avec un pied de menu fictif ; rend vrai. Sans
+/// elle, l'essai suit le vrai parcours.
+pub(crate) fn preparer(fenetre: &crate::FenetrePrincipale) -> bool {
     use crate::Page;
     use slint::ComponentHandle;
 
+    let Some(demandee) = std::env::var("COMPTA_ESSAI_PAGE")
+        .ok()
+        .filter(|p| !p.is_empty())
+    else {
+        return false;
+    };
+    fenetre
+        .global::<crate::SessionApi>()
+        .set_ecran(crate::Ecran::Application);
     let pied = fenetre.global::<crate::Pied>();
     pied.set_utilisateur("Utilisateur d'essai (Administrateur)".into());
     pied.set_etat_donnees("Données enregistrées".into());
-    let page = match std::env::var("COMPTA_ESSAI_PAGE").as_deref() {
-        Ok("saisir-ecriture") => Page::SaisirEcriture,
-        Ok("brouillard") => Page::Brouillard,
-        Ok("journaux") => Page::Journaux,
-        Ok("grand-livre") => Page::GrandLivre,
-        Ok("balance") => Page::Balance,
-        Ok("plan-comptes") => Page::PlanComptes,
-        Ok("tiers") => Page::Tiers,
-        Ok("lettrage") => Page::Lettrage,
-        Ok("banque") => Page::Banque,
-        Ok("cloture") => Page::Cloture,
-        Ok("etats-financiers") => Page::EtatsFinanciers,
-        Ok("tva") => Page::Tva,
-        Ok("parametres") => Page::Parametres,
+    let page = match demandee.as_str() {
+        "saisir-ecriture" => Page::SaisirEcriture,
+        "brouillard" => Page::Brouillard,
+        "journaux" => Page::Journaux,
+        "grand-livre" => Page::GrandLivre,
+        "balance" => Page::Balance,
+        "plan-comptes" => Page::PlanComptes,
+        "tiers" => Page::Tiers,
+        "lettrage" => Page::Lettrage,
+        "banque" => Page::Banque,
+        "cloture" => Page::Cloture,
+        "etats-financiers" => Page::EtatsFinanciers,
+        "tva" => Page::Tva,
+        "parametres" => Page::Parametres,
         _ => Page::TableauDeBord,
     };
     fenetre.set_page(page);
+    true
 }
 
 /// Installe le pilote si `COMPTA_ESSAI_PILOTE` est posé ; vrai s'il l'est.

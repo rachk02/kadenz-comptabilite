@@ -462,6 +462,11 @@ export component Champ inherits VerticalLayout {
     callback modifie(string);
     callback valide();
 
+    // Donne le clavier au champ (premier champ d'un écran).
+    public function saisir() {
+        saisie.focus();
+    }
+
     spacing: 4px;
 
     Text {

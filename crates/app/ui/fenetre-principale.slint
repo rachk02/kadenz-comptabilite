@@ -6,8 +6,10 @@ import { BandeFenetre, BarreFenetreApi, BoutonsFenetre } from "barre-fenetre.sli
 import { BandeauHaut, BoutonIcone, ContenuBarre, Infobulle, InfobulleFenetre, Menu, Page, Pages, PanneauFlottant, Pied } from "navigation.slint";
 import { PageReglages, SommaireReglages, ReglagesApi, Rubrique } from "reglages.slint";
 import { Produit } from "produit.slint";
+import { Accueil } from "accueil.slint";
+import { Ecran, SessionApi } from "session.slint";
 
-export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, Theme }
+export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SessionApi, Theme }
 
 // Écran d'une page dont le contenu n'existe pas encore.
 component PageVide inherits Rectangle {
@@ -101,6 +103,16 @@ export component FenetrePrincipale inherits Window {
     // Page à retrouver en quittant les Paramètres.
     property <Page> page-precedente: Page.tableau-de-bord;
 
+    // Dossier refermé : la prochaine ouverture repart du tableau de bord.
+    property <bool> fermee: SessionApi.ecran != Ecran.application;
+    changed fermee => {
+        if (root.fermee) {
+            root.page = Page.tableau-de-bord;
+            root.barre-flottante = false;
+            ReglagesApi.rubrique = Rubrique.navigation;
+        }
+    }
+
     function choisir(p: Page) {
         if (p == Page.parametres && root.page != Page.parametres) {
             root.page-precedente = root.page;
@@ -119,8 +131,24 @@ export component FenetrePrincipale inherits Window {
     min-height: 640px;
     background: Theme.cadre;
 
+    // Avant l'application : premier lancement, choix du dossier, connexion.
+    if SessionApi.ecran != Ecran.application: Rectangle {
+        Accueil {
+            width: parent.width;
+            height: parent.height;
+            version-logiciel: root.version-logiciel;
+        }
+
+        BandeFenetre {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: BarreFenetreApi.active ? 40px : 0px;
+        }
+    }
+
     // Ctrl+B replie ou déplie la barre latérale (mode barre seulement).
-    FocusScope {
+    if SessionApi.ecran == Ecran.application: FocusScope {
         init => {
             self.focus();
         }
@@ -162,7 +190,7 @@ export component FenetrePrincipale inherits Window {
         VerticalLayout {
             if !root.barre: BandeauHaut {
                 largeur-fenetre: root.width;
-                nom: Produit.nom;
+                nom: SessionApi.nom-entreprise != "" ? SessionApi.nom-entreprise : Produit.nom;
                 page: root.page;
                 choisi(p) => {
                     root.choisir(p);
@@ -268,7 +296,7 @@ export component FenetrePrincipale inherits Window {
     }
 
     // Panneau flottant de la barre repliée, par-dessus le contenu.
-    if root.barre && !root.barre-epinglee: panneau := PanneauFlottant {
+    if SessionApi.ecran == Ecran.application && root.barre && !root.barre-epinglee: panneau := PanneauFlottant {
         y: 8px;
         height: root.height - 16px;
         largeur-fenetre: root.width;
