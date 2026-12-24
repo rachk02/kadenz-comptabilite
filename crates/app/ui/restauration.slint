@@ -17,6 +17,8 @@ component ChampChemin inherits Rectangle {
     }
 
     horizontal-stretch: 1;
+    // Posées : sinon le chemin affiché par-dessus impose sa longueur.
+    min-width: 40px;
     preferred-width: 200px;
     height: 34px;
 
@@ -28,7 +30,9 @@ component ChampChemin inherits Rectangle {
         }
     }
 
+    // Largeur nulle : la longueur du chemin n'élargit pas le champ.
     mesure := Text {
+        width: 0px;
         visible: false;
         text: root.valeur;
     }
@@ -44,6 +48,7 @@ component ChampChemin inherits Rectangle {
 
         Text {
             x: parent.width - self.width - 9px;
+            width: self.preferred-width;
             height: parent.height;
             vertical-alignment: center;
             text: root.valeur;
