@@ -29,6 +29,7 @@ compta-plan = { path = "crates/plan" }
 compta-stockage = { path = "crates/stockage" }
 compta-import = { path = "crates/import" }
 compta-editions = { path = "crates/editions" }
+compta-etats = { path = "crates/etats" }
 csv = "1.4.0"
 # Dialogue « Enregistrer sous » des exports, même version que Kadenz.
 rfd = { version = "0.18.0", default-features = false }
