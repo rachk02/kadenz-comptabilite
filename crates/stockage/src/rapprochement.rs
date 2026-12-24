@@ -25,7 +25,23 @@ use crate::structure::{date, iso};
 /// Code du journal des à-nouveaux : convention du logiciel. Passé le premier
 /// exercice du dossier, ses écritures reportent un détail déjà là : les compter
 /// doublerait les soldes, et la ligne d'origine garde sa date.
-const JOURNAL_A_NOUVEAUX: &str = "AN";
+pub(crate) const JOURNAL_A_NOUVEAUX: &str = "AN";
+
+/// Action d'audit qui marque une écriture comme report d'à-nouveaux : seuls la
+/// clôture et le report la posent. Une ouverture saisie à la main n'en a pas et
+/// reste un solde d'ouverture, quoi qu'on ajoute avant elle.
+pub(crate) const MARQUE_REPORT: &str = "report_a_nouveaux";
+
+/// Rangs des reports et des corrections en négatif qui les annulent.
+pub(crate) const REPORTS: &str = "WITH m AS (
+        SELECT r.rang, r.exercice, r.journal, r.numero
+        FROM audit a CROSS JOIN ecriture r ON r.rang = CAST(a.entite_id AS INTEGER)
+        WHERE a.entite = 'ecriture' AND a.action = 'report_a_nouveaux')
+    SELECT rang FROM m
+    UNION ALL
+    SELECT c.rang FROM m
+        CROSS JOIN ecriture c ON c.exercice = m.exercice AND c.journal = m.journal
+        CROSS JOIN ligne k ON k.ecriture = c.rang AND k.corrige_numero = m.numero";
 
 /// Écriture désignée comme son numéro la désigne : exercice, journal, numéro.
 type Cible = (String, String, i64);
@@ -138,7 +154,7 @@ fn numero(texte: String) -> Resultat<NumeroCompte> {
 /// à-nouveaux de report écartés.
 fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
     let corrigees = corrections(conn)?;
-    let mut requete = conn.prepare(
+    let mut requete = conn.prepare(&format!(
         "SELECT l.ecriture, l.ordre, e.date_enregistrement, e.date_valeur, e.reference_piece,
              e.libelle, l.compte, l.sens, l.montant,
              (SELECT t.lettrage FROM lettrage_ligne t
@@ -146,10 +162,9 @@ fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
              e.exercice, e.journal, e.numero, l.corrige_numero IS NOT NULL
          FROM ligne l JOIN ecriture e ON e.rang = l.ecriture
          WHERE l.compte >= ?1 AND l.compte < ?1 || ':'
-             AND NOT (e.journal = ?2
-                 AND e.exercice <> (SELECT code FROM exercice ORDER BY debut LIMIT 1))
+             AND NOT (e.journal = ?2 AND l.ecriture IN ({REPORTS}))
          ORDER BY e.date_valeur, l.ecriture, l.ordre",
-    )?;
+    ))?;
     let mut curseur = requete.query([prefixe, JOURNAL_A_NOUVEAUX])?;
     let mut sortie = Vec::new();
     while let Some(r) = curseur.next()? {

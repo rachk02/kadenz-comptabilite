@@ -6,6 +6,7 @@
 
 pub mod balance_agee;
 pub mod chaine;
+pub mod cloture;
 pub mod compte;
 pub mod ecriture;
 pub mod erreur;

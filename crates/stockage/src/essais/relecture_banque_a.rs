@@ -72,7 +72,16 @@ fn reporter(e: &mut Essai) -> (EcritureValidee, EcritureValidee) {
         e.dossier.clore_periode(&e.admin, le(2028, 1, 15)).unwrap();
     }
     e.dossier.clore_exercice(&e.admin, le(2028, 1, 15)).unwrap();
-    let report = passer(e, "AN", "AN-2028", le(2028, 1, 1), 1_000);
+    let report = e
+        .dossier
+        .reporter_a_nouveaux(
+            &e.admin,
+            &CodeExercice::nouveau("2027").unwrap(),
+            &Suivi::default(),
+        )
+        .unwrap()
+        .a_nouveaux
+        .unwrap();
     (facture, report)
 }
 

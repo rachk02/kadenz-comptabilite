@@ -18,6 +18,7 @@ use crate::droits::Droit;
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::import::verifier_pieces;
+use crate::rapprochement::{JOURNAL_A_NOUVEAUX, REPORTS};
 use crate::structure::{date, iso};
 use crate::suivi::Suivi;
 
@@ -69,6 +70,16 @@ fn conditions(f: &Filtre) -> (String, Vec<Value>) {
     };
     if let Some(exercice) = &f.exercice {
         ajouter(" AND e.exercice = #", exercice.as_str().into());
+    } else if f.journal.is_none() {
+        // Sur plusieurs exercices, un report redirait le bilan déjà compté. Il
+        // ne reste que pour l'exercice où commence la plage demandée.
+        ajouter(
+            &format!(
+                " AND NOT (e.journal = '{JOURNAL_A_NOUVEAUX}' AND e.rang IN ({REPORTS})
+                     AND e.exercice IN (SELECT code FROM exercice WHERE debut > #))"
+            ),
+            f.du.map(iso).unwrap_or_default(),
+        );
     }
     if let Some(journal) = &f.journal {
         ajouter(" AND e.journal = #", journal.as_str().into());
