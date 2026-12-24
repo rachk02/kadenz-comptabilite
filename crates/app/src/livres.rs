@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Datelike, NaiveDate};
-use compta_domaine::livres::{Balance, Cumuls, LigneBalance};
-use compta_domaine::{CodeJournal, Montant, RefEcriture, Sens};
+use compta_domaine::livres::{Balance, BalanceGenerale, Cumuls, LigneBalance};
+use compta_domaine::{CodeJournal, Erreur, Montant, NumeroCompte, RefEcriture, Sens};
 use compta_stockage::{Dossier, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat, Utilisateur};
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
@@ -73,6 +73,7 @@ struct Choix {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Rangee {
     cellules: Vec<String>,
+    titre: String,
     fort: bool,
     ecriture: Option<RefEcriture>,
     compte: String,
@@ -93,6 +94,23 @@ struct Contenu {
     lignes: Vec<Rangee>,
     totaux: Vec<String>,
     resume: String,
+    /// Rang de la ligne choisie avant la relecture.
+    choisie: Option<usize>,
+}
+
+/// La ligne choisie, par ce qu'elle montre et non par son rang.
+#[derive(Debug, Clone)]
+struct Cle {
+    ecriture: Option<RefEcriture>,
+    compte: String,
+    titre: String,
+    rang: usize,
+}
+
+impl Cle {
+    fn est(&self, r: &Rangee) -> bool {
+        r.ecriture == self.ecriture && r.compte == self.compte && r.titre == self.titre
+    }
 }
 
 /// Milliers séparés par une espace insécable ; franc CFA sans décimales.
@@ -153,6 +171,7 @@ fn ligne_livre(l: LigneLivre) -> Rangee {
             debit,
             credit,
         ],
+        titre: String::new(),
         fort: false,
         ecriture: Some(l.ecriture),
         compte: l.compte.as_str().into(),
@@ -173,6 +192,158 @@ fn libelles(dossier: &Dossier, u: &Utilisateur) -> Resultat<HashMap<String, Stri
         .into_iter()
         .map(|c| (c.numero.as_str().to_string(), c.libelle))
         .collect())
+}
+
+/// Grand-livre : par compte, solde à l'ouverture, mouvements avec solde progressif et
+/// total. Les à-nouveaux font l'ouverture et ne sont pas des mouvements. `debut` est le
+/// premier jour montré, `avant` la balance à la veille quand il suit celui de
+/// l'exercice. Rend aussi le résumé quand un seul compte ou début de numéro est cherché.
+struct GrandLivre<'a> {
+    noms: &'a HashMap<String, String>,
+    balance: BalanceGenerale,
+    avant: BalanceGenerale,
+    debut: NaiveDate,
+    fin: NaiveDate,
+}
+
+fn solde_court(solde: i128) -> Resultat<String> {
+    let valeur = i64::try_from(solde.unsigned_abs()).map_err(|_| Erreur::Depassement)?;
+    let cote = match solde.signum() {
+        1 => "\u{a0}D",
+        -1 => "\u{a0}C",
+        _ => "",
+    };
+    Ok(format!("{}{cote}", montant(Montant::new(valeur))))
+}
+
+fn somme(valeur: i128) -> Resultat<Montant> {
+    Ok(Montant::new(
+        i64::try_from(valeur).map_err(|_| Erreur::Depassement)?,
+    ))
+}
+
+impl GrandLivre<'_> {
+    fn ouverture(&self, compte: &str) -> Resultat<i128> {
+        let lire = |b: &BalanceGenerale| -> Resultat<LigneBalance> {
+            Ok(b.0
+                .get(&NumeroCompte::try_from(compte.to_string())?)
+                .copied()
+                .unwrap_or_default())
+        };
+        let (ici, avant) = (lire(&self.balance)?, lire(&self.avant)?);
+        Ok(
+            i128::from(ici.ouverture.unites()) + i128::from(avant.mouvements.debit.unites())
+                - i128::from(avant.mouvements.credit.unites()),
+        )
+    }
+
+    /// `lignes` : celles des comptes montrés, compte par compte puis dans l'ordre du
+    /// livre-journal ; `retenu` dit les comptes montrés.
+    fn rangees(
+        &self,
+        lignes: Vec<LigneLivre>,
+        retenu: impl Fn(&str) -> bool,
+    ) -> Resultat<(Vec<Rangee>, Vec<String>, i128, Cumuls)> {
+        let mut comptes: BTreeMap<String, (Vec<LigneLivre>, Option<RefEcriture>)> = BTreeMap::new();
+        for numero in self.balance.0.keys() {
+            if retenu(numero.as_str()) && self.ouverture(numero.as_str())? != 0 {
+                comptes.entry(numero.as_str().into()).or_default();
+            }
+        }
+        for l in lignes {
+            let numero = l.compte.as_str().to_string();
+            if !retenu(&numero) {
+                continue;
+            }
+            let compte = comptes.entry(numero).or_default();
+            if l.ecriture.journal.as_str() == JOURNAL_A_NOUVEAUX {
+                compte.1 = Some(l.ecriture);
+            } else {
+                compte.0.push(l);
+            }
+        }
+        let mut rangees = Vec::new();
+        let (mut total_debit, mut total_credit, mut total_solde) = (0_i128, 0_i128, 0_i128);
+        let mut ouvertures = 0_i128;
+        let huit = |cellules: [&str; 4], debit: String, credit: String, solde: String| {
+            let [date, journal, piece, libelle] = cellules.map(String::from);
+            vec![
+                date,
+                journal,
+                piece,
+                String::new(),
+                libelle,
+                debit,
+                credit,
+                solde,
+            ]
+        };
+        for (numero, (mouvements, a_nouveau)) in comptes {
+            let nom = self.noms.get(&numero).map_or("", String::as_str);
+            rangees.push(Rangee {
+                titre: format!("{numero} {nom}").trim_end().to_string(),
+                fort: true,
+                compte: numero.clone(),
+                ..Rangee::default()
+            });
+            let mut solde = self.ouverture(&numero)?;
+            ouvertures += solde;
+            rangees.push(Rangee {
+                cellules: huit(
+                    [&jour(self.debut), "", "", "Solde à l'ouverture"],
+                    String::new(),
+                    String::new(),
+                    solde_court(solde)?,
+                ),
+                ecriture: a_nouveau,
+                compte: numero.clone(),
+                ..Rangee::default()
+            });
+            let (mut debit, mut credit) = (0_i128, 0_i128);
+            for l in mouvements {
+                let valeur = i128::from(l.montant.unites());
+                match l.sens {
+                    Sens::Debit => {
+                        debit += valeur;
+                        solde += valeur;
+                    }
+                    Sens::Credit => {
+                        credit += valeur;
+                        solde -= valeur;
+                    }
+                }
+                let mut rangee = ligne_livre(l);
+                rangee.cellules[3] = String::new();
+                rangee.cellules.push(solde_court(solde)?);
+                rangees.push(rangee);
+            }
+            rangees.push(Rangee {
+                cellules: huit(
+                    ["", "", "", &format!("Total du compte {numero}")],
+                    montant(somme(debit)?),
+                    montant(somme(credit)?),
+                    solde_court(solde)?,
+                ),
+                fort: true,
+                compte: numero,
+                ..Rangee::default()
+            });
+            total_debit += debit;
+            total_credit += credit;
+            total_solde += solde;
+        }
+        let cumuls = Cumuls {
+            debit: somme(total_debit)?,
+            credit: somme(total_credit)?,
+        };
+        let mut totaux = Vec::new();
+        if !rangees.is_empty() {
+            totaux = totaux_livre(cumuls);
+            totaux[4] = "Totaux des mouvements".into();
+            totaux.push(solde_court(total_solde)?);
+        }
+        Ok((rangees, totaux, ouvertures, cumuls))
+    }
 }
 
 /// Lit une vue. `entier` : listes, total et totaux avec la première tranche ; sinon la
@@ -229,48 +400,70 @@ fn consulter(
     let balance_generale = || dossier.balance_generale(u, exercice.code(), au, &a_nouveaux);
 
     match choix.vue {
-        Vue::Journal | Vue::GrandLivre | Vue::Compte => {
-            match choix.vue {
-                Vue::Journal => filtre.journal = journal.map(|j| j.code.clone()),
-                Vue::GrandLivre => filtre.compte = choix.compte.trim().to_string(),
-                // Depuis la balance : de l'ouverture de l'exercice à la même date.
-                _ => {
-                    filtre.du = None;
-                    filtre.compte = choix.compte.clone();
-                }
-            }
-            let tranche = if choix.vue == Vue::Journal {
-                dossier.journal(u, &filtre, debut, TRANCHE)?
-            } else {
-                dossier.grand_livre(u, &filtre, debut, TRANCHE)?
-            };
+        Vue::Journal => {
+            filtre.journal = journal.map(|j| j.code.clone());
+            let tranche = dossier.journal(u, &filtre, debut, TRANCHE)?;
             contenu.total = tranche.total;
             contenu.lignes = tranche.lignes.into_iter().map(ligne_livre).collect();
             if !entier {
                 return Ok(contenu);
             }
             if contenu.total > 0 {
-                let totaux = dossier.balance(u, &filtre)?.totaux()?;
-                contenu.totaux = totaux_livre(totaux);
+                contenu.totaux = totaux_livre(dossier.balance(u, &filtre)?.totaux()?);
             }
-            if choix.vue != Vue::Journal && !filtre.compte.is_empty() {
-                let comptes = balance_generale()?.des_comptes(&[filtre.compte.as_str()]);
-                if !comptes.0.is_empty() {
-                    let t = comptes.totaux()?;
-                    let difference = |c: Cumuls| c.solde();
-                    let solde = solde_dit(difference(t.soldes)?);
-                    let ouverture = solde_dit(difference(t.ouverture)?);
-                    let nom = libelles(dossier, u)?
-                        .remove(&filtre.compte)
-                        .map_or_else(String::new, |n| format!("{n}. "));
-                    contenu.resume = format!(
-                        "{nom}Ouverture : {ouverture}. Depuis l'ouverture : débit {}, crédit {}. Solde au {} : {solde}.",
-                        montant(t.mouvements.debit),
-                        montant(t.mouvements.credit),
-                        jour(date_fin),
-                    );
+        }
+        Vue::GrandLivre | Vue::Compte => {
+            // Depuis la balance : de l'ouverture de l'exercice à la même date, le seul
+            // compte choisi. Le grand-livre cherche un début de numéro.
+            let exact = choix.vue == Vue::Compte;
+            if exact {
+                filtre.du = None;
+            }
+            filtre.compte = choix.compte.trim().to_string();
+            let debut_montre = filtre.du.unwrap_or(exercice.debut());
+            let veille = debut_montre
+                .pred_opt()
+                .filter(|_| debut_montre > exercice.debut());
+            let noms = libelles(dossier, u)?;
+            let livre = GrandLivre {
+                noms: &noms,
+                balance: balance_generale()?,
+                avant: match veille {
+                    Some(v) => {
+                        dossier.balance_generale(u, exercice.code(), Some(v), &a_nouveaux)?
+                    }
+                    None => BalanceGenerale::default(),
+                },
+                debut: debut_montre,
+                fin: date_fin,
+            };
+            let lignes = dossier
+                .grand_livre(u, &filtre, 0, i64::MAX as usize)?
+                .lignes;
+            let cherche = filtre.compte.as_str();
+            let (rangees, totaux, ouvertures, cumuls) = livre.rangees(lignes, |numero| {
+                if exact {
+                    numero == cherche
+                } else {
+                    numero.starts_with(cherche)
                 }
+            })?;
+            if !cherche.is_empty() && !rangees.is_empty() {
+                let solde = ouvertures + i128::from(cumuls.debit.unites())
+                    - i128::from(cumuls.credit.unites());
+                contenu.resume = format!(
+                    "Ouverture au {} : {}. Mouvements hors à-nouveaux : débit {}, crédit {}. Solde au {} : {}.",
+                    jour(livre.debut),
+                    solde_dit(somme(ouvertures)?),
+                    montant(cumuls.debit),
+                    montant(cumuls.credit),
+                    jour(livre.fin),
+                    solde_dit(somme(solde)?),
+                );
             }
+            contenu.total = rangees.len();
+            contenu.lignes = rangees;
+            contenu.totaux = totaux;
         }
         Vue::Balance => {
             let mut balance = balance_generale()?;
@@ -393,6 +586,36 @@ fn ligne_balance(
     })
 }
 
+/// Rang de la ligne `cle` dans la vue relue : à son ancienne place, sinon cherchée.
+fn retrouver(
+    dossier: &Dossier,
+    u: &Utilisateur,
+    choix: &Choix,
+    contenu: &Contenu,
+    cle: &Cle,
+) -> Resultat<Option<usize>> {
+    if choix.vue != Vue::Journal {
+        let ancienne = contenu.lignes.get(cle.rang).is_some_and(|r| cle.est(r));
+        return Ok(if ancienne {
+            Some(cle.rang)
+        } else {
+            contenu.lignes.iter().position(|r| cle.est(r))
+        });
+    }
+    // Le journal est lu par tranches : la sienne d'abord, puis les autres.
+    let anciennes = cle.rang - cle.rang % TRANCHE;
+    let autres = (0..contenu.total)
+        .step_by(TRANCHE)
+        .filter(|&d| d != anciennes);
+    for debut in std::iter::once(anciennes).chain(autres) {
+        let lu = consulter(dossier, u, choix, debut, false)?;
+        if let Some(i) = lu.lignes.iter().position(|r| cle.est(r)) {
+            return Ok(Some(debut + i));
+        }
+    }
+    Ok(None)
+}
+
 #[derive(Debug, Default)]
 struct FicheEcriture {
     titre: String,
@@ -448,8 +671,9 @@ fn fiche(
 struct Liste {
     total: Cell<usize>,
     tranches: RefCell<BTreeMap<usize, Vec<Rangee>>>,
-    /// Dernière tranche demandée et pas encore lue.
-    voulue: Cell<Option<usize>>,
+    /// Tranches dessinées et pas encore lues, la dernière demandée à la fin. L'écran
+    /// en montre deux au plus : les plus anciennes s'oublient quand la barre glisse.
+    voulues: RefCell<Vec<usize>>,
     demander: Box<dyn Fn()>,
     notify: ModelNotify,
 }
@@ -459,7 +683,7 @@ impl Liste {
         Liste {
             total: Cell::new(0),
             tranches: RefCell::default(),
-            voulue: Cell::new(None),
+            voulues: RefCell::default(),
             demander: Box::new(demander),
             notify: ModelNotify::default(),
         }
@@ -476,7 +700,7 @@ impl Liste {
             rang += 1;
         }
         drop(tranches);
-        self.voulue.set(None);
+        self.voulues.borrow_mut().clear();
         self.total.set(total);
         self.notify.reset();
     }
@@ -484,9 +708,27 @@ impl Liste {
     fn completer(&self, rang: usize, lignes: Vec<Rangee>) {
         let n = lignes.len();
         self.tranches.borrow_mut().insert(rang, lignes);
+        self.voulues.borrow_mut().retain(|&t| t != rang);
         for i in 0..n {
             self.notify.row_changed(rang * TRANCHE + i);
         }
+    }
+
+    fn prochaine(&self) -> Option<usize> {
+        self.voulues.borrow().last().copied()
+    }
+
+    fn vouloir(&self, tranche: usize) {
+        let mut voulues = self.voulues.borrow_mut();
+        if voulues.contains(&tranche) {
+            return;
+        }
+        voulues.push(tranche);
+        if voulues.len() > 3 {
+            voulues.remove(0);
+        }
+        drop(voulues);
+        (self.demander)();
     }
 
     fn rangee(&self, i: usize) -> Option<Rangee> {
@@ -512,12 +754,11 @@ impl Model for Liste {
         Some(match self.rangee(i) {
             Some(r) => RangeeUi {
                 cellules: textes(r.cellules),
+                titre: r.titre.into(),
                 fort: r.fort,
             },
             None => {
-                if self.voulue.replace(Some(i / TRANCHE)) != Some(i / TRANCHE) {
-                    (self.demander)();
-                }
+                self.vouloir(i / TRANCHE);
                 RangeeUi::default()
             }
         })
@@ -553,6 +794,7 @@ struct EtatVue {
     totaux: Vec<String>,
     resume: String,
     erreur: String,
+    cle: Option<Cle>,
 }
 
 struct Ecrans {
@@ -623,6 +865,28 @@ fn montrer(e: &Ecrans, f: &FenetrePrincipale) {
     api.set_erreur(vue.erreur.as_str().into());
 }
 
+fn choisie(api: &LivresApi<'_>, vue: Vue) -> Option<usize> {
+    usize::try_from(match vue {
+        Vue::Journal => api.get_journal_choisie(),
+        Vue::GrandLivre => api.get_grand_livre_choisie(),
+        Vue::Balance => api.get_balance_choisie(),
+        Vue::Compte => api.get_compte_choisie(),
+        Vue::Centralisation => api.get_centralisation_choisie(),
+    })
+    .ok()
+}
+
+fn choisir(api: &LivresApi<'_>, vue: Vue, rang: Option<usize>) {
+    let rang = rang.and_then(|r| i32::try_from(r).ok()).unwrap_or(-1);
+    match vue {
+        Vue::Journal => api.set_journal_choisie(rang),
+        Vue::GrandLivre => api.set_grand_livre_choisie(rang),
+        Vue::Balance => api.set_balance_choisie(rang),
+        Vue::Compte => api.set_compte_choisie(rang),
+        Vue::Centralisation => api.set_centralisation_choisie(rang),
+    }
+}
+
 fn remettre_en_haut(api: &LivresApi<'_>, vue: Vue) {
     match vue {
         Vue::Journal => {
@@ -656,12 +920,20 @@ fn fermer_fiche(e: &mut Ecrans, f: &FenetrePrincipale) {
 /// Envoie une lecture au fil de travail ; la réponse revient à `recevoir`.
 fn lire(e: &Ecrans, n: usize, debut: usize, entier: bool) {
     let choix = e.vues[n].choix.clone();
+    let cle = e.vues[n].cle.clone().filter(|_| entier);
     let generation = e.vues[n].generation;
     let fenetre = e.fenetre.clone();
     e.lecteur.lire(Box::new(move |ouvert| {
         let lu = ouvert.map(|(dossier, u)| {
             catch_unwind(AssertUnwindSafe(|| {
-                consulter(dossier, u, &choix, debut, entier).map_err(|e| e.to_string())
+                consulter(dossier, u, &choix, debut, entier)
+                    .and_then(|mut c| {
+                        if let Some(cle) = &cle {
+                            c.choisie = retrouver(dossier, u, &choix, &c, cle)?;
+                        }
+                        Ok(c)
+                    })
+                    .map_err(|e| e.to_string())
             }))
             .unwrap_or_else(|_| Err(PANNE.into()))
         });
@@ -695,6 +967,9 @@ fn recevoir(
                 vue.totaux = c.totaux;
                 vue.resume = c.resume;
                 liste.remplacer(c.total, c.lignes);
+                if vue.cle.take().is_some() {
+                    choisir(&api, VUES[n], c.choisie);
+                }
                 let listes = c.listes;
                 api.set_exercices(textes(listes.exercices));
                 api.set_periodes(textes(listes.periodes));
@@ -721,13 +996,11 @@ fn recevoir(
             }
             Err(message) => vue.erreur = message,
         }
-        // La liste a défilé pendant la lecture : lire la dernière tranche voulue.
-        match liste.voulue.get() {
-            Some(t) if t != debut / TRANCHE && !liste.tranches.borrow().contains_key(&t) => {
-                e.vues[n].en_vol = true;
-                lire(e, n, t * TRANCHE, false);
-            }
-            _ => liste.voulue.set(None),
+        // Une tranche refusée ne se redemande pas seule ; les autres voulues suivent.
+        liste.voulues.borrow_mut().retain(|&t| t != debut / TRANCHE);
+        if let Some(t) = liste.prochaine() {
+            e.vues[n].en_vol = true;
+            lire(e, n, t * TRANCHE, false);
         }
     }
     montrer(e, f);
@@ -740,9 +1013,23 @@ fn afficher(e: &mut Ecrans, f: &FenetrePrincipale, n: usize) {
     e.courante = n;
     let vue = &mut e.vues[n];
     if vue.choix != choix {
+        // Autre choix : rien des anciens chiffres ne reste à l'écran.
         remettre_en_haut(&api, VUES[n]);
         vue.choix = choix;
+        vue.cle = None;
+        vue.totaux.clear();
+        vue.resume.clear();
+        e.listes[n].remplacer(0, Vec::new());
         fermer_fiche(e, f);
+    } else if let Some(rang) = choisie(&api, VUES[n])
+        && let Some(r) = e.listes[n].rangee(rang)
+    {
+        vue.cle = Some(Cle {
+            ecriture: r.ecriture,
+            compte: r.compte,
+            titre: r.titre,
+            rang,
+        });
     }
     let vue = &mut e.vues[n];
     vue.generation += 1;
@@ -854,7 +1141,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
             slint::Timer::single_shot(Duration::ZERO, move || {
                 avec(|e, _| {
                     let liste = e.listes[n].clone();
-                    if let Some(t) = liste.voulue.get()
+                    if let Some(t) = liste.prochaine()
                         && !e.vues[n].en_vol
                         && !e.vues[n].occupe
                     {
@@ -929,7 +1216,20 @@ mod essais {
         let balance = lu(&choix(Vue::Balance), 0, true);
         let centralisation = lu(&choix(Vue::Centralisation), 0, true);
         assert!(journal.total >= 260);
-        assert_eq!(journal.total, grand_livre.total);
+        // Le grand-livre porte les mêmes mouvements, plus intertitres, ouvertures et totaux.
+        let mouvements = grand_livre
+            .lignes
+            .iter()
+            .filter(|l| l.cellules.get(1).is_some_and(|j| !j.is_empty()))
+            .count();
+        assert_eq!(journal.total, mouvements);
+        assert_eq!(grand_livre.total, grand_livre.lignes.len());
+        assert!(!grand_livre.lignes[0].titre.is_empty());
+        assert_eq!(grand_livre.lignes[1].cellules[7], "0");
+        assert_eq!(
+            grand_livre.lignes[2].cellules[7],
+            format!("{}\u{a0}D", grand_livre.lignes[2].cellules[5])
+        );
         assert_eq!(journal.lignes.len(), TRANCHE);
         let totaux = &journal.totaux[5..7];
         assert_eq!(totaux[0], totaux[1]);
@@ -955,7 +1255,11 @@ mod essais {
         );
         assert_eq!(compte.totaux[5], ligne.cellules[4]);
         assert!(compte.resume.contains("Solde au 31/12/2027"));
-        let cible = compte.lignes[0].ecriture.clone().unwrap();
+        let cible = compte
+            .lignes
+            .iter()
+            .find_map(|l| l.ecriture.clone())
+            .unwrap();
         let fiche = fiche(&dossier, &u, &cible).unwrap().unwrap();
         assert!(fiche.lignes.len() >= 2 && fiche.total.starts_with("Total : "));
 
@@ -1013,6 +1317,29 @@ mod essais {
         let depot = Depot::new(&racine);
         let (mut dossier, u) =
             demonstration::creer(&depot, "demonstration", MDP, lignes, &Suivi::default()).unwrap();
+        // Un montant à treize chiffres, pour voir qu'aucune colonne ne le coupe.
+        let plan = dossier.comptes(&u).unwrap();
+        let detail = |prefixe: &str| {
+            plan.iter()
+                .find(|c| c.detail && c.numero.as_str().starts_with(prefixe))
+                .unwrap()
+                .numero
+                .clone()
+        };
+        let enorme = |c: NumeroCompte, sens| Ligne::new(c, sens, Montant::new(1_234_567_890_123));
+        let apport = Brouillard {
+            journal: "OD".into(),
+            date_valeur: NaiveDate::from_ymd_opt(2027, 1, 1),
+            reference_piece: "OD-1".into(),
+            libelle: "Apport d'essai".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: vec![
+                enorme(detail("521"), Sens::Debit),
+                enorme(detail("101"), Sens::Credit),
+            ],
+        };
+        dossier.valider(&u, &[apport], &Suivi::default()).unwrap();
         let copies = racine.with_extension("copies");
         std::fs::create_dir_all(&copies).unwrap();
         dossier.regler_sauvegarde(&u, &copies, MDP).unwrap();
@@ -1086,8 +1413,70 @@ mod essais {
         assert_eq!(demandes.get(), 0);
         liste.row_data(150);
         liste.row_data(151);
-        assert_eq!((demandes.get(), liste.voulue.get()), (1, Some(1)));
+        assert_eq!((demandes.get(), liste.prochaine()), (1, Some(1)));
         liste.completer(1, vec![Rangee::default(); TRANCHE]);
         assert!(liste.rangee(199).is_some() && liste.rangee(200).is_none());
+    }
+
+    /// Relecture : deux tranches manquantes à l'écran en même temps (lignes 195 à
+    /// 208). Les réponses sont servies comme le fait `recevoir`.
+    #[test]
+    fn relecture_un_saut_a_cheval_sur_deux_tranches_sert_toutes_les_lignes() {
+        let liste = Liste::new(|| {});
+        liste.remplacer(600, vec![Rangee::default(); TRANCHE]);
+        for i in 195..208 {
+            liste.row_data(i);
+        }
+        while let Some(t) = liste.prochaine() {
+            liste.completer(t, vec![Rangee::default(); TRANCHE]);
+        }
+        let blanches: Vec<usize> = (195..208).filter(|&i| liste.rangee(i).is_none()).collect();
+        assert!(blanches.is_empty(), "lignes jamais lues : {blanches:?}");
+    }
+
+    fn relecture_dossier(nom: &str) -> (Dossier, Utilisateur, NumeroCompte) {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é {nom} {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let (mut dossier, u) =
+            demonstration::creer(&depot, "demonstration", MDP, 20, &Suivi::default()).unwrap();
+        let plan = dossier.comptes(&u).unwrap();
+        let detail = |prefixe: &str| {
+            plan.iter()
+                .find(|c| c.detail && c.numero.as_str().starts_with(prefixe))
+                .unwrap()
+                .numero
+                .clone()
+        };
+        let (banque, capital) = (detail("521"), detail("101"));
+        let ligne = |c: &NumeroCompte, sens| Ligne::new(c.clone(), sens, Montant::new(50_000));
+        let ouverture = Brouillard {
+            journal: JOURNAL_A_NOUVEAUX.into(),
+            date_valeur: NaiveDate::from_ymd_opt(2027, 1, 1),
+            reference_piece: "AN-2027".into(),
+            libelle: "Ouverture d'essai".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: vec![ligne(&banque, Sens::Debit), ligne(&capital, Sens::Credit)],
+        };
+        dossier
+            .valider(&u, &[ouverture], &Suivi::default())
+            .unwrap();
+        (dossier, u, capital)
+    }
+
+    #[test]
+    fn relecture_le_total_du_compte_concorde_avec_son_resume() {
+        let (dossier, u, capital) = relecture_dossier("total");
+        let c = Choix {
+            compte: capital.as_str().into(),
+            ..choix(Vue::Compte)
+        };
+        let lu = consulter(&dossier, &u, &c, 0, true).unwrap();
+        println!("{}", lu.resume);
+        println!("{:?}", lu.totaux);
+        assert!(lu.resume.contains("crédit 0."));
+        assert_eq!(lu.totaux[6], "0");
     }
 }

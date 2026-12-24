@@ -9,6 +9,8 @@ import { Affichage, Bouton, ChampLigne, FicheLaterale, MessageErreur, Onglets, S
 // Une ligne de tableau : ses cellules, et `fort` pour un intertitre ou un total.
 export struct RangeeUi {
     cellules: [string],
+    // Intertitre sur toute la largeur ; vide pour une ligne ordinaire.
+    titre: string,
     fort: bool,
 }
 
@@ -97,8 +99,9 @@ component Cellule inherits Rectangle {
     clip: true;
 
     Text {
-        x: root.premiere ? 10px : 6px;
-        width: parent.width - (root.premiere ? 10px : 6px) - (root.derniere ? 10px : 6px);
+        // Les nombres ont moins de marge : treize chiffres tiennent dans leur colonne.
+        x: root.premiere ? 10px : root.colonne.nombre ? 4px : 6px;
+        width: parent.width - self.x - (root.derniere ? 6px : root.colonne.nombre ? 2px : 6px);
         height: parent.height;
         vertical-alignment: center;
         horizontal-alignment: root.colonne.nombre ? Theme.fin : Theme.debut;
@@ -201,7 +204,20 @@ component Tableau inherits Rectangle {
                         }
                     }
 
-                    HorizontalLayout {
+                    if ligne.titre != "": Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        horizontal-alignment: Theme.debut;
+                        text: ligne.titre;
+                        font-weight: 700;
+                        color: Theme.texte;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+
+                    if ligne.titre == "": HorizontalLayout {
                         for c[i] in root.colonnes: Cellule {
                             colonne: c;
                             texte: c.champ < ligne.cellules.length ? ligne.cellules[c.champ] : "";
@@ -495,19 +511,38 @@ component PageLivre inherits FocusScope {
 global Colonnes {
     public pure function lignes(reduit: bool) -> [ColonneUi] {
         return reduit ? [
-            { titre: @tr("Date"), champ: 0, largeur: 96, nombre: false },
-            { titre: @tr("Compte"), champ: 3, largeur: 70, nombre: false },
+            { titre: @tr("Date"), champ: 0, largeur: 92, nombre: false },
+            { titre: @tr("Compte"), champ: 3, largeur: 62, nombre: false },
             { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
-            { titre: @tr("Débit"), champ: 5, largeur: 96, nombre: true },
-            { titre: @tr("Crédit"), champ: 6, largeur: 96, nombre: true },
+            { titre: @tr("Débit"), champ: 5, largeur: 114, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 114, nombre: true },
         ] : [
             { titre: @tr("Date"), champ: 0, largeur: 96, nombre: false },
-            { titre: @tr("Journal"), champ: 1, largeur: 66, nombre: false },
-            { titre: @tr("Pièce"), champ: 2, largeur: 100, nombre: false },
-            { titre: @tr("Compte"), champ: 3, largeur: 74, nombre: false },
+            { titre: @tr("Journal"), champ: 1, largeur: 64, nombre: false },
+            { titre: @tr("Pièce"), champ: 2, largeur: 96, nombre: false },
+            { titre: @tr("Compte"), champ: 3, largeur: 70, nombre: false },
             { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
-            { titre: @tr("Débit"), champ: 5, largeur: 112, nombre: true },
-            { titre: @tr("Crédit"), champ: 6, largeur: 112, nombre: true },
+            { titre: @tr("Débit"), champ: 5, largeur: 118, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 118, nombre: true },
+        ];
+    }
+
+    // Grand-livre : le compte est dans l'intertitre, le solde suit chaque ligne.
+    public pure function grand-livre(reduit: bool) -> [ColonneUi] {
+        return reduit ? [
+            { titre: @tr("Date"), champ: 0, largeur: 92, nombre: false },
+            { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
+            { titre: @tr("Débit"), champ: 5, largeur: 108, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 108, nombre: true },
+            { titre: @tr("Solde"), champ: 7, largeur: 124, nombre: true },
+        ] : [
+            { titre: @tr("Date"), champ: 0, largeur: 96, nombre: false },
+            { titre: @tr("Journal"), champ: 1, largeur: 60, nombre: false },
+            { titre: @tr("Pièce"), champ: 2, largeur: 88, nombre: false },
+            { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
+            { titre: @tr("Débit"), champ: 5, largeur: 114, nombre: true },
+            { titre: @tr("Crédit"), champ: 6, largeur: 114, nombre: true },
+            { titre: @tr("Solde"), champ: 7, largeur: 126, nombre: true },
         ];
     }
 }
@@ -521,6 +556,7 @@ export component PageJournaux inherits PageLivre {
         LivresApi.afficher(root.vue);
     }
     init => {
+        LivresApi.fermer-fiche();
         LivresApi.afficher(root.vue);
     }
 
@@ -589,6 +625,7 @@ export component PageJournaux inherits PageLivre {
 
 export component PageGrandLivre inherits PageLivre {
     init => {
+        LivresApi.fermer-fiche();
         LivresApi.afficher(1);
     }
 
@@ -624,7 +661,7 @@ export component PageGrandLivre inherits PageLivre {
         vertical-stretch: 1;
 
         Tableau {
-            colonnes: Colonnes.lignes(LivresApi.fiche-ouverte);
+            colonnes: Colonnes.grand-livre(LivresApi.fiche-ouverte);
             lignes: LivresApi.grand-livre-lignes;
             totaux: LivresApi.totaux[1];
             nombre: LivresApi.nombres[1];
@@ -647,6 +684,7 @@ export component PageBalance inherits PageLivre {
         LivresApi.afficher(2);
     }
     init => {
+        LivresApi.fermer-fiche();
         LivresApi.afficher(LivresApi.compte-ouvert == "" ? 2 : 3);
     }
 
@@ -703,12 +741,12 @@ export component PageBalance inherits PageLivre {
             colonnes: [
                 { titre: @tr("Compte"), champ: 0, largeur: 66, nombre: false },
                 { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
-                { titre: @tr("Ouverture débit"), champ: 2, largeur: 102, nombre: true },
-                { titre: @tr("Ouverture crédit"), champ: 3, largeur: 102, nombre: true },
-                { titre: @tr("Mouvements débit"), champ: 4, largeur: 102, nombre: true },
-                { titre: @tr("Mouvements crédit"), champ: 5, largeur: 102, nombre: true },
-                { titre: @tr("Solde débiteur"), champ: 6, largeur: 102, nombre: true },
-                { titre: @tr("Solde créditeur"), champ: 7, largeur: 102, nombre: true },
+                { titre: @tr("Ouverture débit"), champ: 2, largeur: 114, nombre: true },
+                { titre: @tr("Ouverture crédit"), champ: 3, largeur: 114, nombre: true },
+                { titre: @tr("Mouvements débit"), champ: 4, largeur: 114, nombre: true },
+                { titre: @tr("Mouvements crédit"), champ: 5, largeur: 114, nombre: true },
+                { titre: @tr("Solde débiteur"), champ: 6, largeur: 114, nombre: true },
+                { titre: @tr("Solde créditeur"), champ: 7, largeur: 114, nombre: true },
             ];
             lignes: LivresApi.balance-lignes;
             totaux: LivresApi.totaux[2];
@@ -728,7 +766,7 @@ export component PageBalance inherits PageLivre {
                 init => {
                     self.focus();
                 }
-                colonnes: Colonnes.lignes(LivresApi.fiche-ouverte);
+                colonnes: Colonnes.grand-livre(LivresApi.fiche-ouverte);
                 lignes: LivresApi.compte-lignes;
                 totaux: LivresApi.totaux[3];
                 nombre: LivresApi.nombres[3];

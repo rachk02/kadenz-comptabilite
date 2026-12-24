@@ -57,7 +57,17 @@ pub struct LigneLivre {
     pub montant: Montant,
 }
 
-fn conditions(f: &Filtre) -> (String, Vec<Value>) {
+/// `an_par_valeur` : les bornes prennent la date de valeur des à-nouveaux, comme le
+/// solde d'ouverture de la balance ; sinon leur date d'enregistrement.
+fn conditions(f: &Filtre, an_par_valeur: bool) -> (String, Vec<Value>) {
+    let date_bornee = if an_par_valeur {
+        format!(
+            "CASE WHEN e.journal = '{JOURNAL_A_NOUVEAUX}' THEN e.date_valeur
+                 ELSE e.date_enregistrement END"
+        )
+    } else {
+        "e.date_enregistrement".to_string()
+    };
     // CROSS JOIN fixe l'ordre : les en-têtes d'abord, leurs lignes ensuite, à
     // la suite sur le disque. Parti de l'index des comptes, chaque ligne coûte
     // une lecture dispersée (dix fois plus lent sur 200 000 lignes).
@@ -90,10 +100,10 @@ fn conditions(f: &Filtre) -> (String, Vec<Value>) {
         ajouter(" AND l.compte < #", format!("{}:", f.compte));
     }
     if let Some(du) = f.du {
-        ajouter(" AND e.date_enregistrement >= #", iso(du));
+        ajouter(&format!(" AND {date_bornee} >= #"), iso(du));
     }
     if let Some(au) = f.au {
-        ajouter(" AND e.date_enregistrement <= #", iso(au));
+        ajouter(&format!(" AND {date_bornee} <= #"), iso(au));
     }
     let texte = f.texte.trim();
     if !texte.is_empty() {
@@ -129,8 +139,9 @@ impl Dossier {
         ordre: &str,
         sauter: usize,
         limite: usize,
+        an_par_valeur: bool,
     ) -> Resultat<Tranche<LigneLivre>> {
-        let (conditions, mut valeurs) = conditions(f);
+        let (conditions, mut valeurs) = conditions(f, an_par_valeur);
         let total: i64 = self.conn.query_row(
             &format!("SELECT count(*){conditions}"),
             params_from_iter(&valeurs),
@@ -188,7 +199,7 @@ impl Dossier {
         limite: usize,
     ) -> Resultat<Tranche<LigneLivre>> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
-        self.lignes_livre(filtre, ORDRE_JOURNAL, sauter, limite)
+        self.lignes_livre(filtre, ORDRE_JOURNAL, sauter, limite, false)
     }
 
     /// Lignes du grand-livre, compte par compte. Les soldes de chaque compte
@@ -202,7 +213,7 @@ impl Dossier {
     ) -> Resultat<Tranche<LigneLivre>> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         let ordre = format!("l.compte, {ORDRE_JOURNAL}");
-        self.lignes_livre(filtre, &ordre, sauter, limite)
+        self.lignes_livre(filtre, &ordre, sauter, limite, true)
     }
 
     /// Cumuls par compte des lignes retenues. La balance entière est petite
@@ -210,7 +221,7 @@ impl Dossier {
     pub fn balance(&self, acteur: &Utilisateur, filtre: &Filtre) -> Resultat<Balance> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         // La jointure écarte toute ligne sans en-tête.
-        let (conditions, valeurs) = conditions(filtre);
+        let (conditions, valeurs) = conditions(filtre, false);
         self.cumuls_par_compte(&conditions, &valeurs)
     }
 
@@ -309,7 +320,7 @@ impl Dossier {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         // Les mouvements sont les lignes hors journaux d'ouverture : un compte
         // mouvementé y reste, même si ses cumuls s'annulent.
-        let (mut hors, mut retenues) = conditions(&filtre);
+        let (mut hors, mut retenues) = conditions(&filtre, false);
         for journal in journaux_d_ouverture {
             retenues.push(journal.as_str().to_owned().into());
             hors += &format!(" AND e.journal <> ?{}", retenues.len());
@@ -324,10 +335,13 @@ impl Dossier {
                 journal: Some(journal.clone()),
                 ..filtre.clone()
             };
-            let (mut conditions, mut valeurs) = conditions(&Filtre {
-                au: None,
-                ..enregistrees
-            });
+            let (mut conditions, mut valeurs) = conditions(
+                &Filtre {
+                    au: None,
+                    ..enregistrees
+                },
+                false,
+            );
             if let Some(au) = au {
                 valeurs.push(iso(au).into());
                 conditions += &format!(" AND e.date_valeur <= ?{}", valeurs.len());
