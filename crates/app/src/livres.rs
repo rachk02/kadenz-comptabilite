@@ -187,11 +187,14 @@ fn totaux_livre(c: Cumuls) -> Vec<String> {
 }
 
 fn libelles(dossier: &Dossier, u: &Utilisateur) -> Resultat<HashMap<String, String>> {
-    Ok(dossier
-        .comptes(u)?
-        .into_iter()
-        .map(|c| (c.numero.as_str().to_string(), c.libelle))
-        .collect())
+    let comptes = dossier.comptes(u)?;
+    Ok(compta_plan::libelles_affiches(
+        comptes
+            .iter()
+            .map(|c| (c.numero.as_str(), c.libelle.as_str())),
+    )
+    .into_iter()
+    .collect())
 }
 
 /// Grand-livre : par compte, solde à l'ouverture, mouvements avec solde progressif et

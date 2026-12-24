@@ -812,11 +812,18 @@ fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
         .into_iter()
         .map(|j| (j.code.to_string(), j.libelle))
         .collect();
-    let comptes = d
-        .comptes(u)?
+    let tous = d.comptes(u)?;
+    let affiches = compta_plan::libelles_affiches(
+        tous.iter().map(|c| (c.numero.as_str(), c.libelle.as_str())),
+    );
+    let comptes = tous
         .into_iter()
         .filter(|c| c.detail && !c.ferme)
-        .map(|c| (c.numero.as_str().to_string(), c.libelle))
+        .map(|c| {
+            let numero = c.numero.as_str().to_string();
+            let libelle = affiches.get(&numero).cloned().unwrap_or(c.libelle);
+            (numero, libelle)
+        })
         .collect();
     let droits =
         [Droit::Saisir, Droit::Valider, Droit::Parametrer].map(|droit| u.role.autorise(droit));
