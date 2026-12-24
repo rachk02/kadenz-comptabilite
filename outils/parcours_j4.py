@@ -15,6 +15,7 @@ MDP = "essai-voltania-2027"
 
 # Points de la fenetre 1200 x 791.
 TERMINER = "980 751"
+SUIVANT = "1020 751"
 PARAMETRES = "120 699"
 ENTREPRISE, UTILISATEURS = "120 61", "120 95"
 DECONNECTER = "120 750"
@@ -34,21 +35,25 @@ def saisir(*champs):
 
 def premier_lancement(copies):
     return [
-        "taille 1200 791", "attendre 1500", "image 01-entreprise",
+        "taille 1000 680", "attendre 1500", "image 00-assistant-petit",
+        "taille 1200 791", "attendre 600", "image 01-entreprise",
         "touche Entree", "attendre 600", "image 02-entreprise-erreur",
         *saisir("Voltania Génie Électrique SARL", "SARL"),
         "image 03-exercice",
         *saisir(""),
         *saisir("Administratrice d'essai", "essai", MDP, MDP),
         "image 04-sauvegardes-vide",
-        *saisir(str(copies), MDP, MDP),
+        *saisir(str(copies), MDP, MDP)[:-2], "attendre 600",
+        # Double clic sur « Suivant » : « Terminer » prend sa place et ne doit rien lancer.
+        f"clic {SUIVANT}", f"clic {SUIVANT}", "attendre 2000",
         "image 05-recapitulatif",
         f"double {TERMINER}", "attendre 5000", "image 06-ouvert",
     ]
 
 
 RETOUR = [
-    "taille 1200 791", "attendre 1500", "image 07-connexion",
+    "taille 1000 680", "attendre 1500", "image 07-connexion-petit",
+    "taille 1200 791", "attendre 600", "image 07-connexion",
     "texte essai", "touche Tab", "texte mauvais mot de passe", "touche Entree",
     "attendre 2500", "image 08-connexion-refusee",
     *["touche Effacer"] * 24, f"texte {MDP}", "touche Entree",
@@ -58,6 +63,12 @@ RETOUR = [
     f"clic {DECONNECTER}", "attendre 600", "image 11-deconnexion",
     f"clic {CONFIRMER}", "attendre 1000", "image 12-deconnecte",
     "clic 600 549", "attendre 1500", "image 13-choix",
+]
+
+
+BANDEAU = [
+    "taille 1200 791", "attendre 1500", "texte essai", "touche Tab", f"texte {MDP}",
+    "touche Entree", "attendre 2500", "image 14-bandeau", "taille 1920 1080", "attendre 600", "image 14-bandeau-large",
 ]
 
 
@@ -75,6 +86,9 @@ def main():
                 pilote = lancer(temporaire, "", mode, ordres, conserver=conserver)
                 for image in pilote.glob("*.png"):
                     shutil.copy(image, SORTIE / f"{image.stem}{suffixe}.png")
+            pilote = lancer(temporaire, "", mode, BANDEAU, conserver=True, navigation=0)
+            for nom in ("14-bandeau", "14-bandeau-large"):
+                shutil.copy(pilote / f"{nom}.png", SORTIE / f"{nom}{suffixe}.png")
             dossiers = list((temporaire / "donnees" / "dossiers").iterdir())
             print(f"mode {mode} : {len(dossiers)} dossier(s)")
             if len(dossiers) != 1:

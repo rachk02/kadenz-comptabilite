@@ -121,6 +121,9 @@ export component FenetrePrincipale inherits Window {
         root.barre-flottante = false;
     }
 
+    // Nom en tête de la barre et du bandeau : l'entreprise du dossier ouvert.
+    property <string> marque: SessionApi.nom-entreprise != "" ? SessionApi.nom-entreprise : Produit.nom;
+
     title: Produit.nom;
     icon: @image-url("icones/kadenz-64.png");
     default-font-family: Theme.police-texte;
@@ -190,7 +193,7 @@ export component FenetrePrincipale inherits Window {
         VerticalLayout {
             if !root.barre: BandeauHaut {
                 largeur-fenetre: root.width;
-                nom: SessionApi.nom-entreprise != "" ? SessionApi.nom-entreprise : Produit.nom;
+                nom: root.marque;
                 page: root.page;
                 choisi(p) => {
                     root.choisir(p);
@@ -224,7 +227,7 @@ export component FenetrePrincipale inherits Window {
                         x: 0px;
                         width: 240px;
                         height: parent.height;
-                        nom: Produit.nom;
+                        nom: root.marque;
                         page: root.page;
                         infobulle-bascule: @tr("Replier la barre latérale (Ctrl+B)");
                         choisi(p) => {
@@ -305,7 +308,7 @@ export component FenetrePrincipale inherits Window {
         ContenuBarre {
             width: parent.width;
             height: parent.height;
-            nom: Produit.nom;
+            nom: root.marque;
             page: root.page;
             infobulle-bascule: @tr("Épingler la barre latérale (Ctrl+B)");
             choisi(p) => {

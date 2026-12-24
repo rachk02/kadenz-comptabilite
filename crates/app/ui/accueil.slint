@@ -95,9 +95,6 @@ component EcranAssistant inherits Rectangle {
     }
 
     function introduction(e: int) -> string {
-        if (e == 0) {
-            return @tr("Tout se modifie plus tard dans les Paramètres.");
-        }
         if (e == 2) {
             return @tr("Ce compte administre l'installation : utilisateurs, droits, sauvegardes.");
         }

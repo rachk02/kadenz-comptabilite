@@ -25,7 +25,7 @@ use crate::{
 const PAYS: (&str, &str, &str, &str) = ("BF", "Burkina Faso", "XOF", "F CFA");
 const NOM_MONNAIE: &str = "Franc CFA";
 /// Deux avancées plus rapprochées que ceci sont un double clic.
-const DOUBLE_CLIC: Duration = Duration::from_millis(350);
+const DOUBLE_CLIC: Duration = Duration::from_millis(500);
 const ETAPE_SAUVEGARDES: i32 = 3;
 const ETAPES: i32 = 4;
 
@@ -238,7 +238,8 @@ impl Session {
                 reponses.extend(seul.map(|(id, nom)| self.choisir(&id, nom)));
                 reponses
             }
-            Err(e) => vec![Reponse::Dossiers(Vec::new()), echec(e)],
+            // Lecture impossible : surtout pas « Première installation ».
+            Err(e) => vec![echec(e)],
         }
     }
 
@@ -585,12 +586,23 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             let _ = envoi.send(ordre);
         }
     };
+    // Partagée avec « Terminer » : il apparaît à la place de « Suivant ».
+    let dernier: Rc<Cell<Option<Instant>>> = Rc::default();
+    let une_fois = move || {
+        let rapproche = dernier.get().is_some_and(|d| d.elapsed() < DOUBLE_CLIC);
+        dernier.set(Some(Instant::now()));
+        !rapproche
+    };
     api.on_terminer({
         let demander = demander.clone();
+        let une_fois = une_fois.clone();
         let faible = f.as_weak();
         move |saisie| {
             let Some(f) = faible.upgrade() else { return };
             let api = f.global::<SessionApi>();
+            if !une_fois() {
+                return;
+            }
             if !api.get_dossier_cree() {
                 for etape in 0..ETAPES {
                     let erreurs = controler(etape, &saisie);
@@ -635,12 +647,6 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
         }
     });
 
-    let dernier: Rc<Cell<Option<Instant>>> = Rc::default();
-    let une_fois = move || {
-        let rapproche = dernier.get().is_some_and(|d| d.elapsed() < DOUBLE_CLIC);
-        dernier.set(Some(Instant::now()));
-        !rapproche
-    };
     api.on_suivant({
         let une_fois = une_fois.clone();
         let faible = f.as_weak();
