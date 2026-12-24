@@ -20,6 +20,10 @@ export component ChampCompletion inherits Rectangle {
     callback quitter();
     // Entrée sans rien à prendre : l'écran passe à la suite.
     callback valider();
+    // La liste attend une frappe ou la flèche bas, sauf demande contraire.
+    in property <bool> au-focus;
+    // Liste au-dessus du champ, quand il est en bas de page.
+    in property <bool> vers-le-haut;
     // Raccourcis de l'écran : le champ les prendrait avant lui.
     callback raccourci(KeyEvent) -> EventResult;
 
@@ -115,7 +119,11 @@ export component ChampCompletion inherits Rectangle {
                 root.vient-de-choisir = false;
                 // Déjà ouverte par une frappe arrivée avant ce changement : on la garde.
                 if (!root.ouverte) {
-                    root.ouvrir();
+                    if (root.au-focus) {
+                        root.ouvrir();
+                    } else {
+                        saisie.select-all();
+                    }
                 }
             } else {
                 root.ouverte = false;
@@ -137,7 +145,7 @@ export component ChampCompletion inherits Rectangle {
     }
 
     Rectangle {
-        y: 38px + (root.ouverte ? 0px : -6px);
+        y: (root.vers-le-haut ? -self.height - 4px : 38px) + (root.ouverte ? 0px : -6px);
         width: max(root.width, 300px);
         x: Theme.rtl ? root.width - self.width : 0px;
         height: root.visibles * 32px + 10px;

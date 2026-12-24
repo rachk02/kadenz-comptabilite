@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
-use compta_domaine::{Brouillard, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
+use compta_domaine::{Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
 use compta_stockage::{Dossier, Droit, Resultat, Suivi, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
@@ -40,10 +40,16 @@ fn montant(texte: &str) -> Result<Option<i64>, &'static str> {
     if net.is_empty() {
         return Ok(None);
     }
-    let (entier, decimales) = net.split_once(',').unwrap_or((&net, ""));
-    if !decimales.chars().all(|c| c == '0') {
-        return Err("Le montant s'écrit sans décimales : le franc CFA n'en a pas.");
-    }
+    let entier = match net.split_once(',') {
+        None => net.as_str(),
+        Some((entier, "0" | "00")) => entier,
+        Some(_) => {
+            return Err(
+                "Le franc CFA n'a pas de décimales : seuls ,0 ou ,00 sont acceptés. \
+                        Séparez les milliers par une espace.",
+            );
+        }
+    };
     if entier.is_empty() || !entier.chars().all(|c| c.is_ascii_digit()) {
         return Err(ILLISIBLE);
     }
@@ -152,6 +158,13 @@ struct Etat {
     arret: Arc<AtomicBool>,
     /// Une tranche est demandée.
     lecture: bool,
+    /// Change à chaque pièce neuve : une lecture tardive ne l'écrase pas.
+    tour: u64,
+    /// Change quand on quitte le dossier.
+    ouverture: u64,
+    calendrier: Option<Calendrier>,
+    /// Pièce de la grille en cours de validation.
+    en_lot: Option<i64>,
 }
 
 thread_local! {
@@ -307,13 +320,13 @@ fn piece_neuve(f: &FenetrePrincipale) {
     etat(|e| {
         e.lignes.clear();
         e.repris = None;
+        e.tour = e.tour.wrapping_add(1);
     });
     let a = api(f);
     a.set_reference("".into());
     a.set_libelle("".into());
     a.set_origine(ORIGINE.into());
     a.set_reprise(false);
-    a.set_occupe(false);
     vider_ligne(f);
     montrer_lignes(f);
 }
@@ -322,8 +335,12 @@ fn piece_neuve(f: &FenetrePrincipale) {
 pub(crate) fn vider(f: &FenetrePrincipale) {
     etat(|e| {
         let envoi = e.envoi.take();
+        let tour = e.tour;
+        let ouverture = e.ouverture.wrapping_add(1);
         *e = Etat {
             envoi,
+            tour,
+            ouverture,
             ..Etat::default()
         };
     });
@@ -363,40 +380,73 @@ fn piece(f: &FenetrePrincipale, auteur: &str) -> Result<Brouillard, String> {
     })
 }
 
-/// Avant de quitter le dossier ou le logiciel : une pièce commencée reste au
-/// brouillard, jamais de perte muette.
-pub(crate) fn garder(f: &FenetrePrincipale) -> Option<Travail> {
+/// Ajoute à la pièce la ligne en cours, si un montant y est tapé. Illisible ou
+/// sans compte, elle reste à l'écran et la raison est rendue : rien n'est perdu
+/// ni validé sans elle.
+fn poser_ligne(f: &FenetrePrincipale) -> Result<(), String> {
     let a = api(f);
-    // La ligne en cours, si elle est complète, fait partie de la pièce.
-    let montants = [a.get_debit(), a.get_credit()];
-    if !a.get_occupe() && !etat(|e| e.compte.is_empty()) && montants.iter().any(|m| !m.is_empty()) {
-        ajouter_ligne(f);
+    if a.get_debit().trim().is_empty() && a.get_credit().trim().is_empty() {
+        return Ok(());
     }
-    let commencee = etat(|e| !e.lignes.is_empty())
+    ajouter(f).map_err(|e| format!("Ligne en cours non ajoutée. {e}"))
+}
+
+/// Montre la pièce et dit ce qui empêche de la quitter.
+pub(crate) fn retenir(f: &FenetrePrincipale, raison: &str) {
+    f.set_page(Page::SaisirEcriture);
+    dire(f, raison, true);
+}
+
+/// Ce qui empêche de fermer le logiciel, s'il y a lieu.
+pub(crate) fn empechement(f: &FenetrePrincipale) -> Option<String> {
+    poser_ligne(f).err()
+}
+
+/// Avant de quitter la pièce : commencée, elle reste au brouillard, jamais de
+/// perte muette.
+pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
+    let a = api(f);
+    // Pièce en cours de validation : son contenu est déjà parti.
+    if etat(|e| e.en_lot.is_some() && e.en_lot == e.repris) {
+        return Ok(None);
+    }
+    poser_ligne(f)?;
+    let commencee = etat(|e| e.repris.is_some() || !e.lignes.is_empty())
         || !a.get_reference().trim().is_empty()
         || !a.get_libelle().trim().is_empty();
-    if !commencee || a.get_occupe() {
-        return None;
+    if !commencee {
+        return Ok(None);
     }
-    let brouillard = piece(f, "").ok()?;
+    let brouillard = piece(f, "")?;
     let repris = etat(|e| e.repris);
     piece_neuve(f);
-    Some(emballer(
+    Ok(Some(emballer(
         move |d, u| d.enregistrer_brouillon(u, repris, &brouillard),
         |_, r| {
             if let Err(e) = r {
                 crate::donnees::consigner_erreur(&format!("Brouillard non gardé : {e}"));
             }
         },
-    ))
+    )))
+}
+
+fn poster(travail: Travail) {
+    etat(|e| {
+        if let Some(envoi) = &e.envoi {
+            let _ = envoi.send(Ordre::Travail(travail));
+        }
+    });
 }
 
 fn enregistrer(f: &FenetrePrincipale) {
-    let a = api(f);
-    if a.get_occupe() || !a.get_peut_saisir() {
+    if !api(f).get_peut_saisir() {
         return;
     }
-    if !a.get_compte().is_empty() && (!a.get_debit().is_empty() || !a.get_credit().is_empty()) {
+    let a = api(f);
+    if etat(|e| e.en_lot.is_some() && e.en_lot == e.repris) {
+        return dire(f, "Cette pièce est en cours de validation.", true);
+    }
+    if !a.get_debit().trim().is_empty() || !a.get_credit().trim().is_empty() {
         dire(
             f,
             "La ligne en cours n'est pas ajoutée : appuyez sur Entrée dans son montant.",
@@ -418,55 +468,80 @@ fn enregistrer(f: &FenetrePrincipale) {
         Ok(b) => b,
         Err(e) => return dire(f, &e, true),
     };
-    let repris = etat(|e| e.repris);
-    let reference = brouillard.reference_piece.clone();
-    a.set_occupe(true);
+    // Contrôlée ici, la pièce laisse aussitôt la place à la suivante : rien de
+    // ce qui se tape pendant l'écriture ne peut être effacé par sa réponse.
+    let Some(calendrier) = etat(|e| e.calendrier.clone()) else {
+        return dire(f, "Le dossier se lit encore : recommencez.", true);
+    };
+    let mut complet = brouillard.clone();
+    complet.auteur = "saisie".into();
+    if let Err(e) = complet.controler(&calendrier) {
+        return dire(f, &e.message().to_string(), true);
+    }
+    let (repris, ouverture) = etat(|e| (e.repris, e.ouverture));
+    piece_neuve(f);
+    dire(f, "", false);
+    activer(f, REFERENCE);
+    let envoye = brouillard.clone();
     travailler(
-        move |d, u| {
-            let mut complet = brouillard.clone();
-            complet.auteur = u.identifiant.clone();
-            complet.controler(&d.calendrier(u)?)?;
-            d.enregistrer_brouillon(u, repris, &brouillard)
-        },
+        move |d, u| d.enregistrer_brouillon(u, repris, &envoye),
         move |f, r| {
-            api(f).set_occupe(false);
+            let reference = brouillard.reference_piece.clone();
             match r {
-                Ok(_) => {
-                    piece_neuve(f);
-                    dire(
-                        f,
-                        &format!("Pièce {reference} enregistrée au brouillard."),
-                        false,
-                    );
-                    activer(f, REFERENCE);
-                }
-                // Ce qui a été tapé reste.
-                Err(e) => dire(f, &e, true),
+                Ok(_) if etat(|e| e.ouverture == ouverture) => dire(
+                    f,
+                    &format!("Pièce {reference} enregistrée au brouillard."),
+                    false,
+                ),
+                Ok(_) => {}
+                Err(e) if etat(|e| e.ouverture == ouverture) => rendre(f, repris, brouillard, &e),
+                Err(e) => crate::donnees::consigner_erreur(&format!(
+                    "Pièce {reference} non enregistrée : {e}"
+                )),
             }
         },
     );
 }
 
-fn ajouter_ligne(f: &FenetrePrincipale) {
+/// L'écriture a échoué : la pièce revient à l'écran, avec la raison. Une pièce
+/// commencée entre-temps reste au brouillard.
+fn rendre(f: &FenetrePrincipale, repris: Option<i64>, b: Brouillard, erreur: &str) {
+    let reference = b.reference_piece.clone();
+    match garder(f) {
+        Ok(autre) => {
+            if let Some(travail) = autre {
+                poster(travail);
+            }
+            charger(f, repris, b);
+            dire(
+                f,
+                &format!("Pièce {reference} non enregistrée. {erreur}"),
+                true,
+            );
+        }
+        Err(_) => dire(
+            f,
+            &format!("Pièce {reference} non enregistrée, à ressaisir. {erreur}"),
+            true,
+        ),
+    }
+}
+
+fn ajouter(f: &FenetrePrincipale) -> Result<(), &'static str> {
     let a = api(f);
     let compte = etat(|e| e.compte.clone());
     if compte.is_empty() {
-        dire(f, "Choisissez d'abord le compte.", true);
-        return activer(f, COMPTE);
+        return Err("Choisissez d'abord le compte.");
     }
-    let lus = montant(&a.get_debit()).and_then(|d| Ok((d, montant(&a.get_credit())?)));
-    let ligne = match lus {
-        Err(e) => return dire(f, e, true),
-        Ok((Some(_), Some(_))) => {
-            return dire(f, "Un montant au débit ou au crédit, pas les deux.", true);
-        }
-        Ok((None, None)) => return dire(f, "Saisissez le montant au débit ou au crédit.", true),
-        Ok((Some(montant), None)) => LignePiece {
+    let ligne = match (montant(&a.get_debit())?, montant(&a.get_credit())?) {
+        (Some(_), Some(_)) => return Err("Un montant au débit ou au crédit, pas les deux."),
+        (None, None) => return Err("Saisissez le montant au débit ou au crédit."),
+        (Some(montant), None) => LignePiece {
             compte,
             debit: true,
             montant,
         },
-        Ok((None, Some(montant))) => LignePiece {
+        (None, Some(montant)) => LignePiece {
             compte,
             debit: false,
             montant,
@@ -474,13 +549,12 @@ fn ajouter_ligne(f: &FenetrePrincipale) {
     };
     let rang = a.get_ligne_choisie();
     let trop = etat(|e| {
-        let autres = e
+        let mut autres = e
             .lignes
             .iter()
             .enumerate()
             .filter(|(i, l)| *i as i32 != rang && l.debit == ligne.debit);
         if autres
-            .into_iter()
             .try_fold(ligne.montant, |t, (_, l)| t.checked_add(l.montant))
             .is_none()
         {
@@ -493,16 +567,27 @@ fn ajouter_ligne(f: &FenetrePrincipale) {
         false
     });
     if trop {
-        return dire(
-            f,
-            "Le total de l'écriture dépasse le plus grand montant.",
-            true,
-        );
+        return Err("Le total de l'écriture dépasse le plus grand montant.");
     }
     vider_ligne(f);
     montrer_lignes(f);
-    dire(f, "", false);
-    activer(f, COMPTE);
+    Ok(())
+}
+
+fn ajouter_ligne(f: &FenetrePrincipale) {
+    let sans_compte = etat(|e| e.compte.is_empty());
+    match ajouter(f) {
+        Ok(()) => {
+            dire(f, "", false);
+            activer(f, COMPTE);
+        }
+        Err(e) => {
+            dire(f, e, true);
+            if sans_compte {
+                activer(f, COMPTE);
+            }
+        }
+    }
 }
 
 fn installer_piece(f: &FenetrePrincipale) {
@@ -571,9 +656,6 @@ fn installer_piece(f: &FenetrePrincipale) {
     });
     quand!(on_choisir_compte, |f, rang| {
         let a = api(&f);
-        if a.get_occupe() {
-            return;
-        }
         let choisi = etat(|e| {
             let i = *e.comptes_proposes.get(usize::try_from(rang).ok()?)?;
             e.compte = e.comptes[i].0.clone();
@@ -614,9 +696,6 @@ fn installer_piece(f: &FenetrePrincipale) {
     });
     quand!(on_valider_compte, |f| {
         let a = api(&f);
-        if a.get_occupe() {
-            return;
-        }
         if !etat(|e| e.compte.is_empty()) {
             return activer(
                 &f,
@@ -626,6 +705,9 @@ fn installer_piece(f: &FenetrePrincipale) {
                     CREDIT
                 },
             );
+        }
+        if etat(|e| e.lignes.is_empty()) {
+            return;
         }
         if a.get_equilibre() {
             enregistrer(&f);
@@ -643,6 +725,10 @@ fn installer_piece(f: &FenetrePrincipale) {
     });
     quand!(on_valider_credit, |f| ajouter_ligne(&f));
     quand!(on_reprendre_ligne, |f, rang| {
+        // La ligne en cours ne s'efface pas en changeant de ligne.
+        if let Err(e) = poser_ligne(&f) {
+            return dire(&f, &e, true);
+        }
         let lue = etat(|e| {
             let l = e.lignes.get(usize::try_from(rang).ok()?)?.clone();
             e.compte = l.compte.clone();
@@ -677,12 +763,10 @@ fn installer_piece(f: &FenetrePrincipale) {
     });
     quand!(on_enregistrer, |f| enregistrer(&f));
     quand!(on_nouvelle, |f| {
-        if let Some(travail) = garder(&f) {
-            etat(|e| {
-                if let Some(envoi) = &e.envoi {
-                    let _ = envoi.send(Ordre::Travail(travail));
-                }
-            });
+        match garder(&f) {
+            Err(e) => return dire(&f, &e, true),
+            Ok(Some(travail)) => poster(travail),
+            Ok(None) => {}
         }
         piece_neuve(&f);
         dire(&f, "", false);
@@ -693,7 +777,13 @@ fn installer_piece(f: &FenetrePrincipale) {
 
 // Référentiels et journaux.
 
-type Referentiels = (Vec<(String, String)>, Vec<(String, String)>, [bool; 3]);
+type Referentiels = (
+    Vec<(String, String)>,
+    Vec<(String, String)>,
+    [bool; 3],
+    String,
+    Calendrier,
+);
 
 fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
     let journaux = d
@@ -709,11 +799,13 @@ fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
         .collect();
     let droits =
         [Droit::Saisir, Droit::Valider, Droit::Parametrer].map(|droit| u.role.autorise(droit));
-    Ok((journaux, comptes, droits))
+    let monnaie = d.pays_et_systeme()?.0.monnaie().symbole().to_string();
+    Ok((journaux, comptes, droits, monnaie, d.calendrier(u)?))
 }
 
-fn recevoir(f: &FenetrePrincipale, (journaux, comptes, droits): Referentiels) {
+fn recevoir(f: &FenetrePrincipale, (journaux, comptes, droits, monnaie, calendrier): Referentiels) {
     let a = api(f);
+    a.set_monnaie(monnaie.into());
     a.set_peut_saisir(droits[0]);
     a.set_peut_valider(droits[1]);
     a.set_peut_parametrer(droits[2]);
@@ -729,6 +821,7 @@ fn recevoir(f: &FenetrePrincipale, (journaux, comptes, droits): Referentiels) {
     etat(|e| {
         e.journaux = journaux;
         e.comptes = comptes;
+        e.calendrier = Some(calendrier);
     });
     montrer_lignes(f);
 }
@@ -836,6 +929,12 @@ fn montrer_brouillard(f: &FenetrePrincipale) {
     }
 }
 
+/// Résultat d'un geste du brouillard.
+fn bilan(f: &FenetrePrincipale, texte: &str, erreur: bool) {
+    api(f).set_bilan(texte.into());
+    api(f).set_bilan_erreur(erreur);
+}
+
 /// Relit le début du brouillard, au moins `voulu` lignes.
 fn relire(voulu: usize) {
     travailler(
@@ -852,8 +951,12 @@ fn relire(voulu: usize) {
                     e.lecture = false;
                 });
                 montrer_brouillard(f);
+                api(f).set_lu(true);
             }
-            Err(e) => api(f).set_bilan(e.into()),
+            Err(e) => {
+                api(f).set_lu(true);
+                bilan(f, &e, true);
+            }
         },
     );
 }
@@ -877,35 +980,36 @@ fn suite() {
                     });
                     montrer_brouillard(f);
                 }
-                Err(e) => api(f).set_bilan(e.into()),
+                Err(e) => bilan(f, &e, true),
             }
         },
     );
 }
 
 fn valider(f: &FenetrePrincipale) {
-    let (mut ids, arret) = etat(|e| {
+    let (mut ids, arret, repris) = etat(|e| {
         e.arret.store(false, Ordering::Relaxed);
         let ids: Vec<i64> = e.choisies.iter().copied().collect();
-        (ids, e.arret.clone())
+        (ids, e.arret.clone(), e.repris)
     });
     ids.sort_unstable();
     let a = api(f);
     if ids.is_empty() || a.get_validation() {
         return;
     }
-    // La pièce reprise dans la grille fait partie du lot : ses changements
-    // s'enregistrent d'abord, puis la grille se vide.
-    if etat(|e| e.repris.is_some_and(|r| ids.contains(&r))) {
-        if let Some(travail) = garder(f) {
-            etat(|e| {
-                if let Some(envoi) = &e.envoi {
-                    let _ = envoi.send(Ordre::Travail(travail));
-                }
-            });
-        }
-        piece_neuve(f);
-    }
+    // La pièce reprise dans la grille fait partie du lot : ce qui s'y lit
+    // s'enregistre dans le même travail, avant de valider.
+    let grille = match repris.filter(|r| ids.contains(r)) {
+        None => None,
+        Some(id) => match poser_ligne(f).and_then(|()| piece(f, "")) {
+            Ok(b) => Some((id, b)),
+            Err(e) => {
+                let texte = format!("Rien n'a été validé : la pièce ouverte dans la saisie. {e}");
+                return bilan(f, &texte, true);
+            }
+        },
+    };
+    etat(|e| e.en_lot = grille.as_ref().map(|g| g.0));
     a.set_validation(true);
     a.set_bilan("".into());
     a.set_avancement("Validation en cours...".into());
@@ -925,6 +1029,9 @@ fn valider(f: &FenetrePrincipale) {
                 arret: Some(&arret),
                 avancement: Some(&avancement),
             };
+            if let Some((id, b)) = &grille {
+                d.enregistrer_brouillon(u, Some(*id), b)?;
+            }
             let sorts = d.valider_brouillons(u, &ids, &suivi)?;
             Ok(sorts
                 .into_iter()
@@ -933,7 +1040,16 @@ fn valider(f: &FenetrePrincipale) {
         },
         |f, r| {
             api(f).set_validation(false);
-            let bilan = match r {
+            let en_lot = etat(|e| e.en_lot.take());
+            // La pièce de la grille est validée : elle n'y reste pas.
+            if let (Some(id), Ok(sorts)) = (en_lot, &r)
+                && sorts.iter().any(|(i, refus)| *i == id && refus.is_none())
+                && etat(|e| e.repris == Some(id))
+            {
+                piece_neuve(f);
+            }
+            let erreur = !matches!(&r, Ok(s) if s.iter().all(|(_, refus)| refus.is_none()));
+            let texte = match r {
                 Ok(sorts) => etat(|e| {
                     e.refus.clear();
                     let mut validees = 0;
@@ -952,13 +1068,13 @@ fn valider(f: &FenetrePrincipale) {
                         (1, 0) => "1 écriture validée.".to_string(),
                         (n, 0) => format!("{n} écritures validées."),
                         (n, r) => format!(
-                            "Validées : {n}. Refusées : {r}. La raison est sous chaque ligne refusée."
+                            "Validées : {n}. Refusées : {r}. La raison de la ligne suivie s'affiche sous la liste."
                         ),
                     }
                 }),
                 Err(e) => format!("Rien n'a été validé. {e}"),
             };
-            api(f).set_bilan(bilan.into());
+            bilan(f, &texte, erreur);
             relire(etat(|e| e.brouillons.len()).max(TRANCHE));
         },
     );
@@ -968,20 +1084,34 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
     if api(f).get_validation() || !api(f).get_peut_saisir() {
         return;
     }
-    let Some((id, b)) = etat(|e| e.brouillons.get(usize::try_from(rang).ok()?).cloned()) else {
+    let Some(id) = etat(|e| e.brouillons.get(usize::try_from(rang).ok()?).map(|b| b.0)) else {
         return;
     };
+    // Déjà dans la grille, avec ses changements : ne rien recharger.
+    if etat(|e| e.repris == Some(id)) {
+        return f.set_page(Page::SaisirEcriture);
+    }
     // Une autre pièce commencée reste au brouillard.
-    if let Some(travail) = garder(f) {
-        etat(|e| {
-            if let Some(envoi) = &e.envoi {
-                let _ = envoi.send(Ordre::Travail(travail));
-            }
-        });
+    match garder(f) {
+        Err(e) => return retenir(f, &e),
+        Ok(Some(travail)) => poster(travail),
+        Ok(None) => {}
     }
     piece_neuve(f);
+    let tour = etat(|e| e.tour);
+    travailler(
+        move |d, u| d.brouillon(u, id),
+        move |f, r| match r {
+            Ok(b) if etat(|e| e.tour == tour) => charger(f, Some(id), b),
+            Ok(_) => {}
+            Err(e) => bilan(f, &e, true),
+        },
+    );
+}
+
+fn charger(f: &FenetrePrincipale, id: Option<i64>, b: Brouillard) {
     let libelle_journal = etat(|e| {
-        e.repris = Some(id);
+        e.repris = id;
         e.journal = b.journal.clone();
         e.lignes = b
             .lignes
@@ -1004,7 +1134,7 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
     a.set_reference(b.reference_piece.into());
     a.set_libelle(b.libelle.into());
     a.set_origine(b.origine.into());
-    a.set_reprise(true);
+    a.set_reprise(id.is_some());
     montrer_lignes(f);
     f.set_page(Page::SaisirEcriture);
 }
@@ -1029,7 +1159,8 @@ fn installer_brouillard(f: &FenetrePrincipale) {
             e.choisies.clear();
             e.refus.clear();
         });
-        api(&f).set_bilan("".into());
+        bilan(&f, "", false);
+        api(&f).set_lu(false);
         api(&f).set_curseur(0);
         relire(TRANCHE);
     });
@@ -1065,7 +1196,7 @@ fn installer_brouillard(f: &FenetrePrincipale) {
                     });
                     montrer_brouillard(f);
                 }
-                Err(e) => api(f).set_bilan(e.into()),
+                Err(e) => bilan(f, &e, true),
             },
         );
     });
@@ -1073,7 +1204,7 @@ fn installer_brouillard(f: &FenetrePrincipale) {
     quand!(on_supprimer, |f| {
         let mut ids: Vec<i64> = etat(|e| e.choisies.drain().collect());
         ids.sort_unstable();
-        api(&f).set_bilan("".into());
+        bilan(&f, "", false);
         // Supprimée, la pièce reprise ne doit pas revenir par la grille.
         if etat(|e| e.repris.is_some_and(|r| ids.contains(&r))) {
             piece_neuve(&f);
@@ -1088,7 +1219,7 @@ fn installer_brouillard(f: &FenetrePrincipale) {
             },
             move |f, r| {
                 if let Err(e) = r {
-                    api(f).set_bilan(e.into());
+                    bilan(f, &e, true);
                 }
                 relire(voulu);
             },
@@ -1133,6 +1264,10 @@ mod essais {
             "0",
             "-5",
             "1,5",
+            "150,000",
+            "1,000",
+            "12,",
+            "2 000 F",
             "12.000",
             "abc",
             ",00",

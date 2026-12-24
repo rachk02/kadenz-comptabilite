@@ -813,14 +813,22 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             if api.get_occupe() {
                 return;
             }
-            api.set_occupe(true);
-            api.set_retour_sauvegarde("".into());
-            // En quittant le dossier, une pièce commencée reste au brouillard.
-            if matches!(
+            // En quittant le dossier, une pièce commencée reste au brouillard ;
+            // illisible, elle retient.
+            let garde = if matches!(
                 ordre,
                 Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_)
-            ) && let Some(travail) = crate::saisie::garder(&f)
-            {
+            ) {
+                match crate::saisie::garder(&f) {
+                    Ok(garde) => garde,
+                    Err(e) => return crate::saisie::retenir(&f, &e),
+                }
+            } else {
+                None
+            };
+            api.set_occupe(true);
+            api.set_retour_sauvegarde("".into());
+            if let Some(travail) = garde {
                 let _ = envoi.send(Ordre::Travail(travail));
             }
             if envoi.send(ordre).is_err() {

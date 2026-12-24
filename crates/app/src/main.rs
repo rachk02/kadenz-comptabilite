@@ -66,6 +66,17 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(fil) = &fil {
         saisie::installer(&fenetre, fil.envoi());
+        // Une ligne illisible retient la fermeture et dit pourquoi.
+        let faible = fenetre.as_weak();
+        fenetre.window().on_close_requested(move || {
+            if let Some(f) = faible.upgrade()
+                && let Some(raison) = saisie::empechement(&f)
+            {
+                saisie::retenir(&f, &raison);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
     }
 
     // Fenêtre tenue trois secondes : le démarrage a abouti (garde du démarrage).
@@ -77,8 +88,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // Une création en cours va jusqu'au bout.
     if let Some(fil) = fil {
         // Une pièce commencée reste au brouillard.
-        if let Some(travail) = saisie::garder(&fenetre) {
-            let _ = fil.envoi().send(session::Ordre::Travail(travail));
+        match saisie::garder(&fenetre) {
+            Ok(Some(travail)) => {
+                let _ = fil.envoi().send(session::Ordre::Travail(travail));
+            }
+            Ok(None) => {}
+            Err(e) => donnees::consigner_erreur(&format!("Pièce non gardée : {e}")),
         }
         fil.finir();
     }
