@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
-use compta_domaine::livres::{Balance, Cumuls};
+use chrono::{Datelike, NaiveDate};
+use compta_domaine::livres::{Balance, BalanceGenerale, CleCentralisation, Cumuls};
 use compta_domaine::{
     CodeExercice, CodeJournal, Montant, NumeroCompte, RefEcriture, Sens, TeteChaine,
 };
@@ -211,10 +211,7 @@ impl Dossier {
         while let Some(r) = lignes.next()? {
             let compte = NumeroCompte::try_from(r.get::<_, String>(0)?)?;
             let cumuls = comptes.entry(compte).or_default();
-            let total = (i128::from(r.get::<_, i64>(2)?) << 32) + i128::from(r.get::<_, i64>(3)?);
-            let montant = Montant::new(
-                i64::try_from(total).map_err(|_| compta_domaine::Erreur::Depassement)?,
-            );
+            let montant = somme_des_moities(r.get(2)?, r.get(3)?)?;
             if r.get::<_, i64>(1)? == 1 {
                 cumuls.debit = montant;
             } else {
@@ -268,4 +265,87 @@ fn croiser(tx: &Connection, suivi: &Suivi<'_>) -> Resultat<TeteChaine> {
         )),
         None => Ok(tete),
     }
+}
+
+impl Dossier {
+    /// Balance générale d'un exercice à la date `au` (fin de l'exercice si
+    /// absente). Les écritures des `journaux_d_ouverture` (à-nouveaux) donnent
+    /// le solde d'ouverture, quelle que soit leur date jusqu'à `au` ; toutes les
+    /// autres sont des mouvements.
+    pub fn balance_generale(
+        &self,
+        acteur: &Utilisateur,
+        exercice: &CodeExercice,
+        au: Option<NaiveDate>,
+        journaux_d_ouverture: &[CodeJournal],
+    ) -> Resultat<BalanceGenerale> {
+        // Lecture cohérente même si une validation arrive entre-temps.
+        let tx = self.conn.unchecked_transaction()?;
+        let filtre = Filtre {
+            exercice: Some(exercice.clone()),
+            au,
+            ..Filtre::default()
+        };
+        let mut mouvements = self.balance(acteur, &filtre)?;
+        let mut ouverture = Balance::default();
+        for (i, journal) in journaux_d_ouverture.iter().enumerate() {
+            if journaux_d_ouverture[..i].contains(journal) {
+                continue;
+            }
+            let filtre = Filtre {
+                journal: Some(journal.clone()),
+                ..filtre.clone()
+            };
+            for (compte, c) in self.balance(acteur, &filtre)?.0 {
+                let total = mouvements.0.entry(compte.clone()).or_default();
+                total.debit = total.debit.moins(c.debit)?;
+                total.credit = total.credit.moins(c.credit)?;
+                let cumul = ouverture.0.entry(compte).or_default();
+                cumul.debit = cumul.debit.plus(c.debit)?;
+                cumul.credit = cumul.credit.plus(c.credit)?;
+            }
+        }
+        drop(tx);
+        Ok(BalanceGenerale::nouvelle(&ouverture, &mouvements)?)
+    }
+
+    /// Centralisation mensuelle des journaux auxiliaires d'un exercice.
+    pub fn centralisation(
+        &self,
+        acteur: &Utilisateur,
+        exercice: &CodeExercice,
+    ) -> Resultat<BTreeMap<CleCentralisation, Balance>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let mut requete = self.conn.prepare(
+            "SELECT substr(e.date_enregistrement, 1, 7), e.journal, l.compte, l.sens,
+                 sum(l.montant >> 32), sum(l.montant & 4294967295)
+             FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+             WHERE e.exercice = ?1 GROUP BY 1, 2, 3, 4",
+        )?;
+        let mut lignes = requete.query([exercice.as_str()])?;
+        let mut mois: BTreeMap<CleCentralisation, Balance> = BTreeMap::new();
+        while let Some(r) = lignes.next()? {
+            let debut = date(&format!("{}-01", r.get::<_, String>(0)?))?;
+            let cle = CleCentralisation {
+                annee: debut.year(),
+                mois: debut.month(),
+                journal: CodeJournal::try_from(r.get::<_, String>(1)?)?,
+            };
+            let compte = NumeroCompte::try_from(r.get::<_, String>(2)?)?;
+            let cumuls = mois.entry(cle).or_default().0.entry(compte).or_default();
+            let montant = somme_des_moities(r.get(4)?, r.get(5)?)?;
+            if r.get::<_, i64>(3)? == 1 {
+                cumuls.debit = montant;
+            } else {
+                cumuls.credit = montant;
+            }
+        }
+        Ok(mois)
+    }
+}
+
+fn somme_des_moities(haute: i64, basse: i64) -> Resultat<Montant> {
+    let total = (i128::from(haute) << 32) + i128::from(basse);
+    let total = i64::try_from(total).map_err(|_| compta_domaine::Erreur::Depassement)?;
+    Ok(Montant::new(total))
 }
