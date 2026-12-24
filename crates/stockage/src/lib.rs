@@ -16,6 +16,8 @@ mod rapprochement;
 mod sauvegarde;
 mod structure;
 mod suivi;
+mod tableau_de_bord;
+mod tva;
 
 #[cfg(test)]
 mod essais;
@@ -32,6 +34,8 @@ pub use lecture::{Filtre, LigneLivre, Tranche};
 pub use sauvegarde::{AUTOMATIQUES_GARDEES, Genre, InfoSauvegarde, Reglage, liste_sauvegardes};
 pub use structure::{Compte, Journal};
 pub use suivi::Suivi;
+pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
+pub use tva::TvaDossier;
 
 /// Point de coupure des essais : arrête le processus net à l'étape nommée par
 /// `COMPTA_COUPURE`, une fois armé. N'existe pas hors des essais.
