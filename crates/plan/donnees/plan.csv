@@ -1,0 +1,1400 @@
+compte;libelle;parent;nature;sens_normal;page_pdf;verifie_par
+10;CAPITAL;;;;219;double-lecture
+101;CAPITAL SOCIAL;10;;;219;double-lecture
+1011;Capital souscrit, non appelé;101;;;219;double-lecture
+1012;Capital souscrit, appelé, non versé;101;;;219;double-lecture
+1013;Capital souscrit, appelé, versé, non amorti;101;;;219;double-lecture
+1014;Capital souscrit, appelé, versé, amorti;101;;;219;double-lecture
+1018;Capital souscrit soumis à des conditions particulières;101;;;219;double-lecture
+102;CAPITAL PAR DOTATION;10;;;219;double-lecture
+1021;Dotation initiale;102;;;219;double-lecture
+1022;Dotations complémentaires;102;;;219;double-lecture
+1028;Autres dotations;102;;;219;double-lecture
+103;CAPITAL PERSONNEL;10;;;219;double-lecture
+104;COMPTE DE L'EXPLOITANT;10;;;219;double-lecture
+1041;Apports temporaires;104;;;219;double-lecture
+1042;Opérations courantes;104;;;219;double-lecture
+1043;Rémunérations, impôts et autres charges personnelles;104;;;219;double-lecture
+1047;Prélèvements d'autoconsommation;104;;;219;double-lecture
+1048;Autres prélèvements;104;;;219;double-lecture
+105;PRIMES LIÉES AU CAPITAL SOCIAL;10;;;220;double-lecture
+1051;Primes d'émission;105;;;220;double-lecture
+1052;Primes d'apport;105;;;220;double-lecture
+1053;Primes de fusion;105;;;220;double-lecture
+1054;Primes de conversion;105;;;220;double-lecture
+1058;Autres primes;105;;;220;double-lecture
+106;ÉCARTS DE RÉÉVALUATION;10;;;220;double-lecture
+1061;Écarts de réévaluation légale;106;;;220;double-lecture
+1062;Écarts de réévaluation libre;106;;;220;double-lecture
+109;APPORTEURS, CAPITAL SOUSCRIT, NON APPELÉ;10;;;220;double-lecture
+11;RÉSERVES;;;;220;double-lecture
+111;RÉSERVE LÉGALE;11;;;220;double-lecture
+112;RÉSERVES STATUTAIRES OU CONTRACTUELLES;11;;;220;double-lecture
+113;RÉSERVES RÉGLEMENTÉES;11;;;220;double-lecture
+1131;Réserves de plus-values nettes à long terme;113;;;220;double-lecture
+1132;Réserves d'attribution gratuite d'actions au personnel salarié et aux dirigeants;113;;;220;double-lecture
+1133;Réserves consécutives à l'octroi de subventions d'investissement;113;;;220;double-lecture
+1134;Réserves des valeurs mobilières donnant accès au capital;113;;;220;double-lecture
+1138;Autres réserves réglementées;113;;;220;double-lecture
+118;AUTRES RÉSERVES;11;;;220;double-lecture
+1181;Réserves facultatives;118;;;220;double-lecture
+1188;Réserves diverses;118;;;220;double-lecture
+12;REPORT A NOUVEAU;;;;220;double-lecture
+121;REPORT À NOUVEAU CRÉDITEUR;12;;;220;double-lecture
+129;REPORT À NOUVEAU DÉBITEUR;12;;;220;double-lecture
+1291;Perte nette à reporter;129;;;220;double-lecture
+1292;Perte - Amortissements réputés différés;129;;;220;double-lecture
+13;RÉSULTAT NET DE L'EXERCICE;;;;221;double-lecture
+130;RÉSULTAT EN INSANCE D'AFFECTATION;13;;;221;double-lecture
+1301;Résultat en instance d'affectation : Bénéfice;130;;;221;double-lecture
+1309;Résultat en instance d'affectation : Perte;130;;;221;double-lecture
+131;RÉSULTAT NET : BÉNÉFICE;13;;;221;double-lecture
+132;MARGE COMMERCIALE (MC);13;;;221;double-lecture
+133;VALEUR AJOUTÉE (V.A.);13;;;221;double-lecture
+134;EXCÉDENT BRUT D'EXPLOITATION (E.B.E.);13;;;221;double-lecture
+135;RÉSULTAT D'EXPLOITATION (R.E.);13;;;221;double-lecture
+136;RÉSULTAT FINANCIER (R.F.);13;;;221;double-lecture
+137;RÉSULTAT DES ACTIVITÉS ORDINAIRES (R.A.O.);13;;;221;double-lecture
+138;RÉSULTAT HORS ACTIVITÉS ORDINAIRES (R.H.A.O.);13;;;221;double-lecture
+1381;Résultat de fusion;138;;;221;double-lecture
+1382;Résultat d'apport partiel d'actif;138;;;221;double-lecture
+1383;Résultat de scission;138;;;221;double-lecture
+1384;Résultat de liquidation;138;;;221;double-lecture
+139;RÉSULTAT NET : PERTE;13;;;221;double-lecture
+14;SUBVENTIONS D'INVESTISSEMENT;;;;221;double-lecture
+141;SUBVENTIONS D'EQUIPEMENT;14;;;221;double-lecture
+1411;État;141;;;221;double-lecture
+1412;Régions;141;;;221;double-lecture
+1413;Départements;141;;;221;double-lecture
+1414;Communes et collectivités publiques décentralisées;141;;;221;double-lecture
+1415;Entités publiques ou mixtes;141;;;221;double-lecture
+1416;Entités et organismes privés;141;;;221;double-lecture
+1417;Organismes internationaux;141;;;221;double-lecture
+1418;Autres;141;;;221;double-lecture
+148;AUTRES SUBVENTIONS D'INVESTISSEMENT;14;;;221;double-lecture
+15;PROVISIONS RÉGLEMENTÉES ET FONDS ASSIMILÉS;;;;222;double-lecture
+151;AMORTISSEMENTS DÉROGATOIRES;15;;;222;double-lecture
+152;PLUS-VALUES DE CESSION À RÉINVESTIR;15;;;222;double-lecture
+153;FONDS RÉGLEMENTÉS;15;;;222;double-lecture
+1531;Fonds National;153;;;222;double-lecture
+1532;Prélèvement pour le Budget;153;;;222;double-lecture
+154;PROVISIONS SPÉCIALES DE RÉÉVALUATION;15;;;222;double-lecture
+155;PROVISIONS RÉGLEMENTÉES RELATIVES AUX IMMOBILISATIONS;15;;;222;double-lecture
+1551;Reconstitution des gisements miniers et pétroliers;155;;;222;double-lecture
+156;PROVISIONS RÉGLEMENTÉES RELATIVES AUX STOCKS;15;;;222;double-lecture
+1561;Hausse de prix;156;;;222;double-lecture
+1562;Fluctuation des cours;156;;;222;double-lecture
+157;PROVISIONS POUR INVESTISSEMENT;15;;;222;double-lecture
+158;AUTRES PROVISIONS ET FONDS RÉGLEMENTES;15;;;222;double-lecture
+16;EMPRUNTS ET DETTES ASSIMILÉES;;;;222;double-lecture
+161;EMPRUNTS OBLIGATAIRES;16;;;222;double-lecture
+1611;Emprunts obligataires ordinaires;161;;;222;double-lecture
+1612;Emprunts obligataires convertibles en actions;161;;;222;double-lecture
+1613;Emprunts obligataires remboursables en actions;161;;;222;double-lecture
+1618;Autres emprunts obligataires;161;;;222;double-lecture
+162;EMPRUNTS ET DETTES AUPRÈS DES ÉTABLISSEMENTS DE CRÉDIT;16;;;222;double-lecture
+163;AVANCES REÇUES DE L'ÉTAT;16;;;222;double-lecture
+164;AVANCES REÇUES ET COMPTES COURANTS BLOQUÉS;16;;;222;double-lecture
+165;DÉPÔTS ET CAUTIONNEMENTS RECUS;16;;;222;double-lecture
+1651;Dépôts;165;;;222;double-lecture
+1652;Cautionnements;165;;;222;double-lecture
+166;INTÉRÊTS COURUS;16;;;223;double-lecture
+1661;sur emprunts obligataires;166;;;223;double-lecture
+1662;sur emprunts et dettes auprès des établissements de crédit;166;;;223;double-lecture
+1663;sur avances reçues de l'État;166;;;223;double-lecture
+1664;sur avances reçues et comptes courants bloqués;166;;;223;double-lecture
+1665;sur dépôts et cautionnements reçus;166;;;223;double-lecture
+1667;sur avances assorties de conditions particulières;166;;;223;double-lecture
+1668;sur autres emprunts et dettes;166;;;223;double-lecture
+167;AVANCES ASSORTIES DE CONDITIONS PARTICULIÈRES;16;;;223;double-lecture
+1671;Avances bloquées pour augmentation du capital;167;;;223;double-lecture
+1672;Avances conditionnées par l'État;167;;;223;double-lecture
+1673;Avances conditionnées par les autres organismes africains;167;;;223;double-lecture
+1674;Avances conditionnées par les organismes internationaux;167;;;223;double-lecture
+168;AUTRES EMPRUNTS ET DETTES;16;;;223;double-lecture
+1681;Rentes viagères capitalisées;168;;;223;double-lecture
+1682;Billets de fonds;168;;;223;double-lecture
+1683;Dettes consécutives à des titres empruntés;168;;;223;double-lecture
+1684;Emprunts participatifs;168;;;223;double-lecture
+1685;Participation des travailleurs aux bénéfices;168;;;223;double-lecture
+1686;Emprunts et dettes contractés auprès des autres tiers;168;;;223;double-lecture
+17;DETTES DE LOCATION ACQUISITION;;;;223;double-lecture
+172;DETTES DE LOCATION ACQUISITION/ CRÉDIT-BAIL IMMOBILIER;17;;;223;double-lecture
+173;DETTES DE LOCATION ACQUISITION/ CRÉDIT-BAIL MOBILIER;17;;;223;double-lecture
+174;DETTES DE LOCATION ACQUISITION /LOCATION DE VENTE;17;;;223;double-lecture
+176;INTÉRÊTS COURUS;17;;;223;double-lecture
+1762;sur dettes de location acquisition / crédit-bail immobilier;176;;;223;double-lecture
+1763;dettes de location acquisition /crédit-bail mobilier;176;;;223;double-lecture
+1764;sur dettes de location acquisition /location-vente;176;;;223;double-lecture
+1768;sur autres dettes de location acquisition;176;;;223;double-lecture
+178;AUTRES DETTES DE LOCATION ACQUISITION;17;;;223;double-lecture
+18;DETTES LIÉES À DES PARTICIPATIONS ET COMPTES DE LIAISON DES ÉTABLISSEMENTS ET SOCIÉTÉS EN PARTICIPATION;;;;224;double-lecture
+181;DETTES LIÉES À DES PARTICIPATIONS;18;;;224;double-lecture
+1811;Dettes liées à des participations (groupe);181;;;224;double-lecture
+1812;Dettes liées à des participations (hors groupe);181;;;224;double-lecture
+182;DETTES LIÉES À DES SOCIÉTÉS EN PARTICIPATION;18;;;224;double-lecture
+183;INTÉRÊTS COURUS SUR DETTES LIÉES À DES PARTICIPATIONS;18;;;224;double-lecture
+184;COMPTES PERMANENTS BLOQUÉS DES ÉTABLISSEMENTS ET SUCCURSALES;18;;;224;double-lecture
+185;COMPTES PERMANENTS NON BLOQUÉS DES ÉTABLISSEMENTS ET SUCCURSALES;18;;;224;double-lecture
+186;COMPTES DE LIAISON CHARGES;18;;;224;double-lecture
+187;COMPTES DE LIAISON PRODUITS;18;;;224;double-lecture
+188;COMPTES DE LIAISON DES SOCIÉTÉS EN PARTICIPATION;18;;;224;double-lecture
+19;PROVISIONS POUR RISQUES ET CHARGES;;;;224;double-lecture
+191;PROVISIONS POUR LITIGES;19;;;224;double-lecture
+192;PROVISIONS POUR GARANTIES DONNÉES AUX CLIENTS;19;;;224;double-lecture
+193;PROVISIONS POUR PERTES SUR MARCHÉS À ACHÈVEMENT FUTUR;19;;;224;double-lecture
+194;PROVISIONS POUR PERTES DE CHANGE;19;;;224;double-lecture
+195;PROVISIONS POUR IMPÔTS;19;;;224;double-lecture
+196;PROVISIONS POUR PENSIONS ET OBLIGATIONS SIMILAIRES;19;;;224;double-lecture
+1961;Provisions pour pensions et obligations similaires –engagement de retraite;196;;;224;double-lecture
+1962;Actif du régime de retraite;196;;;224;double-lecture
+197;PROVISIONS POUR RESTRUCTURATION;19;;;224;double-lecture
+198;AUTRES PROVISIONS POUR RISQUES ET CHARGES;19;;;224;double-lecture
+1981;Provisions pour amendes et pénalités;198;;;224;double-lecture
+1983;Provisions pour propre assureur;198;;;224;double-lecture
+1984;Provisions pour démantèlement et remise en état;198;;;225;double-lecture
+1985;Provisions pour droits à réduction ou avantage en nature (Chèques cadeau, cartes de fidélité…);198;;;225;double-lecture
+1988;Provisions pour divers risques et charges;198;;;225;double-lecture
+21;IMMOBILISATIONS INCORPORELLES;;;;226;double-lecture
+211;FRAIS DE DÉVELOPPEMENT;21;;;226;double-lecture
+212;BREVETS, LICENCES, CONCESSIONS, ET DROITS SIMILAIRES;21;;;226;double-lecture
+2121;Brevets;212;;;226;double-lecture
+2122;Licences;212;;;226;double-lecture
+2123;Concessions de service public;212;;;226;double-lecture
+2128;Autres concessions et droits similaires;212;;;226;double-lecture
+213;LOGICIELS ET SITES INTERNET;21;;;226;double-lecture
+2131;Logiciels;213;;;226;double-lecture
+2132;Sites internet;213;;;226;double-lecture
+214;MARQUES;21;;;226;double-lecture
+215;FONDS COMMERCIAL;21;;;226;double-lecture
+216;DROIT AU BAIL;21;;;226;double-lecture
+217;INVESTISSEMENTS DE CRÉATION;21;;;226;double-lecture
+218;AUTRES DROITS ET VALEURS INCORPORELS;21;;;226;double-lecture
+2181;Frais de prospection et d'évaluation de ressources minérales;218;;;226;double-lecture
+2182;Coûts d'obtention du contrat;218;;;226;double-lecture
+2183;Fichiers clients, notices, titres de journaux et magazines;218;;;226;double-lecture
+2184;Coûts des franchises;218;;;226;double-lecture
+2188;Divers droits et valeurs incorporelles;218;;;226;double-lecture
+219;IMMOBILISATIONS INCORPORELLES EN COURS;21;;;226;double-lecture
+2191;Frais de développement;219;;;226;double-lecture
+2193;Logiciels et internet;219;;;226;double-lecture
+2198;Autres droits et valeurs incorporels;219;;;226;double-lecture
+22;TERRAINS;;;;227;double-lecture
+221;TERRAINS AGRICOLES ET FORESTIERS;22;;;227;double-lecture
+2211;Terrains d'exploitation agricole;221;;;227;double-lecture
+2212;Terrains d'exploitation forestière;221;;;227;double-lecture
+2218;Autres terrains;221;;;227;double-lecture
+222;TERRAINS NUS;22;;;227;double-lecture
+2221;Terrains à bâtir;222;;;227;double-lecture
+2228;Autres terrains nus;222;;;227;double-lecture
+223;TERRAINS BÂTIS;22;;;227;double-lecture
+2231;pour bâtiments industriels et agricoles;223;;;227;double-lecture
+2232;pour bâtiments administratifs et commerciaux;223;;;227;double-lecture
+2234;pour bâtiments affectés aux autres opérations professionnelles;223;;;227;double-lecture
+2235;pour bâtiments affectés aux autres opérations non professionnelles;223;;;227;double-lecture
+2238;Autres terrains bâtis;223;;;227;double-lecture
+224;TRAVAUX DE MISE EN VALEUR DES TERRAINS;22;;;227;double-lecture
+2241;Plantation d'arbres et d'arbustes;224;;;227;double-lecture
+2245;Améliorations du fonds;224;;;227;double-lecture
+2248;Autres travaux;224;;;227;double-lecture
+225;TERRAINS DE CARRIERES – TREFONDS;22;;;227;double-lecture
+2251;Carrières;225;;;227;double-lecture
+226;TERRAINS AMÉNAGÉS;22;;;227;double-lecture
+2261;Parkings;226;;;227;double-lecture
+227;TERRAINS MIS EN CONCESSION;22;;;227;double-lecture
+228;AUTRES TERRAINS;22;;;227;double-lecture
+2281;Terrains - immeubles de placement;228;;;227;double-lecture
+2285;Terrains des logements affectés au personnel;228;;;227;double-lecture
+2286;Terrains de location - acquisition;228;;;227;double-lecture
+2288;Divers terrains;228;;;227;double-lecture
+229;AMÉNAGEMENTS DE TERRAINS EN COURS;22;;;227;double-lecture
+2291;Terrains agricoles et forestiers;229;;;227;double-lecture
+2292;Terrains nus;229;;;227;double-lecture
+2295;Terrains de carrières - tréfonds;229;;;227;double-lecture
+2298;Autres terrains;229;;;227;double-lecture
+23;BÂTIMENTS, INSTALLATIONS TECHNIQUES ET AGENCEMENTS;;;;228;double-lecture
+231;BÂTIMENTS INDUSTRIELS, AGRICOLES, ADMINISTRATIFS ET COMMERCIAUX SUR SOL PROPRE;23;;;228;double-lecture
+2311;Bâtiments industriels;231;;;228;double-lecture
+2312;Bâtiments agricoles;231;;;228;double-lecture
+2313;Bâtiments administratifs et commerciaux;231;;;228;double-lecture
+2314;Bâtiments affectés au logement du personnel;231;;;228;double-lecture
+2315;Bâtiments - immeubles de placement;231;;;228;double-lecture
+2316;Bâtiments de location - acquisition;231;;;228;double-lecture
+232;BÂTIMENTS INDUSTRIELS, AGRICOLES, ADMINISTRATIFS ET COMMERCIAUX SUR SOL D'AUTRUI;23;;;228;double-lecture
+2321;Bâtiments industriels;232;;;228;double-lecture
+2322;Bâtiments agricoles;232;;;228;double-lecture
+2323;Bâtiments administratifs et commerciaux;232;;;228;double-lecture
+2324;Bâtiments affectés au logement du personnel;232;;;228;double-lecture
+2325;Bâtiments - immeubles de placement;232;;;228;double-lecture
+2326;Bâtiments de location - acquisition;232;;;228;double-lecture
+233;OUVRAGES D'INFRASTRUCTURE;23;;;228;double-lecture
+2331;Voies de terre;233;;;228;double-lecture
+2332;Voies de fer;233;;;228;double-lecture
+2333;Voies d'eau;233;;;228;double-lecture
+2334;Barrages, Digues;233;;;228;double-lecture
+2335;Pistes d'aérodrome;233;;;228;double-lecture
+2338;Autres ouvrages d'infrastructures;233;;;228;double-lecture
+234;AMENAGEMENTS, AGENCEMENTS ET INSTALLATIONS TECHNIQUES;23;;;228;double-lecture
+2341;Installations complexes spécialisées sur sol propre;234;;;228;double-lecture
+2342;Installations complexes spécialisées sur sol d'autrui;234;;;228;double-lecture
+2343;Installations à caractère spécifique sur sol propre;234;;;228;double-lecture
+2344;Installations à caractère spécifique sur sol d'autrui;234;;;228;double-lecture
+2345;Aménagements et agencements des bâtiments;234;;;228;double-lecture
+235;AMENAGEMENTS DE BUREAUX;23;;;228;double-lecture
+2351;Installations générales;235;;;228;double-lecture
+2358;Autres aménagements de bureaux;235;;;228;double-lecture
+237;BÂTIMENTS INDUSTRIELS, AGRICOLES ET COMMERCIAUX MIS EN CONCESSION;23;;;228;double-lecture
+238;AUTRES INSTALLATIONS ET AGENCEMENTS;23;;;228;double-lecture
+239;BÂTIMENTS AMENAGEMENTS, AGENCEMENTS ET INSTALLATIONS EN COURS;23;;;229;double-lecture
+2391;Bâtiments en cours;239;;;229;double-lecture
+2392;Installations en cours;239;;;229;double-lecture
+2393;Ouvrages d'infrastructure en cours;239;;;229;double-lecture
+2394;Aménagements et agencements et installations techniques en cours;239;;;229;double-lecture
+2395;Aménagements de bureaux en cours;239;;;229;double-lecture
+2398;Autres installations et agencements en cours;239;;;229;double-lecture
+24;MATERIEL, MOBILIER ET ACTIFS BIOLOGIQUES;;;;229;double-lecture
+241;MATÉRIEL ET OUTILLAGE INDUSTRIEL ET COMMERCIAL;24;;;229;double-lecture
+2411;Matériel industriel;241;;;229;double-lecture
+2412;Outillage industriel;241;;;229;double-lecture
+2413;Matériel commercial;241;;;229;double-lecture
+2414;Outillage commercial;241;;;229;double-lecture
+2416;Matériel et outillage industriel et commercial de location – acquisition;241;;;229;double-lecture
+242;MATÉRIEL ET OUTILLAGE AGRICOLE;24;;;229;double-lecture
+2421;Matériel agricole;242;;;229;double-lecture
+2422;Outillage agricole;242;;;229;double-lecture
+2426;Matériel et outillage agricole de location – acquisition;242;;;229;double-lecture
+243;MATÉRIEL D'EMBALLAGE RÉCUPÉRABLE ET IDENTIFIABLE;24;;;229;double-lecture
+244;MATÉRIEL ET MOBILIER;24;;;229;double-lecture
+2441;Matériel de bureau;244;;;229;double-lecture
+2442;Matériel informatique;244;;;229;double-lecture
+2443;Matériel bureautique;244;;;229;double-lecture
+2444;Mobilier de bureau;244;;;229;double-lecture
+2445;Matériel et mobilier - immeubles de placement;244;;;229;double-lecture
+2446;Matériel et mobilier de location - acquisition;244;;;229;double-lecture
+2447;Matériel et mobilier des logements du personnel;244;;;229;double-lecture
+245;MATÉRIEL DE TRANSPORT;24;;;229;double-lecture
+2451;Matériel automobile;245;;;229;double-lecture
+2452;Matériel ferroviaire;245;;;229;double-lecture
+2453;Matériel fluvial, lagunaire;245;;;229;double-lecture
+2454;Matériel naval;245;;;229;double-lecture
+2455;Matériel aérien;245;;;229;double-lecture
+2456;Matériel de transport de location - acquisition;245;;;229;double-lecture
+2457;Matériel hippomobile;245;;;229;double-lecture
+2458;Autres matériels de transport;245;;;229;double-lecture
+246;ACTIFS BIOLOGIQUES;24;;;230;double-lecture
+2461;Cheptel, animaux de trait;246;;;230;double-lecture
+2462;Cheptel, animaux reproducteurs;246;;;230;double-lecture
+2463;Animaux de garde;246;;;230;double-lecture
+2465;Plantations agricoles;246;;;230;double-lecture
+2468;Autres actifs biologiques;246;;;230;double-lecture
+247;AGENCEMENTS, AMÉNAGEMENTS DU MATÉRIEL ET ACTIFS BIOLOGIQUES;24;;;230;double-lecture
+2471;Agencements et aménagements du matériel;247;;;230;double-lecture
+2472;Agencements et aménagements des actifs biologiques;247;;;230;double-lecture
+2478;Autres agencements, aménagements du matériel et actifs biologiques;247;;;230;double-lecture
+248;AUTRES MATÉRIELS ET MOBILIERS;24;;;230;double-lecture
+2481;Collections et œuvres d'art;248;;;230;double-lecture
+2488;Divers matériels mobiliers;248;;;230;double-lecture
+249;MATÉRIELS ET ACTIFS BIOLOGIQUES EN COURS;24;;;230;double-lecture
+2491;Matériel et outillage industriel et commercial;249;;;230;double-lecture
+2492;Matériel et outillage agricole;249;;;230;double-lecture
+2493;Matériel d'emballage récupérable et identifiable;249;;;230;double-lecture
+2494;Matériel et mobilier de bureau;249;;;230;double-lecture
+2495;Matériel de transport;249;;;230;double-lecture
+2496;Actifs biologiques;249;;;230;double-lecture
+2497;Agencements et aménagements du matériel et des actifs biologiques;249;;;230;double-lecture
+2498;Autres matériels et actifs biologiques en cours;249;;;230;double-lecture
+25;AVANCES ET ACOMPTES VERSÉS SUR IMMOBILISATIONS;;;;230;double-lecture
+251;AVANCES ET ACOMPTES VERSÉS SUR IMMOBILISATIONS INCORPORELLES;25;;;230;double-lecture
+252;AVANCES ET ACOMPTES VERSÉS SUR IMMOBILISATIONS CORPORELLES;25;;;230;double-lecture
+26;TITRES DE PARTICIPATION;;;;230;double-lecture
+261;TITRES DE PARTICIPATION DANS DES SOCIÉTÉS SOUS CONTRÔLE EXCLUSIF;26;;;230;double-lecture
+262;TITRES DE PARTICIPATION DANS DES SOCIÉTÉS SOUS CONTRÔLE CONJOINT;26;;;230;double-lecture
+263;TITRES DE PARTICIPATION DANS DES SOCIÉTÉS CONFÉRANT UNE INFLUENCE NOTABLE;26;;;230;double-lecture
+265;PARTICIPATIONS DANS DES ORGANISMES PROFESSIONNELS;26;;;231;double-lecture
+266;PARTS DANS DES GROUPEMENTS D'INTÉRÊT ÉCONOMIQUE (G.I.E.);26;;;231;double-lecture
+268;AUTRES TITRES DE PARTICIPATION;26;;;231;double-lecture
+27;AUTRES IMMOBLISATIONS FINANCIÈRES;;;;231;double-lecture
+271;PRÊTS ET CRÉANCES;27;;;231;double-lecture
+2711;Prêts participatifs;271;;;231;double-lecture
+2712;Prêts aux associés;271;;;231;double-lecture
+2713;Billets de fonds;271;;;231;double-lecture
+2714;Titres prêtés;271;;;231;double-lecture
+2718;Autres prêts et créances;271;;;231;double-lecture
+272;PRÊTS AU PERSONNEL;27;;;231;double-lecture
+2721;Prêts immobiliers;272;;;231;double-lecture
+2722;Prêts mobiliers et d'installation;272;;;231;double-lecture
+2728;Autres prêts au personnel;272;;;231;double-lecture
+273;CRÉANCES SUR L'ÉTAT;27;;;231;double-lecture
+2731;Retenues de garantie;273;;;231;double-lecture
+2733;Fonds réglementé;273;;;231;double-lecture
+2734;Créances sur le concédant;273;;;231;double-lecture
+2738;Autres créances sur l'Etat;273;;;231;double-lecture
+274;TITRES IMMOBILISÉS;27;;;231;double-lecture
+2741;Titres immobilisés de l'activité de portefeuille (T.I.A.P.);274;;;231;double-lecture
+2742;Titres participatifs;274;;;231;double-lecture
+2743;Certificats d'investissement;274;;;231;double-lecture
+2744;Parts de fonds commun de placement (F.C.P.);274;;;231;double-lecture
+2745;Obligations;274;;;231;double-lecture
+2746;Actions ou parts propres;274;;;231;double-lecture
+2748;Autres titres immobilisés;274;;;231;double-lecture
+275;DÉPÔTS ET CAUTIONNEMENTS VERSÉS;27;;;231;double-lecture
+2751;Dépôts pour loyers d'avance;275;;;231;double-lecture
+2752;Dépôts pour l'électricité;275;;;231;double-lecture
+2753;Dépôts pour l'eau;275;;;231;double-lecture
+2754;Dépôts pour le gaz;275;;;231;double-lecture
+2755;Dépôts pour le téléphone, le télex, la télécopie;275;;;231;double-lecture
+2756;Cautionnements sur marchés publics;275;;;231;double-lecture
+2757;Cautionnements sur autres opérations;275;;;231;double-lecture
+2758;Autres dépôts et cautionnement;275;;;231;double-lecture
+276;INTÉRÊTS COURUS;27;;;232;double-lecture
+2761;Prêts et créances non commerciales;276;;;232;double-lecture
+2762;Prêts au personnel;276;;;232;double-lecture
+2763;Créances sur l'Etat;276;;;232;double-lecture
+2764;Titres immobilisés;276;;;232;double-lecture
+2765;Dépôts et cautionnements versés;276;;;232;double-lecture
+2767;Créances rattachées à des participations;276;;;232;double-lecture
+2768;Immobilisations financières diverses;276;;;232;double-lecture
+277;CRÉANCES RATTACHÉES À DES PARTICIPATIONS ET AVANCES À DES G.I.E.;27;;;232;double-lecture
+2771;Créances rattachées à des participations (groupe);277;;;232;double-lecture
+2772;Créances rattachées à des participations (hors groupe);277;;;232;double-lecture
+2773;Créances rattachées à des sociétés en participation;277;;;232;double-lecture
+2774;Avances à des Groupements d'intérêt économique (G.I.E.);277;;;232;double-lecture
+278;IMMOBILISATIONS FINANCIÈRES DIVERSES;27;;;232;double-lecture
+2781;Créances diverses groupe;278;;;232;double-lecture
+2782;Créances diverses hors groupe;278;;;232;double-lecture
+2784;Banques dépôts à terme;278;;;232;double-lecture
+2785;Or et métaux précieux;278;;;232;double-lecture
+2788;Autres immobilisations financières;278;;;232;double-lecture
+28;AMORTISSEMENTS;;;;232;double-lecture
+281;AMORTISSEMENTS DES IMMOBILISATIONS INCORPORELLES;28;;;232;double-lecture
+2811;Amortissements des frais de développement;281;;;232;double-lecture
+2812;Amortissements des brevets, licences, concessions et droits similaires;281;;;232;double-lecture
+2813;Amortissements des logiciels et sites internet;281;;;232;double-lecture
+2814;Amortissements des marques;281;;;232;double-lecture
+2815;Amortissements du fonds commercial;281;;;232;double-lecture
+2816;Amortissements du droit au bail;281;;;232;double-lecture
+2817;Amortissements des investissements de création;281;;;232;double-lecture
+2818;Amortissements des autres droits et valeurs incorporels;281;;;232;double-lecture
+282;AMORTISSEMENTS DES TERRAINS;28;;;232;double-lecture
+2824;Amortissements des travaux de mise en valeur des terrains;282;;;232;double-lecture
+283;AMORTISSEMENTS DES BÂTIMENTS, INSTALLATIONS TECHNIQUES ET AGENCEMENTS;28;;;232;double-lecture
+2831;Amortissements des bâtiments industriels, agricoles, administratifs et commerciaux sur sol propre;283;;;232;double-lecture
+2832;Amortissements des bâtiments industriels, agricoles, administratifs et commerciaux sur sol d'autrui;283;;;232;double-lecture
+2833;Amortissements des ouvrages d'infrastructure;283;;;233;double-lecture
+2834;Amortissements des aménagements, agencements et installations techniques;283;;;233;double-lecture
+2835;Amortissements des aménagements de bureaux;283;;;233;double-lecture
+2837;Amortissements des bâtiments industriels, agricoles et commerciaux mis en concession;283;;;233;double-lecture
+2838;Amortissements des autres installations et agencements;283;;;233;double-lecture
+284;AMORTISSEMENTS DU MATÉRIEL;28;;;233;double-lecture
+2841;Amortissements du matériel et outillage industriel et commercial;284;;;233;double-lecture
+2842;Amortissements du matériel et outillage agricole;284;;;233;double-lecture
+2843;Amortissements du matériel d'emballage récupérable et identifiable;284;;;233;double-lecture
+2844;Amortissements du matériel et mobilier;284;;;233;double-lecture
+2845;Amortissements du matériel de transport;284;;;233;double-lecture
+2846;Amortissements des actifs biologiques;284;;;233;double-lecture
+2847;Amortissements des agencements et aménagements du matériel et des actifs biologiques;284;;;233;double-lecture
+2848;Amortissements des autres matériels;284;;;233;double-lecture
+29;DEPRECIATIONS DES IMMOBILISATIONS;;;;233;double-lecture
+291;DÉPRÉCIATIONS DES IMMOBILISATIONS INCORPORELLES;29;;;233;double-lecture
+2911;Dépréciations des frais de développement;291;;;233;double-lecture
+2912;Dépréciations des brevets, licences, concessions et droits similaires;291;;;233;double-lecture
+2913;Dépréciations des logiciels et sites internet;291;;;233;double-lecture
+2914;Dépréciations des marques;291;;;233;double-lecture
+2915;Dépréciations du fonds commercial;291;;;233;double-lecture
+2916;Dépréciations du droit au bail;291;;;233;double-lecture
+2917;Dépréciations des investissements de création;291;;;233;double-lecture
+2918;Dépréciations des autres droits et valeurs incorporels;291;;;233;double-lecture
+2919;Dépréciations des immobilisations incorporelles en cours;291;;;233;double-lecture
+292;DÉPRÉCIATIONS DES TERRAINS;29;;;233;double-lecture
+2921;Dépréciations des terrains agricoles et forestiers;292;;;233;double-lecture
+2922;Dépréciations des terrains nus;292;;;233;double-lecture
+2923;Dépréciations des terrains bâtis;292;;;233;double-lecture
+2924;Dépréciations des travaux de mise en valeur des terrains;292;;;233;double-lecture
+2925;Dépréciations des terrains de gisement;292;;;233;double-lecture
+2926;Dépréciations des terrains aménagés;292;;;233;double-lecture
+2927;Dépréciations des terrains mis en concession;292;;;233;double-lecture
+2928;Dépréciations des autres terrains;292;;;233;double-lecture
+2929;Dépréciations des aménagements de terrains en cours;292;;;233;double-lecture
+293;DÉPRÉCIATIONS DES BÂTIMENTS, INSTALLATIONS TECHNIQUES ET AGENCEMENTS;29;;;234;double-lecture
+2931;Dépréciations des bâtiments industriels, agricoles, administratifs et commerciaux sur sol propre;293;;;234;double-lecture
+2932;Dépréciations des bâtiments industriels, agricoles, administratifs et commerciaux sur sol d'autrui;293;;;234;double-lecture
+2933;Dépréciations des ouvrages d'infrastructures;293;;;234;double-lecture
+2934;Dépréciations des aménagements, agencements et installations techniques;293;;;234;double-lecture
+2935;Dépréciations des aménagements de bureaux;293;;;234;double-lecture
+2937;Dépréciations des bâtiments industriels, agricoles et commerciaux mis en concession;293;;;234;double-lecture
+2938;Dépréciations des autres installations et agencements;293;;;234;double-lecture
+2939;Dépréciations des bâtiments et installations en cours;293;;;234;double-lecture
+294;DÉPRÉCIATIONS DE MATÉRIEL, DU MOBILIER ET DE L'ACTIF BIOLOGIQUE;29;;;234;double-lecture
+2941;Dépréciations du matériel et outillage industriel et commercial;294;;;234;double-lecture
+2942;Dépréciations du matériel et outillage agricole;294;;;234;double-lecture
+2943;Dépréciations du matériel d'emballage récupérable et identifiable;294;;;234;double-lecture
+2944;Dépréciations du matériel et mobilier;294;;;234;double-lecture
+2945;Dépréciations du matériel de transport;294;;;234;double-lecture
+2946;Dépréciations des actifs biologiques;294;;;234;double-lecture
+2947;Dépréciations des agencements et aménagements du matériel et des actifs biologiques;294;;;234;double-lecture
+2948;Dépréciations des autres matériels;294;;;234;double-lecture
+2949;Dépréciations de matériel en cours;294;;;234;double-lecture
+295;DÉPRÉCIATIONS DES AVANCES ET ACOMPTES VERSÉS SUR IMMOBILISATIONS;29;;;234;double-lecture
+2951;Dépréciations des avances et acomptes versés sur immobilisations incorporelles;295;;;234;double-lecture
+2952;Dépréciations des avances et acomptes versés sur immobilisations corporelles;295;;;234;double-lecture
+296;DÉPRÉCIATIONS DES TITRES DE PARTICIPATION;29;;;234;double-lecture
+2961;Dépréciations des titres de participation dans des sociétés sous contrôle exclusif;296;;;234;double-lecture
+2962;Dépréciations des titres de participation dans les sociétés sous contrôle conjoint;296;;;234;double-lecture
+2963;Dépréciations des titres de participation dans les sociétés conférant une influence notable;296;;;234;double-lecture
+2965;Dépréciations des participations dans des organismes professionnels;296;;;234;double-lecture
+2966;Dépréciations des parts dans des GIE;296;;;235;double-lecture
+2968;Dépréciations des autres titres de participation;296;;;235;double-lecture
+297;DÉPRÉCIATIONS DES AUTRES IMMOBILISATIONS FINANCIÈRES;29;;;235;double-lecture
+2971;Dépréciations des prêts et créances;297;;;235;double-lecture
+2972;Dépréciations des prêts au personnel;297;;;235;double-lecture
+2973;Dépréciations des créances sur l'Etat;297;;;235;double-lecture
+2974;Dépréciations des titres immobilisés;297;;;235;double-lecture
+2975;Dépréciations des dépôts et cautionnements versés;297;;;235;double-lecture
+2977;Dépréciations des créances rattachées à des participations et avances à des GIE;297;;;235;double-lecture
+2978;Dépréciations des créances financières diverses;297;;;235;double-lecture
+31;MARCHANDISES;;;;236;double-lecture
+311;MARCHANDISES A;31;;;236;double-lecture
+3111;Marchandises A1;311;;;236;double-lecture
+3112;Marchandises A2;311;;;236;double-lecture
+312;MARCHANDISES B;31;;;236;double-lecture
+3121;Marchandises B1;312;;;236;double-lecture
+3122;Marchandises B2;312;;;236;double-lecture
+313;ACTIFS BIOLOGIQUES;31;;;236;double-lecture
+3131;Animaux;313;;;236;double-lecture
+3132;Végétaux;313;;;236;double-lecture
+318;MARCHANDISES HORS ACTIVITÉS ORDINAIRES (H.A.O.);31;;;236;double-lecture
+32;MATIÈRES PREMIÈRES ET FOURNITURES LIÉES;;;;236;double-lecture
+321;MATIÈRES A;32;;;236;double-lecture
+322;MATIÈRES B;32;;;236;double-lecture
+323;FOURNITURES (A,B);32;;;236;double-lecture
+33;AUTRES APPROVISIONNEMENTS;;;;236;double-lecture
+331;MATIÈRES CONSOMMABLES;33;;;236;double-lecture
+332;FOURNITURES D'ATELIER ET D'USINE;33;;;236;double-lecture
+333;FOURNITURES DE MAGASIN;33;;;236;double-lecture
+334;FOURNITURES DE BUREAU;33;;;236;double-lecture
+335;EMBALLAGES;33;;;237;double-lecture
+3351;Emballages perdus;335;;;237;double-lecture
+3352;Emballages rcupérables non identifiables;335;;;237;double-lecture
+3353;Emballages à usage mixte;335;;;237;double-lecture
+3358;Autres emballages;335;;;237;double-lecture
+338;AUTRES MATIÈRES;33;;;237;double-lecture
+34;PRODUITS EN COURS;;;;237;double-lecture
+341;PRODUITS EN COURS;34;;;237;double-lecture
+3411;Produits en cours P1;341;;;237;double-lecture
+3412;Produits en cours P2;341;;;237;double-lecture
+342;TRAVAUX EN COURS;34;;;237;double-lecture
+3421;Travaux en cours T1;342;;;237;double-lecture
+3422;Travaux en cours T2;342;;;237;double-lecture
+343;PRODUITS INTERMÉDIAIRES EN COURS;34;;;237;double-lecture
+3431;Produits intermédiaires A;343;;;237;double-lecture
+3432;Produits intermédiaires B;343;;;237;double-lecture
+344;PRODUITS RÉSIDUELS EN COURS;34;;;237;double-lecture
+3441;Produits résiduels A;344;;;237;double-lecture
+3442;Produits résiduels B;344;;;237;double-lecture
+345;ACTIFS BIOLOGIQUES EN COURS;34;;;237;double-lecture
+3451;Animaux;345;;;237;double-lecture
+3452;Végétaux;345;;;237;double-lecture
+35;SERVICES EN COURS;;;;237;double-lecture
+351;ÉTUDES EN COURS;35;;;237;double-lecture
+3511;Études en cours E1;351;;;237;double-lecture
+3512;Études en cours E2;351;;;237;double-lecture
+352;PRESTATIONS DE SERVICES EN COURS;35;;;237;double-lecture
+3521;Prestations de services S1;352;;;237;double-lecture
+3522;Prestations de services S2;352;;;237;double-lecture
+36;PRODUITS FINIS;;;;237;double-lecture
+361;PRODUITS FINIS A;36;;;237;double-lecture
+362;PRODUITS FINIS B;36;;;237;double-lecture
+363;ACTIFS BIOLOGIQUES;36;;;237;double-lecture
+3631;Animaux;363;;;237;double-lecture
+3632;Végétaux;363;;;237;double-lecture
+3638;Autres stocks (activités annexes);363;;;237;double-lecture
+37;PRODUITS INTERMEDIAIRES ET RESIDUELS;;;;238;double-lecture
+371;PRODUITS INTERMÉDIAIRES;37;;;238;double-lecture
+3711;Produits intermédiaires A;371;;;238;double-lecture
+3712;Produits intermédiaires B;371;;;238;double-lecture
+372;PRODUITS RÉSIDUELS;37;;;238;double-lecture
+3721;Déchets;372;;;238;double-lecture
+3722;Rebuts;372;;;238;double-lecture
+3723;Matières de Récupération;372;;;238;double-lecture
+373;ACTIFS BIOLOGIQUES;37;;;238;double-lecture
+3731;Animaux;373;;;238;double-lecture
+3732;Végétaux;373;;;238;double-lecture
+3738;Autres stocks (activités annexes);373;;;238;double-lecture
+38;STOCKS EN COURS DE ROUTE, EN CONSIGNATION OU EN DÉPÔT;;;;238;double-lecture
+381;MARCHANDISES EN COURS DE ROUTE;38;;;238;double-lecture
+382;MATIÈRES PREMIÈRES ET FOURNITURES LIÉES EN COURS DE ROUTE;38;;;238;double-lecture
+383;AUTRES APPROVISIONNEMENTS EN COURS DE ROUTE;38;;;238;double-lecture
+386;PRODUITS FINIS EN COURS DE ROUTE;38;;;238;double-lecture
+387;STOCK EN CONSIGNATION OU EN DÉPÔT;38;;;238;double-lecture
+3871;Stock en consignation;387;;;238;double-lecture
+3872;Stock en dépôt;387;;;238;double-lecture
+388;STOCK PROVENANT D'IMMOBILISATIONS MISES HORS SERVICE OU AU REBUT;38;;;238;double-lecture
+39;DÉPRÉCIATIONS DES STOCKS ET ENCOURS DE PRODUCTION;;;;238;double-lecture
+391;DÉPRÉCIATIONS DES STOCKS DE MARCHANDISES;39;;;238;double-lecture
+392;DÉPRÉCIATIONS DES STOCKS DE MATIÈRES PREMIÈRES ET FOURNITURES LIÉES;39;;;238;double-lecture
+393;DÉPRÉCIATIONS DES STOCKS D'AUTRES APPOVISIONNEMENTS;39;;;238;double-lecture
+394;DÉPRÉCIATIONS DES PRODUCTIONS EN COURS;39;;;238;double-lecture
+395;DÉPRÉCIATIONS DES SERVICES EN COURS;39;;;239;double-lecture
+396;DÉPRÉCIATIONS DES STOCKS DE PRODUITS FINIS;39;;;239;double-lecture
+397;DÉPRÉCIATIONS DES STOCKS DE PRODUITS INTERMÉDIAIRES ET RÉSIDUELS;39;;;239;double-lecture
+398;DÉPRÉCIATIONS DES STOCKS EN COURS DE ROUTE, EN CONSIGNATION OU EN DÉPÔT;39;;;239;double-lecture
+40;FOURNISSEURS ET COMPTES RATTACHÉS;;;;240;double-lecture
+401;FOURNISSEURS, DETTES EN COMPTE;40;;;240;double-lecture
+4011;Fournisseurs;401;;;240;double-lecture
+4012;Fournisseurs Groupe;401;;;240;double-lecture
+4013;Fournisseurs sous-traitants;401;;;240;double-lecture
+4016;Fournisseurs, réserve de propriété;401;;;240;double-lecture
+4017;Fournisseurs, retenues de garantie;401;;;240;double-lecture
+402;FOURNISSEURS, EFFETS À PAYER;40;;;240;double-lecture
+4021;Fournisseurs, Effets à payer;402;;;240;double-lecture
+4022;Fournisseurs - Groupe, Effets à payer;402;;;240;double-lecture
+4023;Fournisseurs sous-traitants, Effets à payer;402;;;240;double-lecture
+404;FOURNISSEURS, ACQUISITIONS COURANTES D'IMMOBILISATIONS;40;;;240;double-lecture
+4041;Fournisseurs dettes en compte, immobilisations incorporelles;404;;;240;double-lecture
+4042;Fournisseurs dettes en compte, immobilisations corporelles;404;;;240;double-lecture
+4046;Fournisseurs effets à payer, immobilisations incorporelles;404;;;240;double-lecture
+4047;Fournisseurs effets à payer, immobilisations corporelles;404;;;240;double-lecture
+408;FOURNISSEURS, FACTURES NON PARVENUES;40;;;240;double-lecture
+4081;Fournisseurs;408;;;240;double-lecture
+4082;Fournisseurs - Groupe;408;;;240;double-lecture
+4083;Fournisseurs sous-traitants;408;;;240;double-lecture
+4086;Fournisseurs, intérêts courus;408;;;240;double-lecture
+409;FOURNISSEURS DÉBITEURS;40;;;241;double-lecture
+4091;Fournisseurs avances et acomptes versés;409;;;241;double-lecture
+4092;Fournisseurs - Groupe avances et acomptes versés;409;;;241;double-lecture
+4093;Fournisseurs sous-traitants avances et acomptes versés;409;;;241;double-lecture
+4094;Fournisseurs créances pour emballages et matériels à rendre;409;;;241;double-lecture
+4098;Fournisseurs, rabais, remises, ristournes et autres avoirs à obtenir;409;;;241;double-lecture
+41;CLIENTS ET COMPTES RATTACHÉS;;;;241;double-lecture
+411;CLIENTS;41;;;241;double-lecture
+4111;Clients;411;;;241;double-lecture
+4112;Clients - Groupe;411;;;241;double-lecture
+4114;Clients, État et Collectivités publiques;411;;;241;double-lecture
+4115;Clients, organismes internationaux;411;;;241;double-lecture
+4116;Clients, réserve de propriété;411;;;241;double-lecture
+4117;Clients, retenues de garantie;411;;;241;double-lecture
+4118;Clients, dégrèvement de Taxes sur la Valeur Ajoutée (T.V.A.);411;;;241;double-lecture
+412;CLIENTS, ÉFFETS À RECEVOIR EN PORTEFEUILLE;41;;;241;double-lecture
+4121;Clients, Effets à recevoir;412;;;241;double-lecture
+4122;Clients - Groupe, Effets à recevoir;412;;;241;double-lecture
+4124;État et Collectivités publiques, Effets à recevoir;412;;;241;double-lecture
+413;CLIENTS, CHEQUES, EFFETS ET AUTRES VALEURS IMPAYES;41;;;241;double-lecture
+4131;Clients, chèques impayés;413;;;241;double-lecture
+4132;Clients, effets impayés;413;;;241;double-lecture
+4133;Clients, cartes de crédit impayées;413;;;241;double-lecture
+4138;Clients, autres valeurs impayées;413;;;241;double-lecture
+414;CRÉANCES SUR CESSIONS COURANTES D'IMMOBILISATIONS;41;;;241;double-lecture
+4141;Créances en compte, immobilisations incorporelles;414;;;241;double-lecture
+4142;Créances en compte, immobilisations corporelles;414;;;241;double-lecture
+4146;Effets à recevoir, immobilisations incorporelles;414;;;241;double-lecture
+4147;Effets à recevoir, immobilisations corporelles;414;;;241;double-lecture
+415;CLIENTS, EFFETS ESCOMPTÉS NON ÉCHUS;41;;;241;double-lecture
+416;CRÉANCES CLIENTS LITIGIEUSES OU DOUTEUSES;41;;;241;double-lecture
+4161;Créances litigieuses;416;;;241;double-lecture
+4162;Créances douteuses;416;;;241;double-lecture
+418;CLIENTS, PRODUITS À RECEVOIR;41;;;242;double-lecture
+4181;Clients, factures à établir;418;;;242;double-lecture
+4186;Clients, intérêts courus;418;;;242;double-lecture
+419;CLIENTS CRÉDITEURS;41;;;242;double-lecture
+4191;Clients, avances et acomptes reçus;419;;;242;double-lecture
+4192;Clients - Groupe, avances et acomptes reçus;419;;;242;double-lecture
+4194;Clients, dettes pour emballages et matériels consignés;419;;;242;double-lecture
+4198;Clients, rabais, remises, ristournes et autres avoirs à accorder;419;;;242;double-lecture
+42;PERSONNEL;;;;242;double-lecture
+421;PERSONNEL, AVANCES ET ACOMPTES;42;;;242;double-lecture
+4211;Personnel, avances;421;;;242;double-lecture
+4212;Personnel, acomptes;421;;;242;double-lecture
+4213;Frais avancés et fournitures au personnel;421;;;242;double-lecture
+422;PERSONNEL, RÉMUNÉRATIONS DUES;42;;;242;double-lecture
+423;PERSONNEL, OPPOSITIONS, SAISIES-ARRÊTS;42;;;242;double-lecture
+4231;Personnel, oppositions;423;;;242;double-lecture
+4232;Personnel, saisies arrêts;423;;;242;double-lecture
+4233;Personnel, avis à tiers détenteur;423;;;242;double-lecture
+424;PERSONNEL, OEUVRES SOCIALES INTERNES;42;;;242;double-lecture
+4241;Assistance médicale;424;;;242;double-lecture
+4242;Allocations familiales;424;;;242;double-lecture
+4245;Organismes sociaux rattachés à l'entité;424;;;242;double-lecture
+4248;Autres œuvres sociales internes;424;;;242;double-lecture
+425;REPRÉSENTANTS DU PERSONNEL;42;;;242;double-lecture
+4251;Délégués du personnel;425;;;242;double-lecture
+4252;Syndicats et Comités d'entreprises, d'Établissement;425;;;242;double-lecture
+4258;Autres représentants du personnel;425;;;242;double-lecture
+426;PERSONNEL, PARTICIPATION AUX BÉNÉFICES ET AU CAPITAL;42;;;242;double-lecture
+4261;Participation aux bénéfices;426;;;242;double-lecture
+4264;Participation au capital;426;;;242;double-lecture
+427;PERSONNEL – DÉPÔTS;42;;;242;double-lecture
+428;PERSONNEL, CHARGES À PAYER ET PRODUITS À RECEVOIR;42;;;242;double-lecture
+4281;Dettes provisionnées pour congés à payer;428;;;242;double-lecture
+4286;Autres Charges à payer;428;;;243;double-lecture
+4287;Produits à recevoir;428;;;243;double-lecture
+43;ORGANISMES SOCIAUX;;;;243;double-lecture
+431;SÉCURITÉ SOCIALE;43;;;243;double-lecture
+4311;Prestations familiales;431;;;243;double-lecture
+4312;Accidents de travail;431;;;243;double-lecture
+4313;Caisse de retraite obligatoire;431;;;243;double-lecture
+4314;Caisse de retraite facultative;431;;;243;double-lecture
+4318;Autres cotisations sociales;431;;;243;double-lecture
+432;CAISSES DE RETRAITE COMPLÉMENTAIRE;43;;;243;double-lecture
+433;AUTRES ORGANISMES SOCIAUX;43;;;243;double-lecture
+4331;Mutuelle;433;;;243;double-lecture
+4332;Assurances Retraite;433;;;243;double-lecture
+4333;Assurances et organismes de santé;433;;;243;double-lecture
+438;ORGANISMES SOCIAUX, CHARGES À PAYER ET PRODUITS À RECEVOIR;43;;;243;double-lecture
+4381;Charges sociales sur gratifications à payer;438;;;243;double-lecture
+4382;Charges sociales sur congés à payer;438;;;243;double-lecture
+4386;Autres charges à payer;438;;;243;double-lecture
+4387;Produits à recevoir;438;;;243;double-lecture
+44;ÉTAT ET COLLECTIVITÉS PUBLIQUES;;;;243;double-lecture
+441;ÉTAT, IMPÔT SUR LES BÉNÉFICES;44;;;243;double-lecture
+442;ÉTAT, AUTRES IMPÔTS ET TAXES;44;;;243;double-lecture
+4421;Impôts et taxes d'Etat;442;;;243;double-lecture
+4422;Impôts et taxes pour les collectivités publiques;442;;;243;double-lecture
+4423;Impôts et taxes recouvrables sur des obligataires;442;;;243;double-lecture
+4424;Impôts et taxes recouvrables sur des associés;442;;;243;double-lecture
+4426;Droits de douane;442;;;243;double-lecture
+4428;Autres impôts et taxes;442;;;243;double-lecture
+443;ÉTAT, T.V.A. FACTURÉE;44;;;243;double-lecture
+4431;T.V.A. facturée sur ventes;443;;;243;double-lecture
+4432;T.V.A. facturée sur prestations de services;443;;;243;double-lecture
+4433;T.V.A. facturée sur travaux;443;;;243;double-lecture
+4434;T.V.A. facturée sur production livrée à soi-même;443;;;243;double-lecture
+4435;T.V.A. sur factures à établir;443;;;243;double-lecture
+444;ÉTAT, T.V.A. DUE OU CRÉDIT DE T.V.A.;44;;;244;double-lecture
+4441;État, T.V.A. due;444;;;244;double-lecture
+4449;État, crédit de T.V.A. à reporter;444;;;244;double-lecture
+445;ÉTAT, T.V.A. RÉCUPÉRABLE;44;;;244;double-lecture
+4451;T.V.A. récupérable sur immobilisations;445;;;244;double-lecture
+4452;T.V.A. récupérable sur achats;445;;;244;double-lecture
+4453;T.V.A. récupérable sur transport;445;;;244;double-lecture
+4454;T.V.A. récupérable sur services extérieurs et autres charges;445;;;244;double-lecture
+4455;T.V.A. récupérable sur factures non parvenues;445;;;244;double-lecture
+4456;T.V.A. transférée par d'autres entités;445;;;244;double-lecture
+446;ÉTAT, AUTRES TAXES SUR LE CHIFFRE D'AFFAIRES;44;;;244;double-lecture
+447;ÉTAT, IMPÔTS RETENUS À LA SOURCE;44;;;244;double-lecture
+4471;Impôt Général sur le revenu;447;;;244;double-lecture
+4472;Impôts sur salaires;447;;;244;double-lecture
+4473;Contribution nationale;447;;;244;double-lecture
+4474;Contribution nationale de solidarité;447;;;244;double-lecture
+4478;Autres impôts et contributions;447;;;244;double-lecture
+448;ÉTAT, CHARGES À PAYER ET PRODUITS À RECEVOIR;44;;;244;double-lecture
+4486;Charges à payer;448;;;244;double-lecture
+4487;Produits à recevoir;448;;;244;double-lecture
+449;ÉTAT, CRÉANCES ET DETTES DIVERSES;44;;;244;double-lecture
+4491;État, obligations cautionnées;449;;;244;double-lecture
+4492;État, avances et acomptes versés sur impôts;449;;;244;double-lecture
+4493;État, fonds de dotation à recevoir;449;;;244;double-lecture
+4494;État, subventions investissement à recevoir;449;;;244;double-lecture
+4495;État, subventions d'exploitation à recevoir;449;;;244;double-lecture
+4496;État, subventions d'équilibre à recevoir;449;;;244;double-lecture
+4497;État avances sur subventions;449;;;244;double-lecture
+4499;État, fonds réglementés provisionnés;449;;;244;double-lecture
+45;ORGANISMES INTERNATIONAUX;;;;244;double-lecture
+451;OPÉRATIONS AVEC LES ORGANISMES AFRICAINS;45;;;244;double-lecture
+452;OPÉRATIONS AVEC LES AUTRES ORGANISMES INTERNATIONAUX;45;;;244;double-lecture
+458;ORGANISMES INTERNATIONAUX, FONDS DE DOTATION ET SUBVENTIONS À RECEVOIR;45;;;244;double-lecture
+4581;Organismes internationaux, fonds de dotation à recevoir;458;;;245;double-lecture
+4582;Organismes internationaux, subventions à recevoir;458;;;245;double-lecture
+46;APPORTEURS, ASSOCIÉS ET GROUPE;;;;245;double-lecture
+461;APPORTEURS, OPÉRATIONS SUR LE CAPITAL;46;;;245;double-lecture
+4611;Apporteurs, apports en nature;461;;;245;double-lecture
+4612;Apporteurs, apports en numéraire;461;;;245;double-lecture
+4613;Apporteurs, capital appelé, non versé;461;;;245;double-lecture
+4614;Apporteurs, compte d'apport, opérations de restructuration (fusion…);461;;;245;double-lecture
+4615;Apporteurs, versements reçus sur augmentation de capital;461;;;245;double-lecture
+4616;Apporteurs, versements anticipés;461;;;245;double-lecture
+4617;Apporteurs défaillants;461;;;245;double-lecture
+4618;Apporteurs, titres à échanger;461;;;245;double-lecture
+4619;Apporteurs, capital à rembourser;461;;;245;double-lecture
+462;ASSOCIÉS, COMPTES COURANTS;46;;;245;double-lecture
+4621;Principal;462;;;245;double-lecture
+4626;Intérêts courus;462;;;245;double-lecture
+463;ASSOCIÉS, OPÉRATIONS FAITES EN COMMUN ET GIE;46;;;245;double-lecture
+4631;Opérations courantes;463;;;245;double-lecture
+4636;Intérêts courus;463;;;245;double-lecture
+465;ASSOCIÉS, DIVIDENDES À PAYER;46;;;245;double-lecture
+466;GROUPE, COMPTES COURANTS;46;;;245;double-lecture
+467;APPORTEURS RESTANT DÛ SUR CAPITAL APPELÉ;46;;;245;double-lecture
+47;DÉBITEURS ET CRÉDITEURS DIVERS;;;;245;double-lecture
+471;DEBITEURS ET CREDITEURS DIVERS;47;;;245;double-lecture
+4711;Débiteurs divers;471;;;245;double-lecture
+4712;Créditeurs divers;471;;;245;double-lecture
+4713;Obligataires;471;;;245;double-lecture
+4715;Rémunérations d'administrateurs;471;;;245;double-lecture
+4716;Compte d'affacturage;471;;;245;double-lecture
+4717;Débiteurs divers - retenues de garantie;471;;;245;double-lecture
+4718;Apport, compte de fusion et opérations assimilées;471;;;245;double-lecture
+4719;Bons de souscription d'actions et d'obligations;471;;;245;double-lecture
+472;CREANCES ET DETTES SUR TITRES DE PLACEMENT;47;;;246;double-lecture
+4721;Créances sur cessions de titres de placement;472;;;246;double-lecture
+4726;Versements restant à effectuer sur titres de placement non libérés;472;;;246;double-lecture
+473;INTERMÉDIAIRES - OPERATIONS FAITES POUR COMPTE DE TIERS;47;;;246;double-lecture
+4731;Mandants;473;;;246;double-lecture
+4732;Mandataires;473;;;246;double-lecture
+4733;Commettants;473;;;246;double-lecture
+4734;Commissionnaires;473;;;246;double-lecture
+4739;Etat, Collectivités publiques, fonds global d'allocation;473;;;246;double-lecture
+474;COMPTE DE RÉPARTITION PERIODIQUE DES CHARGES ET DES PRODUITS;47;;;246;double-lecture
+4746;Compte de répartition périodique des charges;474;;;246;double-lecture
+4747;Compte de répartition périodique des produits;474;;;246;double-lecture
+475;COMPTE TRANSITOIRE, AJUSTEMENT SPECIAL LIE A LA REVISION DU SYSCOHADA;47;;;246;double-lecture
+4751;Compte actif;475;;;246;double-lecture
+4752;Compte passif;475;;;246;double-lecture
+476;CHARGES CONSTATÉES D'AVANCE;47;;;246;double-lecture
+477;PRODUITS CONSTATÉS D'AVANCE;47;;;246;double-lecture
+478;ÉCARTS DE CONVERSION - ACTIF;47;;;246;double-lecture
+4781;Diminution des créances d'exploitation;478;;;246;double-lecture
+4782;Diminution des créances financières;478;;;246;double-lecture
+4783;Augmentation des dettes d'exploitation;478;;;246;double-lecture
+4784;Augmentation des dettes financières;478;;;246;double-lecture
+4786;Différences d'évaluation sur instruments de trésorerie;478;;;246;double-lecture
+4788;Différences compensées par couverture de change;478;;;246;double-lecture
+479;ÉCARTS DE CONVERSION - PASSIF;47;;;246;double-lecture
+4791;Augmentation des créances d'exploitation;479;;;246;double-lecture
+4792;Augmentation des créances financières;479;;;246;double-lecture
+4793;Diminution des dettes d'exploitation;479;;;246;double-lecture
+4794;Diminution des dettes d'exploitation;479;;;246;double-lecture
+4797;Différences d'évaluation sur instruments de trésorerie;479;;;246;double-lecture
+4798;Différences compensées par couverture de change;479;;;246;double-lecture
+48;CRÉANCES ET DETTES HORS ACTIVITÉS ORDINAIRES (HAO);;;;246;double-lecture
+481;FOURNISSEURS D'INVESTISSEMENTS;48;;;246;double-lecture
+4811;Immobilisations incorporelles;481;;;247;double-lecture
+4812;Immobilisations corporelles;481;;;247;double-lecture
+4813;Versements restant à effectuer sur titres de participation et titres immobilisés non libérés;481;;;247;double-lecture
+4816;Réserve de propriété;481;;;247;double-lecture
+4817;Retenues de garantie;481;;;247;double-lecture
+4818;Factures non parvenues;481;;;247;double-lecture
+482;FOURNISSEURS D'INVESTISSEMENTS, EFFETS À PAYER;48;;;247;double-lecture
+4821;Immobilisations incorporelles;482;;;247;double-lecture
+4822;Immobilisations corporelles;482;;;247;double-lecture
+484;AUTRES DETTES HORS ACTIVITES ORDINAIRES (H.A.O.);48;;;247;double-lecture
+485;CRÉANCES SUR CESSIONS D'IMMOBILISATIONS;48;;;247;double-lecture
+4851;En compte, immobilisations incorporelles;485;;;247;double-lecture
+4852;En compte, immobilisations corporelles;485;;;247;double-lecture
+4853;Effets à recevoir, immobilisations incorporelles;485;;;247;double-lecture
+4854;Effets à recevoir, immobilisations corporelles;485;;;247;double-lecture
+4855;Effets escomptés non échus;485;;;247;double-lecture
+4857;Retenues de garantie;485;;;247;double-lecture
+4858;Factures à établir;485;;;247;double-lecture
+488;AUTRES CREANCES HORS ACTIVITÉS ORDINAIRES (H.A.O.);48;;;247;double-lecture
+49;DÉPRÉCIATIONS ETPROVISIONS POUR RISQUES A COURT TERME (TIERS);;;;247;double-lecture
+490;DÉPRÉCIATIONS DES COMPTES FOURNISSEURS;49;;;247;double-lecture
+491;DÉPRÉCIATIONS DES COMPTES CLIENTS;49;;;247;double-lecture
+4911;Créances litigieuses;491;;;247;double-lecture
+4912;Créances douteuses;491;;;247;double-lecture
+492;DÉPRÉCIATIONS DES COMPTES PERSONNEL;49;;;247;double-lecture
+493;DÉPRÉCIATIONS DES COMPTES ORGANISMES SOCIAUX;49;;;247;double-lecture
+494;DÉPRÉCIATIONS DES COMPTES ÉTAT ET COLLECTIVITÉS PUBLIQUES;49;;;247;double-lecture
+495;DÉPRÉCIATIONS DES COMPTES ORGANISMES INTERNATIONAUX;49;;;247;double-lecture
+496;DÉPRÉCIATIONS DES COMPTES APPORTEURS ASSOCIÉS ET GROUPE;49;;;248;double-lecture
+4962;Associés, comptes courants;496;;;248;double-lecture
+4963;Associés, opérations faites en commun;496;;;248;double-lecture
+4966;Groupe, comptes courants;496;;;248;double-lecture
+497;DÉPRÉCIATIONS DES COMPTES DÉBITEURS DIVERS;49;;;248;double-lecture
+498;DÉPRÉCIATIONS DES COMPTES DE CRÉANCES H.A.O.;49;;;248;double-lecture
+4985;Créances sur cessions d'immobilisations;498;;;248;double-lecture
+4986;Créances sur cessions de titres de placement;498;;;248;double-lecture
+4988;Autres créances H.A.O.;498;;;248;double-lecture
+499;PROVISIONS POUR RISQUES À COURT TERME;49;;;248;double-lecture
+4991;sur opérations d'exploitation;499;;;248;double-lecture
+4997;sur opérations financières;499;;;248;double-lecture
+4998;sur opérations H.A.O.;499;;;248;double-lecture
+50;TITRES DE PLACEMENT;;;;249;double-lecture
+501;TITRES DU TRÉSOR ET BONS DE CAISSE À COURT TERME;50;;;249;double-lecture
+5011;Titres du Trésor à court terme;501;;;249;double-lecture
+5012;Titres d'organismes financiers;501;;;249;double-lecture
+5013;Bons de caisse à court terme;501;;;249;double-lecture
+5016;Frais d'acquisition des titres de trésor et bons de caisse;501;;;249;double-lecture
+502;ACTIONS;50;;;249;double-lecture
+5021;Actions ou parts propres;502;;;249;double-lecture
+5022;Actions cotées;502;;;249;double-lecture
+5023;Actions non cotées;502;;;249;double-lecture
+5024;"Actions démembrées (certificats d'investissement ; droits de vote)";502;;;249;double-lecture
+5025;Autres actions;502;;;249;double-lecture
+5026;Frais d'acquisition des actions;502;;;249;double-lecture
+503;OBLIGATIONS;50;;;249;double-lecture
+5031;Obligations émises par la société et rachetées par elle;503;;;249;double-lecture
+5032;Obligations cotées;503;;;249;double-lecture
+5033;Obligations non cotées;503;;;249;double-lecture
+5035;Autres obligations;503;;;249;double-lecture
+5036;Frais d'acquisition des obligations;503;;;249;double-lecture
+504;BONS DE SOUSCRIPTION;50;;;249;double-lecture
+5042;Bons de souscription d'actions;504;;;249;double-lecture
+5043;Bons de souscription d'obligations;504;;;249;double-lecture
+505;TITRES NÉGOCIABLES HORS REGION;50;;;250;double-lecture
+506;INTÉRÊTS COURUS;50;;;250;double-lecture
+5061;Titres du Trésor et bons de caisse à court terme;506;;;250;double-lecture
+5062;Actions;506;;;250;double-lecture
+5063;Obligations;506;;;250;double-lecture
+508;AUTRES TITRES DE PLACEMENT ET CREANCES ASSIMILEES;50;;;250;double-lecture
+51;VALEURS À ENCAISSER;;;;250;double-lecture
+511;EFFETS À ENCAISSER;51;;;250;double-lecture
+512;EFFETS À L'ENCAISSEMENT;51;;;250;double-lecture
+513;CHÈQUES À ENCAISSER;51;;;250;double-lecture
+514;CHÈQUES À L'ENCAISSEMENT;51;;;250;double-lecture
+515;CARTES DE CRÉDIT À ENCAISSER;51;;;250;double-lecture
+518;AUTRES VALEURS À L'ENCAISSEMENT;51;;;250;double-lecture
+5181;Warrants;518;;;250;double-lecture
+5182;Billets de fonds;518;;;250;double-lecture
+5185;Chèques de voyage;518;;;250;double-lecture
+5186;Coupons échus;518;;;250;double-lecture
+5187;Intérêts échus des obligations;518;;;250;double-lecture
+52;BANQUES;;;;250;double-lecture
+521;BANQUES LOCALES;52;;;250;double-lecture
+5211;Banques en monnaie nationale;521;;;250;double-lecture
+5215;Banques en devises;521;;;250;double-lecture
+522;BANQUES AUTRES ÉTATS REGION;52;;;250;double-lecture
+523;BANQUES AUTRES ETATS ZONE MONETAIRE;52;;;250;double-lecture
+524;BANQUES HORS ZONE MONETAIRE;52;;;250;double-lecture
+525;BANQUES DEPOT A TERME;52;;;250;double-lecture
+526;BANQUES, INTERETS COURUS;52;;;251;double-lecture
+5261;Banque, intérêts courus charges à payer;526;;;251;double-lecture
+5267;Banque, intérêts courus produits à recevoir;526;;;251;double-lecture
+53;ÉTABLISSEMENTS FINANCIERS ET ASSIMILÉS;;;;251;double-lecture
+531;CHÈQUES POSTAUX;53;;;251;double-lecture
+532;TRÉSOR;53;;;251;double-lecture
+533;SOCIÉTÉS DE GESTION ET D'INTERMÉDIATION (S.G.I.);53;;;251;double-lecture
+536;ETABLISSEMENTS FINANCIERS, INTERETS COURUS;53;;;251;double-lecture
+538;AUTRES ORGANISMES FINANCIERS;53;;;251;double-lecture
+54;INSTRUMENTS DE TRÉSORERIE;;;;251;double-lecture
+541;OPTIONS DE TAUX D'INTÉRÊT;54;;;251;double-lecture
+542;OPTIONS DE TAUX DE CHANGE;54;;;251;double-lecture
+543;OPTIONS DE TAUX BOURSIERS;54;;;251;double-lecture
+544;INSTRUMENTS DE MARCHÉS À TERME;54;;;251;double-lecture
+545;AVOIRS D'OR ET AUTRES MÉTAUX PRÉCIEUX;54;;;251;double-lecture
+55;INSTRUMENTS DE MONNAIE ELECTRONIQUE;;;;251;double-lecture
+551;MONNAIE ELECTRONIQUE - CARTE CARBURANT;55;;;251;double-lecture
+552;MONNAIE ELECTRONIQUE - TELEPHONE PORTABLE;55;;;251;double-lecture
+553;MONNAIE ELECTRONIQUE - CARTE PEAGE;55;;;251;double-lecture
+554;PORTE -MONNAIE ELECTRONIQUE;55;;;251;double-lecture
+558;AUTRES INSTRUMENTS MONNAIES ELECTRONIQUES;55;;;251;double-lecture
+56;BANQUES, CRÉDITS DE TRÉSORERIE ET D'ESCOMPTE;;;;252;double-lecture
+561;CRÉDITS DE TRÉSORERIE;56;;;252;double-lecture
+564;ESCOMPTE DE CRÉDITS DE CAMPAGNE;56;;;252;double-lecture
+565;ESCOMPTE DE CRÉDITS ORDINAIRES;56;;;252;double-lecture
+566;BANQUES, CREDITS DE TRESORERIE, INTERETS COURUS;56;;;252;double-lecture
+57;CAISSE;;;;252;double-lecture
+571;CAISSE SIÈGE SOCIAL;57;;;252;double-lecture
+5711;Caisse en monnaie nationale;571;;;252;double-lecture
+5712;Caisse en devises;571;;;252;double-lecture
+572;CAISSE SUCCURSALE A;57;;;252;double-lecture
+5721;en monnaie nationale;572;;;252;double-lecture
+5722;en devises;572;;;252;double-lecture
+573;CAISSE SUCCURSALE B;57;;;252;double-lecture
+5731;en monnaie nationale;573;;;252;double-lecture
+5732;en devises;573;;;252;double-lecture
+58;RÉGIES D'AVANCES, ACCRÉDITIFS ET VIREMENTS INTERNES;;;;252;double-lecture
+581;RÉGIES D'AVANCE;58;;;252;double-lecture
+582;ACCRÉDITIFS;58;;;252;double-lecture
+585;VIREMENTS DE FONDS;58;;;252;double-lecture
+588;AUTRES VIREMENTS INTERNES;58;;;252;double-lecture
+59;DÉPRÉCIATIONS ET PROVISIONS POUR RISQUE A COURT TERME;;;;252;double-lecture
+590;DÉPRÉCIATIONS DES TITRES DE PLACEMENT;59;;;252;double-lecture
+591;DÉPRÉCIATIONS DES TITRES ET VALEURS À ENCAISSER;59;;;252;double-lecture
+592;DÉPRÉCIATIONS DES COMPTES BANQUES;59;;;252;double-lecture
+593;DÉPRÉCIATIONS DES COMPTES ÉTABLISSEMENTS FINANCIERS ET ASSIMILÉS;59;;;252;double-lecture
+594;DÉPRÉCIATIONS DES COMPTES D'INSTRUMENTS DE TRÉSORERIE;59;;;252;double-lecture
+599;PROVISIONS POUR RISQUE A COURT TERME À CARACTÈRE FINANCIER;59;;;252;double-lecture
+60;ACHATS ET VARIATIONS DE STOCKS;;;;253;double-lecture
+601;ACHATS DE MARCHANDISES;60;;;253;double-lecture
+6011;dans la Région;601;;;253;double-lecture
+6012;hors Région;601;;;253;double-lecture
+6013;aux entités du groupe dans la Région;601;;;253;double-lecture
+6014;aux entités du groupe hors Région;601;;;253;double-lecture
+6015;frais sur achats;601;;;253;double-lecture
+6019;Rabais, Remises et Ristournes obtenus (non ventilés);601;;;253;double-lecture
+602;ACHATS DE MATIÈRES PREMIÈRES ET FOURNITURES LIÉES;60;;;253;double-lecture
+6021;dans la Région;602;;;253;double-lecture
+6022;hors Région;602;;;253;double-lecture
+6023;aux entités du groupe dans la Région;602;;;253;double-lecture
+6024;aux entités du groupe hors Région;602;;;253;double-lecture
+6025;frais sur achats;602;;;253;double-lecture
+6029;Rabais, Remises et Ristournes obtenus (non ventilés);602;;;253;double-lecture
+603;VARIATIONS DES STOCKS DE BIENS ACHETÉS;60;;;253;double-lecture
+6031;Variations des stocks de marchandises;603;;;253;double-lecture
+6032;Variations des stocks de matières premières et fournitures liées;603;;;253;double-lecture
+6033;Variations des stocks d'autres approvisionnements;603;;;254;double-lecture
+604;ACHATS STOCKÉS DE MATIÈRES ET FOURNITURES CONSOMMABLES;60;;;254;double-lecture
+6041;Matières consommables;604;;;254;double-lecture
+6042;Matières combustibles;604;;;254;double-lecture
+6043;Produits d'entretien;604;;;254;double-lecture
+6044;Fournitures d'atelier et d'usine;604;;;254;double-lecture
+6045;Frais sur achats;604;;;254;double-lecture
+6046;Fournitures de magasin;604;;;254;double-lecture
+6047;Fournitures de bureau;604;;;254;double-lecture
+6049;Rabais, Remises et Ristournes obtenus (non ventilés);604;;;254;double-lecture
+605;AUTRES ACHATS;60;;;254;double-lecture
+6051;Fournitures non stockables -Eau;605;;;254;double-lecture
+6052;Fournitures non stockables - Electricité;605;;;254;double-lecture
+6053;Fournitures non stockables – Autres énergies;605;;;254;double-lecture
+6054;Fournitures d'entretien non stockables;605;;;254;double-lecture
+6055;Fournitures de bureau non stockables;605;;;254;double-lecture
+6056;Achats de petit matériel et outillage;605;;;254;double-lecture
+6057;Achats d'études et prestations de services;605;;;254;double-lecture
+6058;Achats de travaux, matériels et équipements;605;;;254;double-lecture
+6059;Rabais, Remises et Ristournes obtenus (non ventilés);605;;;254;double-lecture
+608;ACHATS D'EMBALLAGES;60;;;254;double-lecture
+6081;Emballages perdus;608;;;254;double-lecture
+6082;Emballages récupérables non identifiables;608;;;254;double-lecture
+6083;Emballages à usage mixte;608;;;254;double-lecture
+6085;Frais sur achats;608;;;254;double-lecture
+6089;Rabais, Remises et Ristournes obtenus (non ventilés);608;;;254;arbitrage
+61;TRANSPORTS;;;;255;double-lecture
+612;TRANSPORTS SUR VENTES;61;;;255;double-lecture
+613;TRANSPORTS POUR LE COMPTE DE TIERS;61;;;255;double-lecture
+614;TRANSPORTS DU PERSONNEL;61;;;255;double-lecture
+616;TRANSPORTS DE PLIS;61;;;255;double-lecture
+618;AUTRES FRAIS DE TRANSPORT;61;;;255;double-lecture
+6181;Voyages et déplacements;618;;;255;double-lecture
+6182;Transports entre établissements ou chantiers;618;;;255;double-lecture
+6183;Transports administratifs;618;;;255;double-lecture
+62;SERVICES EXTÉRIEURS;;;;255;double-lecture
+621;SOUS-TRAITANCE GÉNÉRALE;62;;;255;double-lecture
+622;LOCATIONS, CHARGES LOCATIVES;62;;;255;double-lecture
+6221;Locations de terrains;622;;;255;double-lecture
+6222;Locations de bâtiments;622;;;255;double-lecture
+6223;Locations de matériels et outillages;622;;;255;double-lecture
+6224;Malis sur emballages;622;;;255;double-lecture
+6225;Locations d'emballages;622;;;255;double-lecture
+6226;Fermages et loyers du foncier;622;;;255;double-lecture
+6228;Locations et charges locatives diverses;622;;;255;double-lecture
+623;REDEVANCES DE LOCATION ACQUISITION;62;;;255;double-lecture
+6232;Crédit-bail immobilier;623;;;255;double-lecture
+6233;Crédit-bail mobilier;623;;;255;double-lecture
+6234;Location vente;623;;;255;double-lecture
+6238;Autres contrats de location acquisition;623;;;255;double-lecture
+624;ENTRETIEN, RÉPARATIONS, REMISE EN ETAT ET MAINTENANCE;62;;;255;double-lecture
+6241;Entretien et réparations des biens immobiliers;624;;;255;double-lecture
+6242;Entretien et réparations des biens mobiliers;624;;;255;double-lecture
+6243;Maintenance;624;;;255;double-lecture
+6244;Charges de démantèlement et remise en état;624;;;255;double-lecture
+6248;Autres entretiens et réparations;624;;;255;double-lecture
+625;PRIMES D'ASSURANCE;62;;;256;double-lecture
+6251;Assurances multirisques;625;;;256;double-lecture
+6252;Assurances matériel de transport;625;;;256;double-lecture
+6253;Assurances risques d'exploitation;625;;;256;double-lecture
+6254;Assurances responsabilité du producteur;625;;;256;double-lecture
+6255;Assurances insolvabilité clients;625;;;256;double-lecture
+6257;Assurances transport sur ventes;625;;;256;double-lecture
+6258;Autres primes d'assurances;625;;;256;double-lecture
+626;ÉTUDES, RECHERCHES ET DOCUMENTATION;62;;;256;double-lecture
+6261;Études et recherches;626;;;256;double-lecture
+6265;Documentation générale;626;;;256;double-lecture
+6266;Documentation technique;626;;;256;double-lecture
+627;PUBLICITÉ, PUBLICATIONS, RELATIONS PUBLIQUES;62;;;256;double-lecture
+6271;Annonces, insertions;627;;;256;double-lecture
+6272;Catalogues, imprimés publicitaires;627;;;256;double-lecture
+6273;Échantillons;627;;;256;double-lecture
+6274;Foires et expositions;627;;;256;double-lecture
+6275;Publications;627;;;256;double-lecture
+6276;Cadeaux à la clientèle;627;;;256;double-lecture
+6277;Frais de colloques, séminaires, conférences;627;;;256;double-lecture
+6278;Autres charges de publicité et relations publiques;627;;;256;double-lecture
+628;FRAIS DE TÉLÉCOMMUNICATIONS;62;;;256;double-lecture
+6281;Frais de téléphone;628;;;256;double-lecture
+6282;Frais de télex;628;;;256;double-lecture
+6283;Frais de télécopie;628;;;256;double-lecture
+6288;Autres frais de télécommunications;628;;;256;double-lecture
+63;AUTRES SERVICES EXTÉRIEURS;;;;256;double-lecture
+631;FRAIS BANCAIRES;63;;;256;double-lecture
+6311;Frais sur titres (vente, garde);631;;;256;double-lecture
+6312;Frais sur effets;631;;;256;double-lecture
+6313;Location de coffres;631;;;256;double-lecture
+6314;Commissions d'affacturage;631;;;256;double-lecture
+6315;Commissions sur cartes de crédit;631;;;256;double-lecture
+6316;Frais d'émission d'emprunts;631;;;256;double-lecture
+6317;Frais sur instruments monnaie électronique;631;;;256;double-lecture
+6318;Autres frais bancaires;631;;;256;double-lecture
+632;RÉMUNÉRATIONS D'INTERMÉDIAIRES ET DE CONSEILS;63;;;257;double-lecture
+6322;Commissions et courtages sur ventes;632;;;257;double-lecture
+6324;Honoraires des professions règlementées;632;;;257;double-lecture
+6325;Frais d'actes et de contentieux;632;;;257;double-lecture
+6326;Rémunérations d'affacturage;632;;;257;double-lecture
+6327;Rémunérations des autres prestataires de services;632;;;257;double-lecture
+6328;Divers frais;632;;;257;double-lecture
+633;FRAIS DE FORMATION DU PERSONNEL;63;;;257;double-lecture
+634;REDEVANCES POUR BREVETS, LICENCES, LOGICIELS, CONCESSIONS ET DROITS ET VALEURS SIMILAIRES;63;;;257;double-lecture
+6342;Redevances pour brevets, licences;634;;;257;double-lecture
+6343;Redevances pour logiciels;634;;;257;double-lecture
+6344;Redevances pour marques;634;;;257;double-lecture
+6345;Redevances pour sites internet;634;;;257;double-lecture
+6346;Redevances pour concessions, droits et valeurs similaires;634;;;257;double-lecture
+635;COTISATIONS;63;;;257;double-lecture
+6351;Cotisations;635;;;257;double-lecture
+6358;Concours divers;635;;;257;double-lecture
+637;RÉMUNÉRATIONS DE PERSONNEL EXTÉRIEUR À L'ENTITE;63;;;257;double-lecture
+6371;Personnel intérimaire;637;;;257;double-lecture
+6372;Personnel détaché ou prêté à l'entité;637;;;257;double-lecture
+638;AUTRES CHARGES EXTERNES;63;;;257;double-lecture
+6381;Frais de recrutement du personnel;638;;;257;double-lecture
+6382;Frais de déménagement;638;;;257;double-lecture
+6383;Réceptions;638;;;257;double-lecture
+6384;Missions;638;;;257;double-lecture
+6385;Charges de copropriété;638;;;257;double-lecture
+64;IMPÔTS ET TAXES;;;;257;double-lecture
+641;IMPÔTS ET TAXES DIRECTS;64;;;257;double-lecture
+6411;Impôts fonciers et taxes annexes;641;;;257;double-lecture
+6412;Patentes, licences et taxes annexes;641;;;257;double-lecture
+6413;Taxes sur appointements et salaires;641;;;257;double-lecture
+6414;Taxes d'apprentissage;641;;;257;double-lecture
+6415;Formation professionnelle continue;641;;;257;double-lecture
+6418;Autres impôts et taxes directs;641;;;257;double-lecture
+645;IMPÔTS ET TAXES INDIRECTS;64;;;258;double-lecture
+646;DROITS D'ENREGISTREMENT;64;;;258;double-lecture
+6461;Droits de mutation;646;;;258;double-lecture
+6462;Droits de timbre;646;;;258;double-lecture
+6463;Taxes sur les véhicules de société;646;;;258;double-lecture
+6464;Vignettes;646;;;258;double-lecture
+6468;Autres droits;646;;;258;double-lecture
+647;PENALITES, AMENDES FISCALES;64;;;258;double-lecture
+6471;Pénalités d'assiette, impôts directs;647;;;258;double-lecture
+6472;Pénalités d'assiette, impôts indirects;647;;;258;double-lecture
+6473;Pénalités de recouvrement, impôts directs;647;;;258;double-lecture
+6474;Pénalités de recouvrement, impôts indirects;647;;;258;double-lecture
+6478;Autres pénalités et amendes fiscales;647;;;258;double-lecture
+648;AUTRES IMPÔTS ET TAXES;64;;;258;double-lecture
+65;AUTRES CHARGES;;;;258;double-lecture
+651;PERTES SUR CRÉANCES CLIENTS ET AUTRES DÉBITEURS;65;;;258;double-lecture
+6511;Clients;651;;;258;double-lecture
+6515;Autres débiteurs;651;;;258;double-lecture
+652;QUOTE-PART DE RÉSULTAT SUR OPÉRATIONS FAITES EN COMMUN;65;;;258;double-lecture
+6521;Quote-part transférée de bénéfices (comptabilité du gérant);652;;;258;double-lecture
+6525;Pertes imputées par transfert (comptabilité des associés non gérants);652;;;258;double-lecture
+654;VALEURS COMPTABLES DES CESSIONS COURANTES D'IMMOBILISATIONS;65;;;258;double-lecture
+6541;Immobilisations incorporelles;654;;;258;double-lecture
+6542;Immobilisations corporelles;654;;;258;double-lecture
+656;PERTE DE CHANGE SUR CREANCES ET DETTES COMMERCIALE;65;;;258;double-lecture
+657;PENALITES ET AMENDES PENALES;65;;;258;double-lecture
+658;CHARGES DIVERSES;65;;;258;double-lecture
+6581;Indemnités de fonction et autres rémunérations d'administrateurs;658;;;258;double-lecture
+6582;Dons;658;;;258;double-lecture
+6583;Mécénat;658;;;258;double-lecture
+6588;Autres charges diverses;658;;;258;double-lecture
+659;CHARGES POUR DÉPRÉCIATIONS ET PROVISIONS POUR RISQUES A COURT TERME D'EXPLOITATION;65;;;259;double-lecture
+6591;sur risques à court terme;659;;;259;double-lecture
+6593;sur stocks;659;;;259;double-lecture
+6594;sur créances;659;;;259;double-lecture
+6598;Autres charges pour dépréciations et provisions pour risques à court terme;659;;;259;double-lecture
+66;CHARGES DE PERSONNEL;;;;259;double-lecture
+661;RÉMUNÉRATIONS DIRECTES VERSÉES AU PERSONNEL NATIONAL;66;;;259;double-lecture
+6611;Appointements salaires et commissions;661;;;259;double-lecture
+6612;Primes et gratifications;661;;;259;double-lecture
+6613;Congés payés;661;;;259;double-lecture
+6614;Indemnités de préavis, de licenciement et de recherche d'embauche;661;;;259;double-lecture
+6615;Indemnités de maladie versées aux travailleurs;661;;;259;double-lecture
+6616;Supplément familial;661;;;259;double-lecture
+6617;Avantages en nature;661;;;259;double-lecture
+6618;Autres rémunérations directes;661;;;259;double-lecture
+662;RÉMUNÉRATIONS DIRECTES VERSÉES AU PERSONNEL NON NATIONAL;66;;;259;double-lecture
+6621;Appointements salaires et commissions;662;;;259;double-lecture
+6622;Primes et gratifications;662;;;259;double-lecture
+6623;Congés payés;662;;;259;double-lecture
+6624;Indemnités de préavis, de licenciement et de recherche d'embauche;662;;;259;double-lecture
+6625;Indemnités de maladie versées aux travailleurs;662;;;259;double-lecture
+6626;Supplément familial;662;;;259;double-lecture
+6627;Avantages en nature;662;;;259;double-lecture
+6628;Autres rémunérations directes;662;;;259;double-lecture
+663;INDEMNITÉS FORFAITAIRES VERSÉES AU PERSONNEL;66;;;259;double-lecture
+6631;Indemnités de logement;663;;;259;double-lecture
+6632;Indemnités de représentation;663;;;259;double-lecture
+6633;Indemnités d'expatriation;663;;;259;double-lecture
+6634;Indemnités de transport;663;;;259;double-lecture
+6638;Autres indemnités et avantages divers;663;;;259;double-lecture
+664;CHARGES SOCIALES;66;;;259;double-lecture
+6641;Charges sociales sur rémunération du personnel national;664;;;259;double-lecture
+6642;Charges sociales sur rémunération du personnel non national;664;;;259;double-lecture
+666;RÉMUNÉRATIONS ET CHARGES SOCIALES DE L'EXPLOITANT INDIVIDUEL;66;;;259;double-lecture
+6661;Rémunération du travail de l'exploitant;666;;;259;double-lecture
+6662;Charges sociales;666;;;260;double-lecture
+667;RÉMUNÉRATION TRANSFÉRÉE DE PERSONNEL EXTÉRIEUR;66;;;260;double-lecture
+6671;Personnel intérimaire;667;;;260;double-lecture
+6672;Personnel détaché ou prêté à l'entité;667;;;260;double-lecture
+668;AUTRES CHARGES SOCIALES;66;;;260;double-lecture
+6681;Versements aux Syndicats et Comités d'entreprise, d'établissement;668;;;260;double-lecture
+6682;Versements aux Comités d'hygiène et de sécurité;668;;;260;double-lecture
+6683;Versements et contributions aux autres œuvres sociales;668;;;260;double-lecture
+6684;Médecine du travail et pharmacie;668;;;260;double-lecture
+6685;Assurances et organismes de santé;668;;;260;double-lecture
+6686;Assurances retraite et fonds de pension;668;;;260;double-lecture
+6687;Majorations et pénalités sociales;668;;;260;double-lecture
+6688;Charges sociales diverses;668;;;260;double-lecture
+67;FRAIS FINANCIERS ET CHARGES ASSIMILÉES;;;;260;double-lecture
+671;INTÉRÊTS DES EMPRUNTS;67;;;260;double-lecture
+6711;Emprunts obligataires;671;;;260;double-lecture
+6712;Emprunts auprès des établissements de crédit;671;;;260;double-lecture
+6713;Dettes liées à des participations;671;;;260;double-lecture
+6714;Primes de remboursement des obligations;671;;;260;double-lecture
+672;INTÉRÊTS DANS LOYERS DE LOCATION ACQUISITION;67;;;260;double-lecture
+6722;Intérêts dans loyers de location acquisition/crédit-bail immobilier;672;;;260;double-lecture
+6723;Intérêts dans loyers de location acquisition/crédit-bail mobilier;672;;;260;double-lecture
+6724;Intérêts dans loyers de location acquisition/location-vente;672;;;260;double-lecture
+6728;Intérêts dans loyers des autres locations acquisition;672;;;260;double-lecture
+673;ESCOMPTES ACCORDÉS;67;;;260;double-lecture
+674;AUTRES INTÉRÊTS;67;;;260;double-lecture
+6741;Avances reçues et dépôts créditeurs;674;;;260;double-lecture
+6742;Comptes courants bloqués;674;;;260;double-lecture
+6743;Intérêts sur obligations cautionnées;674;;;260;double-lecture
+6744;Intérêts sur dettes commerciales;674;;;260;double-lecture
+6745;Intérêts bancaires et sur opérations de financement (escompte…);674;;;260;double-lecture
+6748;Intérêts sur dettes diverses;674;;;260;double-lecture
+675;ESCOMPTES DES EFFETS DE COMMERCE;67;;;260;double-lecture
+676;PERTES DE CHANGE FINANCIERES;67;;;260;double-lecture
+677;PERTES SUR TITRES DE PLACEMENT;67;;;261;double-lecture
+6771;Pertes sur cessions de titres de placement;677;;;261;double-lecture
+6772;Malis provenant d'attribution gratuite d'actions au personnel salarié et aux dirigeants;677;;;261;double-lecture
+678;PERTES ET CHARGES SUR RISQUES FINANCIERS;67;;;261;double-lecture
+6781;sur rentes viagères;678;;;261;double-lecture
+6782;sur opérations financières;678;;;261;double-lecture
+6784;sur instruments de trésorerie;678;;;261;double-lecture
+679;CHARGES POUR DEPRECIATIONS ET PROVISIONS POUR RISQUES A COURT TERME FINANCIÈRES;67;;;261;double-lecture
+6791;sur risques financiers;679;;;261;double-lecture
+6795;sur titres de placement;679;;;261;double-lecture
+6798;Autres charges pour dépréciations et provisions pour risques à court terme financières;679;;;261;double-lecture
+68;DOTATIONS AUX AMORTISSEMENTS;;;;261;double-lecture
+681;DOTATIONS AUX AMORTISSEMENTS D'EXPLOITATION;68;;;261;double-lecture
+6812;Dotations aux amortissements des immobilisations incorporelles;681;;;261;double-lecture
+6813;Dotations aux amortissements des immobilisations corporelles;681;;;261;double-lecture
+69;DOTATIONS AUX PROVISIONS ET AUX DÉPRÉCIATIONS;;;;261;double-lecture
+691;DOTATIONS AUX PROVISIONS ET AUX DEPRECIATIONS D'EXPLOITATION;69;;;261;double-lecture
+6911;Dotations aux provisions pour risques et charges;691;;;261;double-lecture
+6913;Dotations aux dépréciations des immobilisations incorporelles;691;;;261;double-lecture
+6914;Dotations aux dépréciations des immobilisations corporelles;691;;;261;double-lecture
+697;DOTATIONS AUX PROVISIONS ET AUX DEPRECIATIONS FINANCIÈRES;69;;;261;double-lecture
+6971;Dotations aux provisions pour risques et charges;697;;;261;double-lecture
+6972;Dotations aux dépréciations des immobilisations financières;697;;;261;double-lecture
+70;VENTES;;;;262;double-lecture
+701;VENTES DE MARCHANDISES;70;;;262;double-lecture
+7011;dans la Région;701;;;262;double-lecture
+7012;hors Région;701;;;262;double-lecture
+7013;Aux entités du groupe dans la Région;701;;;262;double-lecture
+7014;aux entités du groupe hors Région;701;;;262;double-lecture
+7015;sur internet;701;;;262;double-lecture
+7019;Rabais, remises, ristournes accordés (non ventilés);701;;;262;double-lecture
+702;VENTES DE PRODUITS FINIS;70;;;262;double-lecture
+7021;dans la Région;702;;;262;double-lecture
+7022;hors Région;702;;;262;double-lecture
+7023;aux entités du groupe dans la Région;702;;;262;double-lecture
+7024;aux entités du groupe hors Région;702;;;262;double-lecture
+7025;sur internet;702;;;262;double-lecture
+7029;Rabais, remises, ristournes accordés (non ventilés);702;;;262;double-lecture
+703;VENTES DE PRODUITS INTERMÉDIAIRES;70;;;262;double-lecture
+7031;dans la Région;703;;;262;double-lecture
+7032;hors Région;703;;;262;double-lecture
+7033;aux entités du groupe dans la Région;703;;;262;double-lecture
+7034;aux entités du groupe hors Région;703;;;262;double-lecture
+7035;sur internet;703;;;262;double-lecture
+7039;Rabais, remises, ristournes accordés (non ventilés);703;;;262;double-lecture
+704;VENTES DE PRODUITS RÉSIDUELS;70;;;263;double-lecture
+7041;dans la Région;704;;;263;double-lecture
+7042;hors Région;704;;;263;double-lecture
+7043;aux entités du groupe dans la Région;704;;;263;double-lecture
+7044;aux entités du groupe hors Région;704;;;263;double-lecture
+7045;sur internet;704;;;263;double-lecture
+7049;Rabais, remises, ristournes accordés (non ventilés);704;;;263;double-lecture
+705;TRAVAUX FACTURÉS;70;;;263;double-lecture
+7051;dans la Région;705;;;263;double-lecture
+7052;hors Région;705;;;263;double-lecture
+7053;aux entités du groupe dans la Région;705;;;263;double-lecture
+7054;aux entités du groupe hors Région;705;;;263;double-lecture
+7055;sur internet;705;;;263;double-lecture
+7059;Rabais, remises, ristournes accordés (non ventilés);705;;;263;double-lecture
+706;SERVICES VENDUS;70;;;263;double-lecture
+7061;dans la Région;706;;;263;double-lecture
+7062;hors Région;706;;;263;double-lecture
+7063;aux entités du groupe dans la Région;706;;;263;double-lecture
+7064;aux entités du groupe hors Région;706;;;263;double-lecture
+7065;sur internet;706;;;263;double-lecture
+7069;Rabais, remises, ristournes accordés (non ventilés);706;;;263;double-lecture
+707;PRODUITS ACCESSOIRES;70;;;263;double-lecture
+7071;Ports, emballages perdus et autres frais facturés;707;;;263;double-lecture
+7072;Commissions et courtages;707;;;263;double-lecture
+7073;Locations;707;;;263;double-lecture
+7074;Bonis sur reprises et cessions d'emballages;707;;;263;double-lecture
+7075;Mise à disposition de personnel;707;;;263;double-lecture
+7076;Redevances pour brevets, logiciels, marques et droits similaires;707;;;263;double-lecture
+7077;Services exploités dans l'intérêt du personnel;707;;;263;double-lecture
+7078;Autres produits accessoires;707;;;263;double-lecture
+71;SUBVENTIONS D'EXPLOITATION;;;;264;double-lecture
+711;SUR PRODUITS À L'EXPORTATION;71;;;264;double-lecture
+712;SUR PRODUITS À L'IMPORTATION;71;;;264;double-lecture
+713;SUR PRODUITS DE PÉRÉQUATION;71;;;264;double-lecture
+714;INDEMNITES ET SUBVENTIONS D'EXPLOITATION (entité agricole);71;;;264;double-lecture
+718;AUTRES SUBVENTIONS D'EXPLOITATION;71;;;264;double-lecture
+7181;Versées par l'État et les collectivités publiques;718;;;264;double-lecture
+7182;Versées par les organismes internationaux;718;;;264;double-lecture
+7183;Versées par des tiers;718;;;264;double-lecture
+72;PRODUCTION IMMOBILISÉE;;;;264;double-lecture
+721;IMMOBILISATIONS INCORPORELLES;72;;;264;double-lecture
+722;IMMOBILISATIONS CORPORELLES;72;;;264;double-lecture
+7221;immobilisations corporelles (hors actifs biologiques);722;;;264;double-lecture
+7222;immobilisations corporelles (actifs biologiques);722;;;264;double-lecture
+724;PRODUCTION AUTO-CONSOMMEE;72;;;264;double-lecture
+726;IMMOBILISATIONS FINANCIÈRES;72;;;264;double-lecture
+73;VARIATIONS DES STOCKS DE BIENS ET DE SERVICES PRODUITS;;;;264;double-lecture
+734;VARIATIONS DES STOCKS DE PRODUITS EN COURS;73;;;264;double-lecture
+7341;Produits en cours;734;;;264;double-lecture
+7342;Travaux en cours;734;;;264;double-lecture
+735;VARIATIONS DES EN-COURS DE SERVICES;73;;;264;double-lecture
+7351;Études en cours;735;;;264;double-lecture
+7352;Prestations de services en cours;735;;;264;double-lecture
+736;VARIATIONS DES STOCKS DE PRODUITS FINIS;73;;;264;double-lecture
+737;VARIATIONS DES STOCKS DE PRODUITS INTERMÉDIAIRES ET RÉSIDUELS;73;;;264;double-lecture
+7371;Produits intermédiaires;737;;;264;double-lecture
+7372;Produits résiduels;737;;;264;double-lecture
+75;AUTRES PRODUITS;;;;265;double-lecture
+751;PROFITS SUR CREANCES CLIENTS ET AUTRES DEBITEURS;75;;;265;double-lecture
+752;QUOTE-PART DE RÉSULTAT SUR OPÉRATIONS FAITES EN COMMUN;75;;;265;double-lecture
+7521;Quote-part transférée de pertes (comptabilité du gérant);752;;;265;double-lecture
+7525;Bénéfices attribués par transfert (comptabilité des associés non gérants);752;;;265;double-lecture
+754;PRODUITS DES CESSIONS COURANTES D'IMMOBILISATIONS;75;;;265;double-lecture
+7541;Immobilisations incorporelles;754;;;265;double-lecture
+7542;Immobilisations corporelles;754;;;265;double-lecture
+756;GAINS DE CHANGE SUR CREANCES ET DETTES COMMERCIALES;75;;;265;double-lecture
+758;PRODUITS DIVERS;75;;;265;double-lecture
+7581;Indemnités de fonction et autres rémunérations d'administrateurs;758;;;265;double-lecture
+7582;Indemnités d'assurances reçues;758;;;265;double-lecture
+7588;Autres produits divers;758;;;265;double-lecture
+759;REPRISES DE CHARGES POUR DEPRECIATIONS ET PROVISIONS POUR RISQUES A COURT TERME D'EXPLOITATION;75;;;265;double-lecture
+7591;sur risques à court terme;759;;;265;double-lecture
+7593;sur stocks;759;;;265;double-lecture
+7594;sur créances;759;;;265;double-lecture
+7598;sur autres charges pour dépréciations et provisions pour risques à court terme d'exploitation;759;;;265;double-lecture
+77;REVENUS FINANCIERS ET PRODUITS ASSIMILÉS;;;;265;double-lecture
+771;INTÉRÊTS DE PRÊTS ET CREANCES DIVERSES;77;;;265;double-lecture
+7712;Intérêts de prêts;771;;;265;double-lecture
+7713;Intérêts sur créances diverses;771;;;265;double-lecture
+772;REVENUS DE PARTICIPATIONS ET AUTRES TITRES IMMOBILISES;77;;;265;double-lecture
+7721;Revenus des titres de participation;772;;;265;double-lecture
+7722;Revenus autres titres immobilisés;772;;;265;double-lecture
+773;ESCOMPTES OBTENUS;77;;;265;double-lecture
+774;REVENUS DE PLACEMENT;77;;;265;double-lecture
+7745;Revenus des obligations;774;;;265;double-lecture
+7746;Revenus des titres de placement;774;;;265;double-lecture
+775;INTERETS DANS LOYERS DE LOCATION ACQUISITION;77;;;265;double-lecture
+776;GAINS DE CHANGE FINANCIERS;77;;;266;double-lecture
+777;GAINS SUR CESSIONS DE TITRES DE PLACEMENT;77;;;266;double-lecture
+778;GAINS SUR RISQUES FINANCIERS;77;;;266;double-lecture
+7781;sur rentes viagères;778;;;266;double-lecture
+7782;sur opérations financières;778;;;266;double-lecture
+7784;sur instruments de trésorerie;778;;;266;double-lecture
+779;REPRISES DE CHARGES POUR DEPRECIATIONS ET PROVISIONS A COURT TERME FINANCIÈRES;77;;;266;double-lecture
+7791;sur risques financiers;779;;;266;double-lecture
+7795;sur titres de placement;779;;;266;double-lecture
+7798;sur autres charges pour dépréciations et provisions pour risques à court terme financières;779;;;266;double-lecture
+78;TRANSFERTS DE CHARGES;;;;266;double-lecture
+781;TRANSFERTS DE CHARGES D'EXPLOITATION;78;;;266;double-lecture
+787;TRANSFERTS DE CHARGES FINANCIERES;78;;;266;double-lecture
+79;REPRISES DE PROVISIONS, DE DEPRECIATIONS ET AUTRES;;;;266;double-lecture
+791;REPRISES DE PROVISIONS ET DEPRECIATIONS D'EXPLOITATION;79;;;266;double-lecture
+7911;pour risques et charges;791;;;266;double-lecture
+7913;des immobilisations incorporelles;791;;;266;double-lecture
+7914;des immobilisations corporelles;791;;;266;double-lecture
+797;REPRISES DE PROVISIONS ET DEPRECIATIONS FINANCIÈRES;79;;;266;double-lecture
+7971;pour risques et charges;797;;;266;double-lecture
+7972;des immobilisations financières;797;;;266;double-lecture
+798;REPRISES D'AMORTISSEMENTS;79;;;266;double-lecture
+799;REPRISES DE SUBVENTIONS D'INVESTISSEMENT;79;;;266;double-lecture
+81;VALEURS COMPTABLES DES CESSIONS D'IMMOBILISATIONS;;;;267;double-lecture
+811;IMMOBILISATIONS INCORPORELLES;81;;;267;double-lecture
+812;IMMOBILISATIONS CORPORELLES;81;;;267;double-lecture
+816;IMMOBILISATIONS FINANCIÈRES;81;;;267;double-lecture
+82;PRODUITS DES CESSIONS D'IMMOBILISATIONS;;;;267;double-lecture
+821;IMMOBILISATIONS INCORPORELLES;82;;;267;double-lecture
+822;IMMOBILISATIONS CORPORELLES;82;;;267;double-lecture
+826;IMMOBILISATIONS FINANCIÈRES;82;;;267;double-lecture
+83;CHARGES HORS ACTIVITÉS ORDINAIRES;;;;267;double-lecture
+831;CHARGES H.A.O. CONSTATÉES;83;;;267;double-lecture
+833;CHARGES LIEES AUX OPERATIONS DE RESTRUCTURATION;83;;;267;double-lecture
+834;PERTES SUR CRÉANCES H.A.O.;83;;;267;double-lecture
+835;DONS ET LIBÉRALITÉS ACCORDÉS;83;;;267;double-lecture
+836;ABANDONS DE CRÉANCES CONSENTIS;83;;;267;double-lecture
+837;CHARGES LIEES AUX OPERATIONS DE LIQUIDATION;83;;;267;double-lecture
+839;CHARGES POUR DÉPRÉCIATIONS ET PROVISIONS POUR RISQUES À COURT TERME H.A.O.;83;;;268;double-lecture
+84;PRODUITS HORS ACTIVITÉS ORDINAIRES;;;;268;double-lecture
+841;PRODUITS H.A.O CONSTATÉS;84;;;268;double-lecture
+843;PRODUITS LIES AUX OPERATIONS DE RESTRUCTURATION;84;;;268;double-lecture
+844;INDEMNITES ET SUBVENTIONS H.A.O. (entité agricole);84;;;268;double-lecture
+845;DONS ET LIBÉRALITÉS OBTENUS;84;;;268;double-lecture
+846;ABANDONS DE CRÉANCES OBTENUS;84;;;268;double-lecture
+847;PRODUITS LIES AUX OPERATIONS DE LIQUIDATION;84;;;268;double-lecture
+848;TRANSFERTS DE CHARGES H.A.O;84;;;268;double-lecture
+849;REPRISES DE CHARGES POUR DEPRECIATIONS ET PROVISIONS POUR RISQUES A COURT TERME H.A.O.;84;;;268;double-lecture
+85;DOTATIONS HORS ACTIVITÉS ORDINAIRES;;;;268;double-lecture
+851;DOTATIONS AUX PROVISIONS RÉGLEMENTÉES;85;;;268;double-lecture
+852;DOTATIONS AUX AMORTISSEMENTS H.A.O.;85;;;268;double-lecture
+853;DOTATIONS AUX DÉPRÉCIATIONS H.A.O.;85;;;268;double-lecture
+854;DOTATIONS AUX PROVISIONS POUR RISQUES ET CHARGES H.A.O.;85;;;268;double-lecture
+858;AUTRES DOTATIONS H.A.O.;85;;;268;double-lecture
+86;REPRISES DE CHARGES, PROVISIONS ET DEPRECIATIONS HAO.;;;;268;double-lecture
+861;REPRISES DE PROVISIONS RÉGLEMENTÉES;86;;;268;double-lecture
+862;REPRISES D'AMORTISSEMENTS HAO;86;;;268;double-lecture
+863;REPRISES DE DÉPRÉCIATIONS H.A.O.;86;;;268;double-lecture
+864;REPRISES DE PROVISIONS POUR RISQUES ET CHARGES H.A.O.;86;;;268;double-lecture
+868;AUTRES REPRISES H.A.O.;86;;;268;double-lecture
+87;PARTICIPATION DES TRAVAILLEURS;;;;269;double-lecture
+871;PARTICIPATION LÉGALE AUX BÉNÉFICES;87;;;269;double-lecture
+874;PARTICIPATION CONTRACTUELLE AUX BÉNÉFICES;87;;;269;double-lecture
+878;AUTRES PARTICIPATIONS;87;;;269;double-lecture
+88;SUBVENTIONS D'ÉQUILIBRE;;;;269;double-lecture
+881;ÉTAT;88;;;269;double-lecture
+884;COLLECTIVITÉS PUBLIQUES;88;;;269;double-lecture
+886;GROUPE;88;;;269;double-lecture
+888;AUTRES;88;;;269;double-lecture
+89;IMPÔTS SUR LE RÉSULTAT;;;;269;double-lecture
+891;IMPÔTS SUR LES BÉNÉFICES DE L'EXERCICE;89;;;269;double-lecture
+8911;Activités exercées dans l'État;891;;;269;double-lecture
+8912;Activités exercées dans les autres États de la Région;891;;;269;double-lecture
+8913;Activités exercées hors Région;891;;;269;double-lecture
+892;RAPPEL D'IMPÔTS SUR RÉSULTATS ANTÉRIEURS;89;;;269;double-lecture
+895;IMPÔT MINIMUM FORFAITAIRE (I.M.F.);89;;;269;double-lecture
+899;DÉGRÈVEMENTS ET ANNULATIONS D'IMPÔTS SUR RÉSULTATS ANTÉRIEURS;89;;;269;double-lecture
+8991;Dégrèvements;899;;;269;double-lecture
+8994;Annulations pour pertes rétroactives;899;;;269;double-lecture
+90;ENGAGEMENTS OBTENUS ET ENGAGEMENTS ACCORDÉS;;;;270;double-lecture
+901;ENGAGEMENTS DE FINANCEMENT OBTENUS;90;;;270;double-lecture
+9011;Crédits confirmés obtenus;901;;;270;double-lecture
+9012;Emprunts restant à encaisser;901;;;270;double-lecture
+9013;Facilités de financement renouvelables;901;;;270;double-lecture
+9014;Facilités d'émission;901;;;270;double-lecture
+9018;Autres engagements de financement obtenus;901;;;270;double-lecture
+902;ENGAGEMENTS DE GARANTIE OBTENUS;90;;;270;double-lecture
+9021;Avals obtenus;902;;;270;double-lecture
+9022;Cautions, garanties obtenues;902;;;270;double-lecture
+9023;Hypothèques obtenues;902;;;270;double-lecture
+9024;Effets endossés par des tiers;902;;;270;double-lecture
+9028;Autres garanties obtenues;902;;;270;double-lecture
+903;ENGAGEMENTS RÉCIPROQUES;90;;;270;double-lecture
+9031;Achats de marchandises à terme;903;;;270;double-lecture
+9032;Achats à terme de devises;903;;;270;double-lecture
+9033;Commandes fermes des clients;903;;;270;double-lecture
+9038;Autres engagements réciproques;903;;;270;double-lecture
+904;AUTRES ENGAGEMENTS OBTENUS;90;;;270;double-lecture
+9041;Abandons de créances conditionnels;904;;;270;double-lecture
+9043;Ventes avec clause de réserve de propriété;904;;;270;double-lecture
+9048;Divers engagements obtenus;904;;;270;double-lecture
+905;ENGAGEMENTS DE FINANCEMENT ACCORDÉS;90;;;270;double-lecture
+9051;Crédits accordés non décaissés;905;;;270;double-lecture
+9058;Autres engagements de financement accordés;905;;;270;double-lecture
+906;ENGAGEMENTS DE GARANTIE ACCORDÉS;90;;;271;double-lecture
+9061;Avals accordés;906;;;271;double-lecture
+9062;Cautions, garanties accordées;906;;;271;double-lecture
+9063;Hypothèques accordées;906;;;271;double-lecture
+9064;Effets endossés par l'entité;906;;;271;double-lecture
+9068;Autres garanties accordées;906;;;271;double-lecture
+907;ENGAGEMENTS RÉCIPROQUES;90;;;271;arbitrage
+9071;Ventes de marchandises à terme;907;;;271;double-lecture
+9072;Ventes à terme de devises;907;;;271;double-lecture
+9073;Commandes fermes aux fournisseurs;907;;;271;double-lecture
+9078;Autres engagements réciproques;907;;;271;double-lecture
+9081;Annulations conditionnelles de dettes;90;;;271;double-lecture
+9082;Engagements de retraite;90;;;271;double-lecture
+9083;Achats avec clause de réserve de propriété;90;;;271;double-lecture
+9088;Divers engagements accordés;90;;;271;double-lecture
+91;CONTREPARTIES DES ENGAGEMENTS;;;;271;double-lecture
+92;COMPTES REFLECHIS;;;;272;double-lecture
+93;COMPTES DE RECLASSEMENTS;;;;272;double-lecture
+94;COMPTES DE COÛTS;;;;272;double-lecture
+95;COMPTES DE STOCKS;;;;272;double-lecture
+96;COMPTES D'ECARTS SUR COUTS PREETABLIS;;;;272;double-lecture
+97;COMPTES DE DIFFERENCES DE TRAITEMENT COMPTABLE;;;;272;double-lecture
+98;COMPTES DE RESULTATS;;;;272;double-lecture
+99;COMPTES DE LIAISONS INTERNES;;;;272;double-lecture
