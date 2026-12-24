@@ -1,0 +1,211 @@
+// Repris de Kadenz 0.5.0 (completion.slint) ; écarts dans docs/origine-kadenz.md.
+// Champ à complétion : on tape quelques lettres, les fiches qui correspondent se proposent
+// dessous. Flèches pour se déplacer, Entrée ou un clic pour choisir, Échap pour refermer.
+// La recherche est faite par l'application (`chercher`), qui remplit `propositions`.
+import { ListView } from "std-widgets.slint";
+import { Affichage, ChampLigne, Theme } from "composants.slint";
+
+export component ChampCompletion inherits Rectangle {
+    in-out property <string> texte <=> saisie.text;
+    in property <string> placeholder-text;
+    in property <[string]> propositions;
+    // Rang proposé dès qu'on tape : 1 quand la première entrée est « Aucun client choisi ».
+    in property <int> premier: 0;
+    in property <string> aucun-resultat;
+    out property <bool> has-focus: saisie.has-focus;
+    // Texte tapé, à chercher ; vide à l'ouverture, pour tout montrer.
+    callback chercher(string);
+    callback choisir(int);
+    // Le champ est quitté sans choix : l'écran remet le texte d'origine.
+    callback quitter();
+    // Entrée sans rien à prendre : l'écran passe à la suite.
+    callback valider();
+    // La liste attend une frappe ou la flèche bas, sauf demande contraire.
+    in property <bool> au-focus;
+    // Liste au-dessus du champ, quand il est en bas de page.
+    in property <bool> vers-le-haut;
+    // Raccourcis de l'écran : le champ les prendrait avant lui.
+    callback raccourci(KeyEvent) -> EventResult;
+
+    property <bool> ouverte: false;
+    property <int> rang: 0;
+    property <bool> vient-de-choisir: false;
+    property <int> visibles: min(7, max(1, root.propositions.length));
+
+    min-height: 34px;
+    preferred-height: 34px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    min-width: 160px;
+    forward-focus: saisie;
+
+    function ouvrir() {
+        root.chercher("");
+        root.rang = -1;
+        root.ouverte = true;
+        saisie.select-all();
+    }
+
+    public function saisir() {
+        saisie.focus();
+        saisie.select-all();
+    }
+
+    function prendre(r: int) {
+        if (r < 0 || r >= root.propositions.length) {
+            return;
+        }
+        root.vient-de-choisir = true;
+        root.ouverte = false;
+        root.choisir(r);
+    }
+
+    function montrer() {
+        if (root.rang * 32px + liste.content-y < 0) {
+            liste.content-y = -root.rang * 32px;
+        }
+        if ((root.rang + 1) * 32px + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (root.rang + 1) * 32px;
+        }
+    }
+
+    saisie := ChampLigne {
+        width: root.width;
+        height: 34px;
+        placeholder-text: root.placeholder-text;
+        edited(texte) => {
+            root.chercher(texte);
+            liste.content-y = 0;
+            root.rang = texte == "" ? -1 : min(root.premier, root.propositions.length - 1);
+            root.ouverte = true;
+        }
+        key-pressed(e) => {
+            if (e.modifiers.control) {
+                return root.raccourci(e);
+            }
+            if (e.text == Key.DownArrow) {
+                if (!root.ouverte) {
+                    root.ouvrir();
+                }
+                root.rang = min(root.propositions.length - 1, root.rang + 1);
+                root.montrer();
+                return accept;
+            }
+            if (e.text == Key.UpArrow && root.ouverte) {
+                root.rang = max(0, root.rang - 1);
+                root.montrer();
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                if (root.ouverte && root.rang >= 0 && root.rang < root.propositions.length) {
+                    root.prendre(root.rang);
+                } else if (saisie.text != "" && root.ouverte) {
+                    // Rien ne correspond : la liste reste, avec son message.
+                } else {
+                    root.ouverte = false;
+                    root.valider();
+                }
+                return accept;
+            }
+            if (e.text == Key.Escape && root.ouverte) {
+                root.ouverte = false;
+                root.quitter();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                root.vient-de-choisir = false;
+                // Déjà ouverte par une frappe arrivée avant ce changement : on la garde.
+                if (!root.ouverte) {
+                    if (root.au-focus) {
+                        root.ouvrir();
+                    } else {
+                        saisie.select-all();
+                    }
+                }
+            } else {
+                root.ouverte = false;
+                if (!root.vient-de-choisir) {
+                    root.quitter();
+                }
+            }
+        }
+    }
+
+    // Déjà dans le champ, liste refermée : un clic la rouvre.
+    if saisie.has-focus && !root.ouverte: TouchArea {
+        width: root.width;
+        height: 34px;
+        mouse-cursor: text;
+        clicked => {
+            root.ouvrir();
+        }
+    }
+
+    Rectangle {
+        y: (root.vers-le-haut ? -self.height - 4px : 38px) + (root.ouverte ? 0px : -6px);
+        width: max(root.width, 300px);
+        x: Theme.rtl ? root.width - self.width : 0px;
+        height: root.visibles * 32px + 10px;
+        visible: self.opacity > 0;
+        opacity: root.ouverte ? 1 : 0;
+        animate opacity { duration: Affichage.duree / 2; }
+        animate y { duration: Affichage.duree; easing: ease-out; }
+        background: Theme.fond;
+        border-radius: Theme.rayon;
+        border-width: 1px;
+        border-color: Theme.bordure-champ;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.ombre-liste;
+
+        // Les clics entre deux entrées n'atteignent pas l'écran dessous.
+        TouchArea { }
+
+        liste := ListView {
+            x: 5px;
+            y: 5px;
+            width: parent.width - 10px;
+            height: parent.height - 10px;
+
+            for proposition[r] in root.propositions: Rectangle {
+                height: 32px;
+                border-radius: Theme.rayon-petit;
+                background: r == root.rang ? Theme.accent-survol : transparent;
+
+                zone := TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            root.rang = r;
+                        }
+                    }
+                    clicked => {
+                        root.prendre(r);
+                    }
+                }
+
+                Text {
+                    x: 9px;
+                    width: parent.width - 18px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                    text: proposition;
+                    color: r == root.rang ? Theme.texte : Theme.texte-secondaire;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.propositions.length == 0: Text {
+            width: parent.width - 28px;
+            text: root.aucun-resultat;
+            color: Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            overflow: elide;
+        }
+    }
+}

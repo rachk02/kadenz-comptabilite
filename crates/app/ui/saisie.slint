@@ -1,0 +1,864 @@
+// Saisie d'une écriture et brouillard. L'état est dans SaisieApi et dans saisie.rs :
+// il survit au changement de page. Base et contrôles se font hors de l'interface.
+import { ListView } from "std-widgets.slint";
+import { Bouton, Case, ChampLigne, Confirmation, EntreeAction, MessageErreur, Segments, Onglets, Theme, Titre } from "composants.slint";
+import { ChampCompletion } from "completion.slint";
+import { BoutonIcone } from "navigation.slint";
+
+export struct LigneSaisie {
+    compte: string,
+    intitule: string,
+    debit: string,
+    credit: string,
+}
+
+export struct LigneBrouillard {
+    date: string,
+    journal: string,
+    reference: string,
+    libelle: string,
+    montant: string,
+    choisie: bool,
+    refus: string,
+}
+
+export struct LigneJournal {
+    code: string,
+    libelle: string,
+}
+
+export global SaisieApi {
+    in-out property <string> journal;
+    in-out property <string> date;
+    in-out property <string> reference;
+    in-out property <string> libelle;
+    in-out property <string> origine;
+    in-out property <string> compte;
+    in-out property <string> debit;
+    in-out property <string> credit;
+    in property <[string]> journaux-proposes;
+    in property <[string]> comptes-proposes;
+    in property <[LigneSaisie]> lignes;
+    in-out property <int> ligne-choisie: -1;
+    in property <string> total-debit: "0";
+    in property <string> total-credit: "0";
+    in property <string> ecart;
+    in property <bool> equilibre;
+    in-out property <string> message;
+    in property <bool> erreur;
+    in property <bool> peut-saisir;
+    in property <bool> peut-valider;
+    in property <bool> peut-parametrer;
+    in property <bool> reprise;
+    // Champ à activer : 0 journal, 1 date, 2 référence, 3 libellé, 4 origine,
+    // 5 compte, 6 débit, 7 crédit ; `focus-tour` change à chaque demande.
+    in property <int> focus-cible;
+    in property <int> focus-tour;
+
+    in property <[LigneJournal]> journaux;
+    in-out property <string> nouveau-code;
+    in-out property <string> nouveau-libelle;
+
+    in property <[LigneBrouillard]> brouillards;
+    in property <int> total-brouillards;
+    in property <int> choisies;
+    in-out property <int> curseur;
+    in property <bool> validation;
+    in property <string> avancement;
+    in property <string> bilan;
+    in property <bool> bilan-erreur;
+    // La première réponse du brouillard est arrivée.
+    in property <bool> lu;
+    in property <int> refusees;
+    in property <bool> filtre-refusees;
+    callback filtrer(bool);
+    callback tout-decocher();
+    callback retirer-ligne(int);
+    callback lire-journaux();
+    in property <string> monnaie;
+
+    callback ouvrir();
+    callback chercher-journal(string);
+    callback choisir-journal(int);
+    callback quitter-journal();
+    callback valider-date();
+    callback chercher-compte(string);
+    callback choisir-compte(int);
+    callback quitter-compte();
+    callback valider-compte();
+    callback valider-debit();
+    callback valider-credit();
+    callback reprendre-ligne(int);
+    callback supprimer-ligne();
+    callback enregistrer();
+    callback nouvelle();
+    callback enregistrer-journal();
+    callback journaux-par-defaut();
+
+    callback ouvrir-brouillard();
+    callback suite();
+    callback basculer(int);
+    callback tout-choisir();
+    callback reprendre(int);
+    callback supprimer();
+    callback valider();
+    callback annuler();
+}
+
+component Libelle inherits Text {
+    color: Theme.texte-secondaire;
+    font-size: Theme.taille-petite;
+    horizontal-alignment: Theme.debut;
+    overflow: elide;
+}
+
+component Montant inherits Text {
+    width: 140px;
+    horizontal-alignment: Theme.fin;
+    vertical-alignment: center;
+}
+
+component Saisie inherits FocusScope {
+    property <int> tour: SaisieApi.focus-tour;
+
+    function activer() {
+        if (SaisieApi.focus-cible == 0) { journal.saisir(); }
+        if (SaisieApi.focus-cible == 1) { date.focus(); date.select-all(); }
+        if (SaisieApi.focus-cible == 2) { reference.focus(); reference.select-all(); }
+        if (SaisieApi.focus-cible == 3) { libelle.focus(); libelle.select-all(); }
+        if (SaisieApi.focus-cible == 4) { origine.focus(); origine.select-all(); }
+        if (SaisieApi.focus-cible == 5) { compte.saisir(); }
+        if (SaisieApi.focus-cible == 6) { debit.focus(); debit.select-all(); }
+        if (SaisieApi.focus-cible == 7) { credit.focus(); credit.select-all(); }
+    }
+
+    changed tour => {
+        self.activer();
+    }
+
+    // Le champ demandé avant que la page existe.
+    property <bool> pret;
+    Timer {
+        interval: 40ms;
+        running: !root.pret;
+        triggered => {
+            root.pret = true;
+            root.activer();
+        }
+    }
+
+    function raccourci(e: KeyEvent) -> EventResult {
+        if (Confirmation.ouverte || !e.modifiers.control) {
+            return reject;
+        }
+        if (e.text == "s" || e.text == "S") {
+            SaisieApi.enregistrer();
+            return accept;
+        }
+        if (e.text == "n" || e.text == "N") {
+            SaisieApi.nouvelle();
+            return accept;
+        }
+        if (e.text == Key.UpArrow && SaisieApi.lignes.length > 0) {
+            SaisieApi.reprendre-ligne(SaisieApi.ligne-choisie < 0 ? SaisieApi.lignes.length - 1 : max(0, SaisieApi.ligne-choisie - 1));
+            return accept;
+        }
+        if (e.text == Key.DownArrow && SaisieApi.ligne-choisie >= 0) {
+            SaisieApi.reprendre-ligne(SaisieApi.ligne-choisie + 1);
+            return accept;
+        }
+        if (e.text == Key.Delete) {
+            SaisieApi.supprimer-ligne();
+            return accept;
+        }
+        return reject;
+    }
+
+    key-pressed(e) => {
+        root.raccourci(e)
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            // La liste des journaux passe par-dessus ce qui suit.
+            z: 20;
+            spacing: 8px;
+
+            VerticalLayout {
+                width: 200px;
+                spacing: 3px;
+                Libelle { text: @tr("Journal"); }
+                journal := ChampCompletion {
+                    raccourci(e) => { root.raccourci(e) }
+                    texte <=> SaisieApi.journal;
+                    propositions: SaisieApi.journaux-proposes;
+                    aucun-resultat: @tr("Aucun journal ne correspond.");
+                    chercher(t) => { SaisieApi.chercher-journal(t); }
+                    choisir(r) => { SaisieApi.choisir-journal(r); }
+                    quitter => { SaisieApi.quitter-journal(); }
+                    valider => { date.focus(); date.select-all(); }
+                }
+            }
+
+            VerticalLayout {
+                width: 120px;
+                spacing: 3px;
+                Libelle { text: @tr("Date"); }
+                date := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    text <=> SaisieApi.date;
+                    placeholder-text: @tr("JJ/MM/AAAA");
+                    accepted => { SaisieApi.valider-date(); }
+                }
+            }
+
+            VerticalLayout {
+                width: 140px;
+                spacing: 3px;
+                Libelle { text: @tr("Référence de la pièce"); }
+                reference := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    text <=> SaisieApi.reference;
+                    // Vide, la référence retient : un second appui n'avance pas.
+                    accepted => {
+                        if (self.text != "") {
+                            libelle.focus();
+                            libelle.select-all();
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 3px;
+                Libelle { text: @tr("Libellé"); }
+                libelle := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    text <=> SaisieApi.libelle;
+                    accepted => { origine.focus(); origine.select-all(); }
+                }
+            }
+
+            VerticalLayout {
+                width: 150px;
+                spacing: 3px;
+                Libelle { text: @tr("Origine"); }
+                origine := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    text <=> SaisieApi.origine;
+                    accepted => { compte.saisir(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 52px;
+            Libelle { text: @tr("Compte"); horizontal-stretch: 1; }
+            Libelle { width: 140px; text: @tr("Débit ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
+            Libelle { width: 140px; text: @tr("Crédit ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
+        }
+
+        lignes := ListView {
+            property <int> choisie: SaisieApi.ligne-choisie;
+            property <int> nombre: SaisieApi.lignes.length;
+
+            function montrer(r: int) {
+                if (r < 0) {
+                    return;
+                }
+                if (r * 30px + self.content-y < 0) {
+                    self.content-y = -r * 30px;
+                }
+                if ((r + 1) * 30px + self.content-y > self.visible-height) {
+                    self.content-y = min(0px, self.visible-height - (r + 1) * 30px);
+                }
+            }
+            changed choisie => { self.montrer(self.choisie); }
+            changed nombre => { self.montrer(self.nombre - 1); }
+
+            // La hauteur des lignes, réduite si la place manque : la ligne
+            // en cours reste sous la dernière.
+            preferred-height: self.nombre * 30px;
+            max-height: self.nombre * 30px;
+            min-height: min(self.nombre, 3) * 30px;
+            vertical-stretch: 1;
+
+            for ligne[i] in SaisieApi.lignes: Rectangle {
+                height: 30px;
+                background: i == SaisieApi.ligne-choisie ? Theme.accent-survol : transparent;
+
+                zone := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { SaisieApi.reprendre-ligne(i); }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-right: 52px;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        horizontal-alignment: Theme.debut;
+                        text: ligne.compte + "  " + ligne.intitule;
+                        overflow: elide;
+                    }
+                    Montant { text: ligne.debit; }
+                    Montant { text: ligne.credit; }
+                }
+
+                croix := BoutonIcone {
+                    x: parent.width - 48px;
+                    height: 30px;
+                    icone: @image-url("icones/actions/fermer.svg");
+                    infobulle: @tr("Retirer la ligne");
+                    opacity: zone.has-hover || self.survol ? 1 : 0;
+                    clique => { SaisieApi.retirer-ligne(i); }
+                }
+            }
+        }
+
+        // La ligne en cours ; sa liste passe par-dessus ce qui suit.
+        Rectangle {
+            z: 10;
+            height: 34px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                padding-right: 52px;
+
+                compte := ChampCompletion {
+                    vers-le-haut: SaisieApi.lignes.length >= 6;
+                    raccourci(e) => { root.raccourci(e) }
+                    texte <=> SaisieApi.compte;
+                    placeholder-text: @tr("Numéro ou nom du compte");
+                    propositions: SaisieApi.comptes-proposes;
+                    aucun-resultat: @tr("Aucun compte ne correspond.");
+                    chercher(t) => {
+                        if (t != "") { SaisieApi.message = ""; }
+                        SaisieApi.chercher-compte(t);
+                    }
+                    choisir(r) => { SaisieApi.choisir-compte(r); }
+                    quitter => { SaisieApi.quitter-compte(); }
+                    valider => { SaisieApi.valider-compte(); }
+                }
+
+                debit := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    width: 140px;
+                    horizontal-stretch: 0;
+                    horizontal-alignment: Theme.fin;
+                    text <=> SaisieApi.debit;
+                    edited => { SaisieApi.credit = ""; SaisieApi.message = ""; }
+                    accepted => { SaisieApi.valider-debit(); }
+                }
+
+                credit := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    width: 140px;
+                    horizontal-stretch: 0;
+                    horizontal-alignment: Theme.fin;
+                    text <=> SaisieApi.credit;
+                    edited => { SaisieApi.debit = ""; SaisieApi.message = ""; }
+                    accepted => { SaisieApi.valider-credit(); }
+                }
+            }
+        }
+
+        // Les totaux sous leurs colonnes, toujours visibles.
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 52px;
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+                text: SaisieApi.equilibre ? @tr("Écriture équilibrée") : SaisieApi.ecart;
+                color: SaisieApi.equilibre ? Theme.succes : Theme.texte-secondaire;
+                overflow: elide;
+            }
+
+            Montant { text: SaisieApi.total-debit; }
+            Montant { text: SaisieApi.total-credit; }
+        }
+
+        Text {
+            text: SaisieApi.message;
+            color: SaisieApi.erreur ? Theme.erreur : Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Libelle {
+            text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut ou un clic : reprendre une ligne. Ctrl+Suppr ou la croix au survol : la retirer.");
+            wrap: word-wrap;
+        }
+
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+component Journaux inherits VerticalLayout {
+    spacing: 8px;
+    property <int> rang: -1;
+
+    // Met dans les champs le journal de ce rang.
+    function prendre(r: int) {
+        if (r >= 0 && r < SaisieApi.journaux.length) {
+            root.rang = r;
+            SaisieApi.nouveau-code = SaisieApi.journaux[r].code;
+            SaisieApi.nouveau-libelle = SaisieApi.journaux[r].libelle;
+        }
+    }
+
+    function fleches(e: KeyEvent) -> EventResult {
+        if (e.text == Key.DownArrow) {
+            root.prendre(min(SaisieApi.journaux.length - 1, root.rang + 1));
+            return accept;
+        }
+        if (e.text == Key.UpArrow) {
+            root.prendre(max(0, root.rang - 1));
+            return accept;
+        }
+        return reject;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Libelle { width: 80px; text: @tr("Code"); }
+        Libelle { text: @tr("Libellé"); }
+    }
+
+    ListView {
+        vertical-stretch: 1;
+        for journal[r] in SaisieApi.journaux: Rectangle {
+            height: 30px;
+            background: r == root.rang ? Theme.accent-survol : transparent;
+            TouchArea {
+                clicked => {
+                    root.prendre(r);
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { width: 80px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: journal.code; }
+                Text { vertical-alignment: center; horizontal-alignment: Theme.debut; text: journal.libelle; overflow: elide; }
+            }
+        }
+    }
+
+    if SaisieApi.journaux.length == 0: HorizontalLayout {
+        alignment: start;
+        Bouton {
+            text: @tr("Créer les journaux par défaut");
+            enabled: SaisieApi.peut-parametrer;
+            clicked => { SaisieApi.journaux-par-defaut(); }
+        }
+    }
+
+    Libelle { text: @tr("Flèches haut et bas : choisir un journal. Entrée : enregistrer."); }
+
+    if !SaisieApi.peut-parametrer: Libelle { text: @tr("Seul un administrateur modifie les journaux."); }
+
+    if SaisieApi.peut-parametrer: HorizontalLayout {
+        spacing: 8px;
+        code := ChampLigne {
+            property <bool> pret;
+            Timer {
+                interval: 40ms;
+                running: !parent.pret;
+                triggered => {
+                    parent.pret = true;
+                    code.focus();
+                }
+            }
+            key-pressed(e) => { root.fleches(e) }
+            width: 80px;
+            horizontal-stretch: 0;
+            placeholder-text: @tr("Code");
+            text <=> SaisieApi.nouveau-code;
+            accepted => { libelle.focus(); }
+        }
+        libelle := ChampLigne {
+            key-pressed(e) => { root.fleches(e) }
+            placeholder-text: @tr("Libellé du journal");
+            text <=> SaisieApi.nouveau-libelle;
+            accepted => { SaisieApi.enregistrer-journal(); }
+        }
+        Bouton {
+            text: @tr("Enregistrer le journal");
+            clicked => { SaisieApi.enregistrer-journal(); }
+        }
+    }
+
+    Text {
+        text: SaisieApi.message;
+        color: SaisieApi.erreur ? Theme.erreur : Theme.texte-secondaire;
+        horizontal-alignment: Theme.debut;
+        wrap: word-wrap;
+    }
+}
+
+// Rubrique « Codes des journaux » des Paramètres.
+export component PageCodesJournaux inherits Rectangle {
+    init => {
+        SaisieApi.lire-journaux();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        Titre { text: @tr("Codes des journaux"); }
+        Journaux { vertical-stretch: 1; }
+    }
+}
+
+export component PageSaisie inherits Rectangle {
+    property <int> onglet;
+    // Le message d'un onglet ne suit pas sur l'autre.
+    changed onglet => {
+        SaisieApi.message = "";
+    }
+
+    init => {
+        SaisieApi.ouvrir();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Titre {
+                horizontal-stretch: 1;
+                text: SaisieApi.reprise ? @tr("Modifier un brouillard") : @tr("Saisir une écriture");
+            }
+            if root.onglet == 0 && SaisieApi.reprise: Bouton {
+                text: @tr("Nouvelle écriture");
+                clicked => { SaisieApi.nouvelle(); }
+            }
+            if root.onglet == 0: Bouton {
+                text: @tr("Enregistrer");
+                primary: true;
+                enabled: SaisieApi.peut-saisir;
+                clicked => { SaisieApi.enregistrer(); }
+            }
+        }
+
+        Onglets {
+            titres: [@tr("Écriture"), @tr("Modèles")];
+            courant <=> root.onglet;
+        }
+
+        if root.onglet == 0: Saisie {
+            vertical-stretch: 1;
+        }
+        if root.onglet == 1: Text {
+            vertical-stretch: 1;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: @tr("Cet écran n'est pas encore disponible.");
+            color: Theme.texte-secondaire;
+        }
+    }
+}
+
+export component PageBrouillard inherits Rectangle {
+    // Ligne sous le pointeur ; sinon celle du curseur est détaillée.
+    property <int> survolee: -1;
+    property <int> detaillee: root.survolee >= 0 && root.survolee < SaisieApi.brouillards.length ? root.survolee : SaisieApi.curseur;
+    // La demande de confirmation en cours : 1 valider, 2 supprimer.
+    property <int> demande;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.demande != 0 && Confirmation.accepte) {
+            if (root.demande == 1) {
+                SaisieApi.valider();
+            } else {
+                SaisieApi.supprimer();
+            }
+        }
+        root.demande = 0;
+        clavier.focus();
+    }
+
+    function demander-validation() {
+        if (SaisieApi.choisies == 0 || !SaisieApi.peut-valider || SaisieApi.validation) {
+            return;
+        }
+        root.demande = 1;
+        Confirmation.demander(SaisieApi.choisies == 1
+            ? @tr("Valider 1 écriture ? Elle sera numérotée et ne pourra plus être ni modifiée ni supprimée.")
+            : @tr("Valider {} écritures ? Elles seront numérotées et ne pourront plus être ni modifiées ni supprimées.", SaisieApi.choisies),
+            @tr("Valider"), false);
+        Confirmation.prudent = true;
+    }
+
+    function demander-suppression() {
+        if (SaisieApi.choisies == 0 || !SaisieApi.peut-saisir || SaisieApi.validation) {
+            return;
+        }
+        root.demande = 2;
+        Confirmation.demander(SaisieApi.choisies == 1
+            ? @tr("Supprimer 1 brouillard ? Il sera perdu.")
+            : @tr("Supprimer {} brouillards ? Ils seront perdus.", SaisieApi.choisies),
+            @tr("Supprimer"), true);
+    }
+
+    function montrer-curseur() {
+        if (SaisieApi.curseur * 56px + liste.content-y < 0) {
+            liste.content-y = -SaisieApi.curseur * 56px;
+        }
+        if ((SaisieApi.curseur + 1) * 56px + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (SaisieApi.curseur + 1) * 56px;
+        }
+        // Près de la fin de ce qui est chargé : la tranche suivante.
+        if (SaisieApi.curseur + 20 >= SaisieApi.brouillards.length) {
+            SaisieApi.suite();
+        }
+    }
+
+    init => {
+        SaisieApi.ouvrir-brouillard();
+    }
+
+    clavier := FocusScope {
+        property <bool> pret;
+        Timer {
+            interval: 40ms;
+            running: !clavier.pret;
+            triggered => {
+                clavier.pret = true;
+                clavier.focus();
+            }
+        }
+        key-pressed(e) => {
+            if (Confirmation.ouverte) {
+                return reject;
+            }
+            if (e.text == Key.DownArrow) {
+                SaisieApi.curseur = max(0, min(SaisieApi.brouillards.length - 1, SaisieApi.curseur + 1));
+                root.montrer-curseur();
+                return accept;
+            }
+            if (e.text == Key.UpArrow) {
+                SaisieApi.curseur = max(0, SaisieApi.curseur - 1);
+                root.montrer-curseur();
+                return accept;
+            }
+            if (e.text == " ") {
+                SaisieApi.basculer(SaisieApi.curseur);
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
+                SaisieApi.tout-choisir();
+                return accept;
+            }
+            if (e.text == Key.Escape) {
+                SaisieApi.tout-decocher();
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                SaisieApi.reprendre(SaisieApi.curseur);
+                return accept;
+            }
+            if (e.text == Key.Delete) {
+                root.demander-suppression();
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "s" || e.text == "S")) {
+                root.demander-validation();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Titre {
+                    horizontal-stretch: 1;
+                    text: @tr("Brouillard");
+                }
+                if SaisieApi.validation: Bouton {
+                    text: @tr("Annuler");
+                    clicked => { SaisieApi.annuler(); }
+                }
+                Bouton {
+                    text: @tr("Valider");
+                    primary: true;
+                    enabled: SaisieApi.choisies > 0 && SaisieApi.peut-valider && !SaisieApi.validation;
+                    clicked => { root.demander-validation(); }
+                }
+                autres := BoutonIcone {
+                    icone: @image-url("icones/actions/plus.svg");
+                    infobulle: @tr("Autres actions");
+                    enabled: SaisieApi.total-brouillards > 0 && !SaisieApi.validation;
+                    clique => { menu.show(); }
+
+                    menu := PopupWindow {
+                        x: autres.width - 250px;
+                        y: autres.height + 6px;
+                        width: 250px;
+                        // Sans hauteur, la zone cliquable est vide.
+                        height: contenu-menu.preferred-height;
+
+                        Rectangle {
+                            height: contenu-menu.preferred-height;
+                            background: Theme.fond;
+                            border-radius: Theme.rayon-grand;
+                            border-width: 1px;
+                            border-color: Theme.bordure;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: Theme.ombre-liste;
+
+                            contenu-menu := VerticalLayout {
+                                padding: 6px;
+                                EntreeAction {
+                                    text: @tr("Tout choisir");
+                                    clicked => { SaisieApi.tout-choisir(); }
+                                }
+                                EntreeAction {
+                                    text: @tr("Tout décocher");
+                                    enabled: SaisieApi.choisies > 0;
+                                    clicked => { SaisieApi.tout-decocher(); }
+                                }
+                                EntreeAction {
+                                    text: @tr("Supprimer");
+                                    danger: true;
+                                    enabled: SaisieApi.choisies > 0 && SaisieApi.peut-saisir;
+                                    clicked => { root.demander-suppression(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Libelle {
+                text: SaisieApi.validation ? SaisieApi.avancement
+                    : !SaisieApi.lu ? @tr("Lecture du brouillard...")
+                    : SaisieApi.total-brouillards == 0 ? @tr("Aucun brouillard. Saisissez une écriture : elle attend ici sa validation.")
+                    : @tr("Au brouillard : {}. Choisies : {}.", SaisieApi.total-brouillards, SaisieApi.choisies);
+                wrap: word-wrap;
+            }
+
+            if SaisieApi.refusees > 0 || SaisieApi.filtre-refusees: HorizontalLayout {
+                alignment: start;
+                Segments {
+                    model: [@tr("Toutes"), @tr("Refusées")];
+                    current-index: SaisieApi.filtre-refusees ? 1 : 0;
+                    selected(r) => {
+                        SaisieApi.filtrer(r == 1);
+                        clavier.focus();
+                    }
+                }
+            }
+
+            if !SaisieApi.peut-valider: Libelle { text: @tr("Votre compte ne valide pas les écritures."); }
+
+            if SaisieApi.bilan != "": Text {
+                text: SaisieApi.bilan;
+                color: SaisieApi.bilan-erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                padding-left: 4px;
+                padding-right: 18px;
+                // Place de la case à cocher.
+                Rectangle { width: 22px; }
+                Libelle { width: 90px; text: @tr("Date"); }
+                Libelle { width: 40px; text: @tr("Jal"); }
+                Libelle { width: 130px; text: @tr("Référence"); }
+                Libelle { horizontal-stretch: 1; text: @tr("Libellé"); }
+                Libelle { width: 140px; text: @tr("Montant ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
+            }
+
+            liste := ListView {
+                vertical-stretch: 1;
+
+                changed content-y => {
+                    if (-self.content-y + self.visible-height > SaisieApi.brouillards.length * 56px - 400px) {
+                        SaisieApi.suite();
+                    }
+                }
+
+                for b[i] in SaisieApi.brouillards: Rectangle {
+                    height: 56px;
+                    background: i == SaisieApi.curseur ? Theme.accent-survol : transparent;
+
+                    TouchArea {
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                root.survolee = i;
+                            } else if (root.survolee == i) {
+                                root.survolee = -1;
+                            }
+                        }
+                        clicked => {
+                            SaisieApi.curseur = i;
+                            SaisieApi.basculer(i);
+                            clavier.focus();
+                        }
+                        double-clicked => { SaisieApi.reprendre(i); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        padding-left: 4px;
+                        // La barre de défilement ne couvre pas les montants.
+                        padding-right: 18px;
+
+                        Case {
+                            width: 22px;
+                            checked: b.choisie;
+                            toggled => {
+                                SaisieApi.basculer(i);
+                                clavier.focus();
+                            }
+                        }
+                        Text { width: 90px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: b.date; }
+                        Text { width: 40px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: b.journal; overflow: elide; }
+                        Text { width: 130px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: b.reference; overflow: elide; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text { horizontal-alignment: Theme.debut; text: b.libelle; overflow: elide; }
+                            if b.refus != "": MessageErreur { text: b.refus; overflow: elide; }
+                        }
+                        Montant { text: b.montant; }
+                    }
+                }
+            }
+
+            // Le texte entier de la ligne suivie, et la raison de son refus.
+            if root.detaillee < SaisieApi.brouillards.length: VerticalLayout {
+                spacing: 3px;
+                Text {
+                    text: SaisieApi.brouillards[root.detaillee].reference + " : " + SaisieApi.brouillards[root.detaillee].libelle;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

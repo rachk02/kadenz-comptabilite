@@ -12,7 +12,7 @@ use std::time::Duration;
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::livres::{Balance, Cumuls, LigneBalance};
 use compta_domaine::{CodeJournal, Montant, RefEcriture, Sens};
-use compta_stockage::{Dossier, Filtre, LigneLivre, Resultat, Utilisateur};
+use compta_stockage::{Dossier, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat, Utilisateur};
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::session::Lecteur;
@@ -20,9 +20,6 @@ use crate::{FenetrePrincipale, LigneFicheUi, LivresApi, RangeeUi};
 
 /// Lignes lues à la fois.
 const TRANCHE: usize = 100;
-/// Journaux d'à-nouveaux, qui font le solde d'ouverture de la balance. Rien ne les
-/// désigne encore dans un dossier : aucun, et l'ouverture reste nulle.
-const JOURNAUX_D_OUVERTURE: &[CodeJournal] = &[];
 const PANNE: &str = "La lecture s'est arrêtée sur une erreur inattendue.";
 const MOIS: [&str; 12] = [
     "Janvier",
@@ -227,8 +224,9 @@ fn consulter(
         au,
         ..Filtre::default()
     };
-    let balance_generale =
-        || dossier.balance_generale(u, exercice.code(), au, JOURNAUX_D_OUVERTURE);
+    // Les écritures du journal des à-nouveaux font le solde d'ouverture.
+    let a_nouveaux = [CodeJournal::nouveau(JOURNAL_A_NOUVEAUX)?];
+    let balance_generale = || dossier.balance_generale(u, exercice.code(), au, &a_nouveaux);
 
     match choix.vue {
         Vue::Journal | Vue::GrandLivre | Vue::Compte => {
@@ -893,6 +891,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use compta_domaine::{Brouillard, Ligne, NumeroCompte};
     use compta_stockage::{Depot, Suivi, demonstration};
 
     const MDP: &str = "Mot-de-passe d'essai é1";
@@ -1028,6 +1027,52 @@ mod essais {
         let depart = std::time::Instant::now();
         consulter(&dossier, &u, &choix(Vue::Journal), lignes / 2, false).unwrap();
         println!("tranche du milieu : {} ms", depart.elapsed().as_millis());
+    }
+
+    #[test]
+    fn les_a_nouveaux_font_l_ouverture_de_la_balance() {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é ouverture {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let (mut dossier, u) =
+            demonstration::creer(&depot, "demonstration", MDP, 20, &Suivi::default()).unwrap();
+        let plan = dossier.comptes(&u).unwrap();
+        let detail = |prefixe: &str| {
+            plan.iter()
+                .find(|c| c.detail && c.numero.as_str().starts_with(prefixe))
+                .unwrap()
+                .numero
+                .clone()
+        };
+        let (banque, capital) = (detail("521"), detail("101"));
+        let ligne = |c: &NumeroCompte, sens| Ligne::new(c.clone(), sens, Montant::new(50_000));
+        let ouverture = Brouillard {
+            journal: JOURNAL_A_NOUVEAUX.into(),
+            date_valeur: NaiveDate::from_ymd_opt(2027, 1, 1),
+            reference_piece: "AN-2027".into(),
+            libelle: "Ouverture d'essai".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: vec![ligne(&banque, Sens::Debit), ligne(&capital, Sens::Credit)],
+        };
+        dossier
+            .valider(&u, &[ouverture], &Suivi::default())
+            .unwrap();
+
+        let balance = consulter(&dossier, &u, &choix(Vue::Balance), 0, true).unwrap();
+        let de = |n: &NumeroCompte| {
+            let rangee = balance.lignes.iter().find(|l| l.compte == n.as_str());
+            rangee.unwrap().cellules.clone()
+        };
+        assert_eq!(de(&banque)[2], "50\u{a0}000");
+        assert_eq!(de(&capital)[3], "50\u{a0}000");
+        // Hors des mouvements, mais dans le solde.
+        assert_eq!(de(&capital)[5], "");
+        assert_eq!(de(&capital)[7], "50\u{a0}000");
+        assert_eq!(balance.totaux[2], balance.totaux[3]);
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod essai_ecran;
 mod instance;
 mod livres;
 mod produit;
+mod saisie;
 mod session;
 mod theme;
 
@@ -64,7 +65,22 @@ fn main() -> Result<(), slint::PlatformError> {
     let _suivi_windows = theme::suivre_windows(&fenetre);
     let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
     if let Some(fil) = &fil {
-        livres::installer(&fenetre, fil.lecteur());
+        livres::installer(&fenetre, session::Lecteur::new(fil.envoi()));
+    }
+
+    if let Some(fil) = &fil {
+        saisie::installer(&fenetre, fil.envoi());
+        // Une ligne illisible retient la fermeture et dit pourquoi.
+        let faible = fenetre.as_weak();
+        fenetre.window().on_close_requested(move || {
+            if let Some(f) = faible.upgrade()
+                && let Some(raison) = saisie::empechement(&f)
+            {
+                saisie::retenir(&f, &raison);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
     }
 
     // Fenêtre tenue trois secondes : le démarrage a abouti (garde du démarrage).
@@ -75,6 +91,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let resultat = fenetre.run();
     // Une création en cours va jusqu'au bout.
     if let Some(fil) = fil {
+        // Une pièce commencée reste au brouillard.
+        match saisie::garder(&fenetre) {
+            Ok(Some(travail)) => {
+                let _ = fil.envoi().send(session::Ordre::Travail(travail));
+            }
+            Ok(None) => {}
+            Err(e) => donnees::consigner_erreur(&format!("Pièce non gardée : {e}")),
+        }
         fil.finir();
     }
     diagnostic::demarrage_reussi(&dossier);

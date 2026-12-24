@@ -33,7 +33,13 @@ const ETAPES: i32 = 4;
 const PANNE: &str =
     "Le travail s'est arrêté sur une erreur inattendue. Fermez le logiciel puis rouvrez-le.";
 
-enum Ordre {
+/// Travail d'un écran sur le dossier ouvert, fait par le fil de travail ; il rend
+/// ce que le fil de l'interface affiche.
+pub(crate) type Travail = Box<dyn FnOnce(Option<(&mut Dossier, &Utilisateur)>) -> Retour + Send>;
+pub(crate) type Retour = Box<dyn FnOnce(&FenetrePrincipale) + Send>;
+
+pub(crate) enum Ordre {
+    Travail(Travail),
     Demarrer,
     Lister,
     Choisir(String),
@@ -42,8 +48,6 @@ enum Ordre {
     Deconnecter,
     Regler(String, String, String),
     Sauvegarder,
-    /// Lecture pour un écran (livres), faite par ce fil.
-    Lire(Lecture),
     Finir,
     #[cfg(test)]
     Paniquer,
@@ -57,9 +61,18 @@ pub(crate) type Lecture = Box<dyn FnOnce(Option<(&Dossier, &Utilisateur)>) + Sen
 pub(crate) struct Lecteur(Sender<Ordre>);
 
 impl Lecteur {
+    pub(crate) fn new(envoi: Sender<Ordre>) -> Self {
+        Lecteur(envoi)
+    }
+
     pub(crate) fn lire(&self, lecture: Lecture) {
+        let travail: Travail = Box::new(move |ouvert| {
+            lecture(ouvert.map(|(dossier, u)| (&*dossier, u)));
+            // La lecture poste elle-même son résultat.
+            Box::new(|_| {})
+        });
         // Fil arrêté : la fenêtre se ferme.
-        let _ = self.0.send(Ordre::Lire(lecture));
+        let _ = self.0.send(Ordre::Travail(travail));
     }
 }
 
@@ -87,6 +100,7 @@ struct Ouverture {
 }
 
 enum Reponse {
+    Interface(Retour),
     Dossiers(Vec<Ligne>),
     Connexion(String),
     Ouvert(Box<Ouverture>),
@@ -592,6 +606,13 @@ impl Session {
 
     fn traiter(&mut self, ordre: Ordre) -> Vec<Reponse> {
         match ordre {
+            Ordre::Travail(travail) => {
+                let ouvert = match (&mut self.dossier, &self.utilisateur) {
+                    (Some(d), Some(u)) => Some((d, u)),
+                    _ => None,
+                };
+                vec![Reponse::Interface(travail(ouvert))]
+            }
             Ordre::Demarrer => self.demarrer(),
             Ordre::Lister => {
                 self.quitter();
@@ -621,10 +642,6 @@ impl Session {
                 self.regler(&emplacement, &mdp, &confirmation)
             }
             Ordre::Sauvegarder => self.sauvegarder(),
-            Ordre::Lire(lecture) => {
-                lecture(self.dossier.as_ref().zip(self.utilisateur.as_ref()));
-                Vec::new()
-            }
             Ordre::Finir => {
                 self.quitter();
                 Vec::new()
@@ -641,6 +658,7 @@ fn modele<T: Clone + 'static>(lignes: Vec<T>) -> ModelRc<T> {
 
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
+    crate::saisie::vider(f);
     let pied = f.global::<Pied>();
     pied.set_utilisateur("".into());
     pied.set_etat_donnees("".into());
@@ -652,9 +670,14 @@ fn oublier(f: &FenetrePrincipale) {
 }
 
 fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
+    // Le travail d'un écran a ses propres attentes.
+    if let Reponse::Interface(retour) = reponse {
+        return retour(f);
+    }
     let api = f.global::<SessionApi>();
     api.set_occupe(false);
     match reponse {
+        Reponse::Interface(_) => {}
         Reponse::Dossiers(lignes) => {
             oublier(f);
             api.set_nom_entreprise("".into());
@@ -764,8 +787,8 @@ pub(crate) struct Fil {
 }
 
 impl Fil {
-    pub(crate) fn lecteur(&self) -> Lecteur {
-        Lecteur(self.envoi.clone())
+    pub(crate) fn envoi(&self) -> Sender<Ordre> {
+        self.envoi.clone()
     }
 
     pub(crate) fn finir(self) {
@@ -813,8 +836,24 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             if api.get_occupe() {
                 return;
             }
+            // En quittant le dossier, une pièce commencée reste au brouillard ;
+            // illisible, elle retient.
+            let garde = if matches!(
+                ordre,
+                Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_)
+            ) {
+                match crate::saisie::garder(&f) {
+                    Ok(garde) => garde,
+                    Err(e) => return crate::saisie::retenir(&f, &e),
+                }
+            } else {
+                None
+            };
             api.set_occupe(true);
             api.set_retour_sauvegarde("".into());
+            if let Some(travail) = garde {
+                let _ = envoi.send(Ordre::Travail(travail));
+            }
             if envoi.send(ordre).is_err() {
                 appliquer(&f, echec(PANNE));
                 appliquer(&f, Reponse::Retour(PANNE.into(), true));

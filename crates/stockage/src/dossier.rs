@@ -206,6 +206,7 @@ fn construire(chemin: &Path, identifiant: &str, nouveau: &NouveauDossier) -> Res
     let mut conn = base::ouvrir_avec_cle(chemin, &cle)?;
     let tx = conn.transaction()?;
     structure::copier_plan(&tx)?;
+    structure::inserer_journaux(&tx)?;
     let f = &nouveau.fiche;
     let auteur = nouveau.administrateur.identifiant.trim();
     if f.raison_sociale.trim().is_empty() {
