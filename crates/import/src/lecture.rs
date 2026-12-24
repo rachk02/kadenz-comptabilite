@@ -3,10 +3,11 @@
 //! Une coupure entre deux pièces entières ne se voit pas : le format n'a pas de
 //! ligne de total.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use compta_domaine::Montant;
+use compta_stockage::est_un_reglement;
 
 use crate::Refus;
 
@@ -31,8 +32,8 @@ pub struct LigneCsv {
     pub credit: Montant,
 }
 
-/// Les lignes d'un même journal, jour, numéro de pièce et libellé. Deux
-/// règlements identiques le même jour n'en font qu'une.
+/// Les lignes d'un même jour, numéro de pièce et libellé ; le journal est celui
+/// de la première. Deux règlements identiques le même jour n'en font qu'une.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PieceCsv {
     pub journal: String,
@@ -56,6 +57,15 @@ fn montant(texte: &str) -> Option<Montant> {
 
 fn numero_de_ligne(octets: &[u8]) -> u64 {
     octets.iter().filter(|&&b| b == b'\n').count() as u64 + 1
+}
+
+/// Retours à la ligne et tabulations deviennent une espace, le trait d'union
+/// conditionnel disparaît : un nom de client de Kadenz peut en porter.
+fn nettoyer(libelle: &str) -> String {
+    libelle
+        .replace("\r\n", " ")
+        .replace(['\r', '\n', '\t'], " ")
+        .replace('\u{ad}', "")
 }
 
 /// Lit le fichier entier ; la première faute le refuse, avec sa ligne.
@@ -88,7 +98,7 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
         .flexible(true)
         .from_reader(corps);
     let mut pieces: Vec<PieceCsv> = Vec::new();
-    let mut rangs: HashMap<(String, NaiveDate, String, String), usize> = HashMap::new();
+    let mut rangs: HashMap<(NaiveDate, String, String), usize> = HashMap::new();
     let mut en_tete_lue = false;
     let mut enregistrement = csv::StringRecord::new();
     loop {
@@ -139,6 +149,8 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
                 &[&champs.len()],
             ));
         };
+        let libelle = nettoyer(libelle);
+        let libelle = libelle.as_str();
         for (valeur, nom) in [
             (journal, EN_TETE[0]),
             (piece, EN_TETE[2]),
@@ -170,7 +182,7 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
                 &[],
             ));
         }
-        let cle = (journal.into(), jour, piece.into(), libelle.into());
+        let cle = (jour, piece.into(), libelle.into());
         let rang = *rangs.entry(cle).or_insert_with(|| {
             pieces.push(PieceCsv {
                 journal: journal.into(),
@@ -197,6 +209,24 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
         ));
     }
     for p in &pieces {
+        // Une facture ou un avoir ne répète pas une ligne : elle est en double.
+        if !est_un_reglement(&p.libelle) {
+            let mut vues = HashSet::new();
+            if let Some(l) = p.lignes.iter().find(|l| {
+                !vues.insert((
+                    &l.compte,
+                    &l.compte_tiers,
+                    l.debit.unites(),
+                    l.credit.unites(),
+                ))
+            }) {
+                return Err(Refus::a_la_ligne(
+                    l.ligne,
+                    "La pièce {} répète une ligne : elle figure sans doute deux fois dans le fichier.",
+                    &[&p.piece],
+                ));
+            }
+        }
         let ligne = p.lignes[0].ligne;
         let depassement = |_| Refus::a_la_ligne(ligne, "Montants trop grands.", &[]);
         let debit = Montant::somme(p.lignes.iter().map(|l| l.debit)).map_err(depassement)?;

@@ -30,10 +30,12 @@ pub struct PieceApercue {
     pub saisie: Option<Brouillard>,
     /// Diffère de la date de la pièce si sa période est close (article 22).
     pub date_enregistrement: Option<NaiveDate>,
+    /// Déjà enregistrée : l'import l'ignore.
     pub deja_presente: bool,
-    /// Une même ligne (compte, tiers, montants) revient dans la pièce : soit
-    /// deux règlements identiques le même jour, soit une pièce en double dans
-    /// le fichier. À montrer avant d'importer ; n'empêche rien.
+    /// Lignes déjà enregistrées, ignorées elles aussi.
+    pub lignes_ignorees: usize,
+    /// Règlements seulement : une même ligne (compte, tiers, montants) revient.
+    /// À montrer avant d'importer ; n'empêche rien.
     pub lignes_repetees: bool,
 }
 
@@ -49,18 +51,13 @@ pub struct Apercu {
     pub total_debit: Montant,
     pub total_credit: Montant,
     /// Le nom du fichier porte « -provisoire » : la période n'était pas close
-    /// dans Kadenz.
+    /// dans Kadenz, et le fichier est refusé.
     pub provisoire: bool,
 }
 
 impl Apercu {
     pub fn importable(&self) -> bool {
-        self.deja_importe.is_none()
-            && self.refus.is_empty()
-            && self
-                .pieces
-                .iter()
-                .all(|p| p.saisie.is_some() && !p.deja_presente)
+        self.empechements().is_empty()
     }
 
     /// Ce qui empêche d'importer, ligne par ligne.
@@ -70,6 +67,12 @@ impl Apercu {
             ligne: None,
             message: compta_domaine::message::MessageCompose::new(modele, valeurs),
         };
+        if self.provisoire {
+            refus.push(global(
+                "Export provisoire : clôturez le mois dans Kadenz puis exportez de nouveau.",
+                &[],
+            ));
+        }
         if let Some(le) = &self.deja_importe {
             refus.push(global("Ce fichier a déjà été importé le {}.", &[le]));
         }
@@ -83,11 +86,10 @@ impl Apercu {
             refus.push(global("Le journal {} n'existe pas.", &[journal]));
         }
         refus.extend(self.refus.iter().cloned());
-        for p in self.pieces.iter().filter(|p| p.deja_presente) {
-            refus.push(Refus::a_la_ligne(
-                p.piece.lignes[0].ligne,
-                "La pièce {} est déjà enregistrée dans le journal {}.",
-                &[&p.piece.piece, &p.piece.journal],
+        if refus.is_empty() && self.pieces.iter().all(|p| p.deja_presente) {
+            refus.push(global(
+                "Le fichier n'apporte aucune écriture nouvelle.",
+                &[],
             ));
         }
         refus
@@ -125,7 +127,8 @@ pub fn apercu(
         refus: Vec::new(),
         total_debit: Montant::ZERO,
         total_credit: Montant::ZERO,
-        provisoire: nom.to_lowercase().ends_with("-provisoire.csv"),
+        // Une copie ajoute « (1) » ou « - Copie » après la mention.
+        provisoire: nom.to_lowercase().contains("-provisoire"),
     };
     for piece in lues {
         let premiere = piece.lignes[0].ligne;
@@ -199,6 +202,7 @@ pub fn apercu(
             saisie,
             date_enregistrement,
             deja_presente: false,
+            lignes_ignorees: 0,
         });
     }
     let saisies: Vec<Brouillard> = apercu
@@ -209,8 +213,20 @@ pub fn apercu(
     let controle = dossier.controler_import(acteur, octets, &saisies)?;
     apercu.deja_importe = controle.deja_importe;
     let avec_saisie = apercu.pieces.iter_mut().filter(|p| p.saisie.is_some());
-    for (p, presente) in avec_saisie.zip(controle.presentes) {
-        p.deja_presente = presente;
+    for (p, reste) in avec_saisie.zip(controle.restes) {
+        let lignes = reste.as_ref().map_or(0, |r| r.lignes.len());
+        p.deja_presente = reste.is_none();
+        p.lignes_ignorees = p.piece.lignes.len() - lignes;
+        // Ce qui reste d'un règlement doit encore tenir debout.
+        if let Some(Err(e)) = reste
+            .filter(|_| p.lignes_ignorees > 0)
+            .map(|r| r.controler(&calendrier))
+        {
+            apercu.refus.push(Refus {
+                ligne: Some(p.piece.lignes[0].ligne),
+                message: e.message(),
+            });
+        }
     }
     Ok(apercu)
 }

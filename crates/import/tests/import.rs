@@ -142,23 +142,24 @@ fn une_annee_sans_ecart_puis_aucun_doublon() {
     // Le même fichier.
     let refus = e.importer(&octets).unwrap_err().to_string();
     assert!(refus.contains("déjà été importé"), "{refus}");
-    // Un autre fichier qui reprend une pièce, avec une neuve : rien n'entre.
+    // Un autre fichier qui reprend une pièce, avec une neuve : la connue est
+    // ignorée, la neuve entre.
     let autre = format!(
         "{EN_TETE}{}{}",
         facture("05/01/2027", "F2027-01-0001", 10_000, 100),
         facture("06/01/2027", "F2027-01-0002", 1, 1),
     );
-    let refus = e.importer(autre.as_bytes()).unwrap_err().to_string();
-    assert!(
-        refus.contains("Ligne 2 : La pièce F2027-01-0001"),
-        "{refus}"
-    );
-    assert_eq!(e.total(), Montant::new(total));
+    let c = e.correspondances();
+    let vu = apercu(&e.dossier, &e.admin, "j.csv", autre.as_bytes(), &c).unwrap();
+    let ignorees: Vec<bool> = vu.pieces.iter().map(|p| p.deja_presente).collect();
+    assert_eq!(ignorees, [true, false]);
+    assert_eq!(e.importer(autre.as_bytes()).unwrap(), 1);
+    assert_eq!(e.total(), Montant::new(total + 2));
     // Un autre règlement de la même facture n'est pas un doublon.
     let suite = format!("{EN_TETE}{}", reglement("25/01/2027", "F2027-01-0001", 7));
     assert_eq!(e.importer(suite.as_bytes()).unwrap(), 1);
     let verification = e.dossier.verifier(&e.admin, &Suivi::default()).unwrap();
-    assert_eq!(verification.rang, 37);
+    assert_eq!(verification.rang, 38);
 }
 
 #[test]
@@ -199,8 +200,8 @@ fn apercu_des_correspondances_sans_rien_ecrire() {
         .replace(";4111;;", ";4111;CLI-7;");
     let octets = texte.as_bytes();
     let mut c = e.correspondances();
-    let vu = apercu(&e.dossier, &e.admin, "j-provisoire.csv", octets, &c).unwrap();
-    assert!(vu.provisoire && !vu.importable());
+    let vu = apercu(&e.dossier, &e.admin, "j.csv", octets, &c).unwrap();
+    assert!(!vu.provisoire && !vu.importable());
     assert_eq!(vu.total_debit, Montant::new(118));
     assert_eq!(vu.total_credit, Montant::new(118));
     assert!(vu.journaux_absents.contains("VE"));
@@ -227,21 +228,27 @@ fn apercu_des_correspondances_sans_rien_ecrire() {
 }
 
 #[test]
-fn piece_repetee_signalee_mais_importable() {
+fn reglement_repete_signale_mais_facture_repetee_refusee() {
     let e = neuf();
     let facture = facture("05/01/2027", "F-1", 100, 18);
     let reglement = reglement("06/01/2027", "F-1", 50);
-    let simple = format!("{EN_TETE}{facture}{reglement}");
-    let double = format!("{simple}{facture}{reglement}");
     let c = e.correspondances();
-    let repetees = |texte: &str| {
-        let vu = apercu(&e.dossier, &e.admin, "j.csv", texte.as_bytes(), &c).unwrap();
-        assert!(vu.importable());
-        vu.pieces
-            .iter()
-            .map(|p| p.lignes_repetees)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(repetees(&simple), [false, false]);
-    assert_eq!(repetees(&double), [true, true]);
+    let double = format!("{EN_TETE}{facture}{reglement}{reglement}");
+    let vu = apercu(&e.dossier, &e.admin, "j.csv", double.as_bytes(), &c).unwrap();
+    assert!(vu.importable());
+    let repetees: Vec<bool> = vu.pieces.iter().map(|p| p.lignes_repetees).collect();
+    assert_eq!(repetees, [false, true]);
+    let double = format!("{EN_TETE}{facture}{facture}");
+    assert_eq!(lire(double.as_bytes()).unwrap_err().ligne, Some(5));
+}
+
+/// Un second règlement identique, ajouté entre deux exports, entre une fois.
+#[test]
+fn second_reglement_identique_d_un_export_refait() {
+    let mut e = neuf();
+    let r = reglement("06/01/2027", "F-1", 50);
+    assert_eq!(e.importer(format!("{EN_TETE}{r}").as_bytes()).unwrap(), 1);
+    let deux = format!("{EN_TETE}{r}{r}");
+    assert_eq!(e.importer(deux.as_bytes()).unwrap(), 1);
+    assert_eq!(e.total(), Montant::new(100));
 }

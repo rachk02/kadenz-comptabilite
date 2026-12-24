@@ -17,6 +17,7 @@ use crate::dossier::Dossier;
 use crate::droits::Droit;
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
+use crate::import::verifier_pieces;
 use crate::structure::{date, iso};
 use crate::suivi::Suivi;
 
@@ -199,6 +200,10 @@ impl Dossier {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         // La jointure écarte toute ligne sans en-tête.
         let (conditions, valeurs) = conditions(filtre);
+        self.cumuls_par_compte(&conditions, &valeurs)
+    }
+
+    fn cumuls_par_compte(&self, conditions: &str, valeurs: &[Value]) -> Resultat<Balance> {
         // Somme en deux moitiés de 32 bits : un cumul intermédiaire hors bornes
         // qu'une correction ramène n'est pas une erreur, comme dans le domaine.
         let sql = format!(
@@ -206,7 +211,7 @@ impl Dossier {
              {conditions} GROUP BY l.compte, l.sens"
         );
         let mut requete = self.conn.prepare(&sql)?;
-        let mut lignes = requete.query(params_from_iter(&valeurs))?;
+        let mut lignes = requete.query(params_from_iter(valeurs))?;
         let mut comptes: BTreeMap<NumeroCompte, Cumuls> = BTreeMap::new();
         while let Some(r) = lignes.next()? {
             let compte = NumeroCompte::try_from(r.get::<_, String>(0)?)?;
@@ -263,15 +268,19 @@ fn croiser(tx: &Connection, suivi: &Suivi<'_>) -> Resultat<TeteChaine> {
             "Le journal d'audit cite une écriture absente ou différente au rang {}.",
             &[&rang],
         )),
-        None => Ok(tete),
+        None => {
+            verifier_pieces(tx)?;
+            Ok(tete)
+        }
     }
 }
 
 impl Dossier {
     /// Balance générale d'un exercice à la date `au` (fin de l'exercice si
     /// absente). Les écritures des `journaux_d_ouverture` (à-nouveaux) donnent
-    /// le solde d'ouverture, quelle que soit leur date jusqu'à `au` ; toutes les
-    /// autres sont des mouvements.
+    /// le solde d'ouverture : elles comptent selon leur date de valeur, même
+    /// enregistrées après `au`. Toutes les autres sont des mouvements, selon
+    /// leur date d'enregistrement.
     pub fn balance_generale(
         &self,
         acteur: &Utilisateur,
@@ -292,20 +301,32 @@ impl Dossier {
             if journaux_d_ouverture[..i].contains(journal) {
                 continue;
             }
-            let filtre = Filtre {
+            let enregistrees = Filtre {
                 journal: Some(journal.clone()),
                 ..filtre.clone()
             };
-            for (compte, c) in self.balance(acteur, &filtre)?.0 {
-                let total = mouvements.0.entry(compte.clone()).or_default();
+            for (compte, c) in self.balance(acteur, &enregistrees)?.0 {
+                let total = mouvements.0.entry(compte).or_default();
                 total.debit = total.debit.moins(c.debit)?;
                 total.credit = total.credit.moins(c.credit)?;
+            }
+            let (mut conditions, mut valeurs) = conditions(&Filtre {
+                au: None,
+                ..enregistrees
+            });
+            if let Some(au) = au {
+                valeurs.push(iso(au).into());
+                conditions += &format!(" AND e.date_valeur <= ?{}", valeurs.len());
+            }
+            for (compte, c) in self.cumuls_par_compte(&conditions, &valeurs)?.0 {
                 let cumul = ouverture.0.entry(compte).or_default();
                 cumul.debit = cumul.debit.plus(c.debit)?;
                 cumul.credit = cumul.credit.plus(c.credit)?;
             }
         }
         drop(tx);
+        // Un compte qui n'avait que des à-nouveaux n'a pas de mouvement.
+        mouvements.0.retain(|_, c| *c != Cumuls::default());
         Ok(BalanceGenerale::nouvelle(&ouverture, &mouvements)?)
     }
 
