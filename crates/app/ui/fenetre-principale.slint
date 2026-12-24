@@ -167,6 +167,11 @@ export component FenetrePrincipale inherits Window {
             }
         }
         key-pressed(e) => {
+            if (root.page == Page.journaux && !Confirmation.ouverte && e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                LivresApi.onglet-journaux = 0;
+                LivresApi.demande-recherche += 1;
+                return accept;
+            }
             if (root.barre && !Confirmation.ouverte && e.modifiers.control && (e.text == "b" || e.text == "B")) {
                 root.barre-epinglee = !root.barre-epinglee;
                 root.barre-flottante = false;

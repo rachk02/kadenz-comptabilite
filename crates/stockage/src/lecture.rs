@@ -33,7 +33,8 @@ pub struct Filtre {
     pub du: Option<NaiveDate>,
     pub au: Option<NaiveDate>,
     /// Cherché dans le libellé, la référence de pièce et le numéro de compte,
-    /// sans tenir compte de la casse ni des accents.
+    /// sans tenir compte de la casse ni des accents ; des chiffres, avec ou sans
+    /// espaces, sont aussi cherchés dans le montant.
     pub texte: String,
 }
 
@@ -107,10 +108,16 @@ fn conditions(f: &Filtre, an_par_valeur: bool) -> (String, Vec<Value>) {
     }
     let texte = f.texte.trim();
     if !texte.is_empty() {
+        let chiffres: String = texte.split_whitespace().collect();
+        let montant = chiffres.bytes().all(|c| c.is_ascii_digit());
         ajouter(
-            " AND instr(plie(e.libelle || char(10) || e.reference_piece || char(10) || l.compte), #)",
+            " AND (instr(plie(e.libelle || char(10) || e.reference_piece || char(10) || l.compte), #) > 0",
             plie(texte),
         );
+        if montant {
+            ajouter(" OR instr(CAST(l.montant AS TEXT), #) > 0", chiffres);
+        }
+        sql.push(')');
     }
     (sql, valeurs)
 }

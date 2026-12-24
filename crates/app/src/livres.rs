@@ -67,6 +67,8 @@ struct Choix {
     /// Début de numéro cherché (grand-livre) ou compte ouvert (compte).
     compte: String,
     tiers: bool,
+    /// Cherché dans le journal : libellé, pièce, compte, montant.
+    recherche: String,
 }
 
 /// Une ligne prête à afficher, et ce qu'elle ouvre.
@@ -405,6 +407,7 @@ fn consulter(
     match choix.vue {
         Vue::Journal => {
             filtre.journal = journal.map(|j| j.code.clone());
+            filtre.texte.clone_from(&choix.recherche);
             let tranche = dossier.journal(u, &filtre, debut, TRANCHE)?;
             contenu.total = tranche.total;
             contenu.lignes = tranche.lignes.into_iter().map(ligne_livre).collect();
@@ -844,6 +847,10 @@ fn choix_courant(api: &LivresApi<'_>, vue: Vue) -> Choix {
             _ => String::new(),
         },
         tiers: vue == Vue::Balance && api.get_onglet_balance() == 1,
+        recherche: match vue {
+            Vue::Journal => api.get_recherche().into(),
+            _ => String::new(),
+        },
     }
 }
 
@@ -1128,6 +1135,7 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_onglet_journaux(0);
     api.set_onglet_balance(0);
     api.set_compte_cherche("".into());
+    api.set_recherche("".into());
     api.set_compte_ouvert("".into());
     api.set_exercices(textes(Vec::new()));
     api.set_periodes(textes(Vec::new()));
@@ -1283,6 +1291,22 @@ mod essais {
                 .resume
                 .contains("31/03/2027")
         );
+
+        // La recherche du journal prend aussi le montant, saisi avec des espaces.
+        let cherche = |recherche: String| Choix {
+            recherche,
+            ..choix(Vue::Journal)
+        };
+        let tout = lu(&choix(Vue::Journal), 0, true);
+        let debit = tout
+            .lignes
+            .iter()
+            .find(|l| !l.cellules[5].is_empty())
+            .unwrap();
+        let trouve = lu(&cherche(debit.cellules[5].clone()), 0, true);
+        assert!(trouve.total > 0 && trouve.total < tout.total);
+        assert!(trouve.lignes.iter().any(|l| l.cellules == debit.cellules));
+        assert_eq!(lu(&cherche("aucune pièce é".into()), 0, true).total, 0);
 
         // Comptes de tiers seuls ; choix sans écriture : liste vide, sans totaux.
         let tiers = Choix {

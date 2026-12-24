@@ -36,6 +36,9 @@ def parcours(suffixe):
         f"clic {JOURNAUX}", "attendre 1500", f"image journaux-{suffixe}",
         "molette 700 450 -12000", "attendre 1000", f"image journaux-loin-{suffixe}",
         "clic 500 400", "attendre 1200", "touche Bas", "attendre 800", f"image journaux-fiche-{suffixe}",
+        # Recherche par Ctrl+F, puis vidée par Échap.
+        "touche Echap", "attendre 600", "ctrl f", "texte 1234 567 890", "attendre 1500",
+        f"image journaux-recherche-{suffixe}", "touche Echap", "attendre 1200",
         f"clic {GRAND_LIVRE}", "attendre 1500", f"image grand-livre-{suffixe}",
         # Retour aux Journaux : meme place, meme ligne.
         f"clic {JOURNAUX}", "attendre 1500", f"image journaux-retrouve-{suffixe}",

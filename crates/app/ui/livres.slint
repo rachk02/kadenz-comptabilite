@@ -44,6 +44,9 @@ export global LivresApi {
     in-out property <int> onglet-balance: 0;
     // Début de numéro de compte cherché dans le Grand-livre.
     in-out property <string> compte-cherche;
+    in-out property <string> recherche;
+    // Ctrl+F : chaque demande donne le focus au champ de recherche.
+    in-out property <int> demande-recherche;
     // Compte ouvert depuis la Balance ; vide : la balance.
     in-out property <string> compte-ouvert;
 
@@ -580,10 +583,34 @@ export component PageJournaux inherits PageLivre {
                 LivresApi.afficher(root.vue);
             }
         }
+
+        champ := ChampLigne {
+            visible: LivresApi.onglet-journaux == 0;
+            width: 260px;
+            discret: true;
+            text <=> LivresApi.recherche;
+            placeholder-text: @tr("Libellé, pièce, montant, compte");
+            edited => {
+                LivresApi.afficher(0);
+            }
+            key-pressed(e) => {
+                if (e.text == Key.Escape && self.text != "" && !LivresApi.fiche-ouverte) {
+                    self.text = "";
+                    LivresApi.afficher(0);
+                    return accept;
+                }
+                reject
+            }
+        }
     }
 
     Etats {
         vue: root.vue;
+    }
+
+    property <int> demande: LivresApi.demande-recherche;
+    changed demande => {
+        champ.focus();
     }
 
     if LivresApi.onglet-journaux == 0: HorizontalLayout {
@@ -594,7 +621,7 @@ export component PageJournaux inherits PageLivre {
             lignes: LivresApi.journal-lignes;
             totaux: LivresApi.totaux[0];
             nombre: LivresApi.nombres[0];
-            vide: LivresApi.occupe ? "" : @tr("Aucune écriture pour ce choix. Les écritures apparaissent ici après leur validation.");
+            vide: LivresApi.occupe ? "" : LivresApi.recherche != "" ? @tr("Aucune écriture pour cette recherche.") : @tr("Aucune écriture pour ce choix. Les écritures apparaissent ici après leur validation.");
             choisie <=> LivresApi.journal-choisie;
             defile <=> LivresApi.journal-defile;
             suit: LivresApi.fiche-ouverte;
