@@ -39,6 +39,9 @@ def parcours(suffixe):
         f"clic {GRAND_LIVRE}", "attendre 1500", f"image grand-livre-{suffixe}",
         # Retour aux Journaux : meme place, meme ligne.
         f"clic {JOURNAUX}", "attendre 1500", f"image journaux-retrouve-{suffixe}",
+        # Fiche fermee, centralisation mensuelle, puis comptes de tiers.
+        "touche Echap", "attendre 600", "clic 397 113", "attendre 1500", f"image centralisation-{suffixe}",
+        f"clic {BALANCE}", "attendre 1500", "clic 435 113", "attendre 1500", f"image balance-tiers-{suffixe}",
     ]
 
 

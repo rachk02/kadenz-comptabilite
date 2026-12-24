@@ -496,13 +496,13 @@ component PageLivre inherits FocusScope {
 global Colonnes {
     public pure function lignes(reduit: bool) -> [ColonneUi] {
         return reduit ? [
-            { titre: @tr("Date"), champ: 0, largeur: 86, nombre: false },
+            { titre: @tr("Date"), champ: 0, largeur: 96, nombre: false },
             { titre: @tr("Compte"), champ: 3, largeur: 70, nombre: false },
             { titre: @tr("Libellé"), champ: 4, largeur: 0, nombre: false },
             { titre: @tr("Débit"), champ: 5, largeur: 96, nombre: true },
             { titre: @tr("Crédit"), champ: 6, largeur: 96, nombre: true },
         ] : [
-            { titre: @tr("Date"), champ: 0, largeur: 90, nombre: false },
+            { titre: @tr("Date"), champ: 0, largeur: 96, nombre: false },
             { titre: @tr("Journal"), champ: 1, largeur: 66, nombre: false },
             { titre: @tr("Pièce"), champ: 2, largeur: 100, nombre: false },
             { titre: @tr("Compte"), champ: 3, largeur: 74, nombre: false },
