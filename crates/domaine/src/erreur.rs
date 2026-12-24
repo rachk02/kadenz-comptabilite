@@ -32,6 +32,7 @@ pub enum Erreur {
     ExerciceInvalide,
     ExercicesIncompatibles,
     ExerciceNonConforme,
+    PremierExerciceHorsBornes { annee_max: i32 },
     HorsExercice(NaiveDate),
     AucunePeriodeOuverte,
     PeriodeChangee,
@@ -88,6 +89,10 @@ impl Erreur {
                 m("Les exercices se chevauchent ou ne sont pas clos dans l'ordre.")
             }
             ExerciceNonConforme => m("La durée de l'exercice ne suit pas l'article 7."),
+            PremierExerciceHorsBornes { annee_max } => MessageCompose::new(
+                "Le premier exercice commence entre 2018 et {} : le SYSCOHADA révisé s'applique aux comptes des entités depuis le 1er janvier 2018 (Acte uniforme, article 113).",
+                &[annee_max],
+            ),
             HorsExercice(date) => {
                 MessageCompose::new("Aucun exercice ne contient la date {}.", &[date])
             }
