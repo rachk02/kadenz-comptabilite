@@ -6,6 +6,7 @@
 
 pub mod balance_agee;
 pub mod chaine;
+pub mod chiffre;
 pub mod cloture;
 pub mod compte;
 pub mod ecriture;
@@ -17,6 +18,8 @@ pub mod message;
 pub mod montant;
 pub mod pays;
 pub mod rapprochement;
+pub mod tableau_de_bord;
+pub mod tva;
 
 pub use chaine::{Empreinte, Registre, Rupture, TeteChaine, verifier_chaine};
 pub use compte::{NumeroCompte, Sens};
