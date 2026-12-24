@@ -166,6 +166,7 @@ fn verifier_imputations(conn: &Connection, d: &DonneesEcriture) -> Resultat<()> 
 
 /// Lignes puis en-tête (le sceau), puis audit, dans la transaction en cours.
 fn inserer(tx: &Connection, e: &EcritureValidee, auteur: &str) -> Resultat<()> {
+    crate::rapprochement::neutraliser(tx, e, auteur)?;
     let d = e.donnees();
     let rang = e.rang() as i64;
     crate::coupure("avant_lignes");
@@ -489,6 +490,12 @@ impl Dossier {
                 None,
             )
         })
+    }
+
+    /// Un brouillard tel qu'il est gardé.
+    pub fn brouillon(&self, acteur: &Utilisateur, id: i64) -> Resultat<Brouillard> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        lire_brouillon(&self.conn, id)
     }
 
     /// Brouillards, les plus anciens d'abord, par tranches.

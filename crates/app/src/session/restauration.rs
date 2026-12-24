@@ -75,6 +75,11 @@ pub(super) fn modele_sauvegardes(lignes: Vec<LigneSauvegarde>) -> ModelRc<Sauveg
 
 /// Question posée avant l'échange : ce qui est repris, puis ce qui est perdu.
 fn question(apercu: &ApercuRestauration, sauvegarde: &str) -> String {
+    let depuis = sauvegarde
+        .strip_prefix("du fichier ")
+        .map(|_| "cette sauvegarde".to_string())
+        .or_else(|| sauvegarde.strip_prefix("du ").map(|d| format!("le {d}")))
+        .unwrap_or_else(|| "cette sauvegarde".into());
     let pluriel = |n: usize, un: &str, plusieurs: &str| match n {
         1 => format!("1 {un}"),
         _ => format!("{n} {plusieurs}"),
@@ -89,20 +94,18 @@ fn question(apercu: &ApercuRestauration, sauvegarde: &str) -> String {
             ecritures,
             brouillards,
         } => {
-            let comptees = if ecritures == 0 && brouillards == 0 {
-                "aucune écriture ni brouillard ne manque".into()
+            let perdu = if ecritures == 0 && brouillards == 0 {
+                "Aucune écriture ni brouillard ne sera perdu.".into()
             } else {
                 format!(
-                    "dont {} et {}",
+                    "Seront perdus : {} et {}.",
                     pluriel(ecritures, "écriture validée", "écritures validées"),
                     pluriel(brouillards, "brouillard", "brouillards"),
                 )
             };
             format!(
-                "Tout ce qui a été fait depuis est perdu ({comptees}) : saisies, lettrages, \
-                 rapprochements, clôtures, journaux, comptes du plan, fiche de l'entreprise, \
-                 utilisateurs et mots de passe redeviennent ceux de cette date. Le réglage des \
-                 sauvegardes est gardé. La base actuelle est mise de côté, pas effacée."
+                "{perdu} Les autres changements faits depuis {depuis} le seront : lettrages, \
+                 clôtures, journaux, comptes, fiche, utilisateurs et mots de passe."
             )
         }
     };
@@ -162,6 +165,9 @@ impl Session {
             Ok(attendu) => attendu,
             Err(message) => return refus(message),
         };
+        // Une annulation précédente ne vaut plus ; la prochaine vaudra, même
+        // cliquée avant que le travail commence.
+        self.arret.store(false, Ordering::Relaxed);
         let chemin = PathBuf::from(chemin);
         let apercu =
             match self
@@ -171,6 +177,13 @@ impl Session {
                 Ok(apercu) => apercu,
                 Err(e) => return refus(e.to_string()),
             };
+        // Sans compte connecté, rien de lisible ne s'écrase.
+        if attendu.is_none() && matches!(apercu.pertes, Pertes::Comptees { .. }) {
+            return refus(
+                "Ce dossier est déjà sur ce poste : un administrateur s'y connecte et \
+                 restaure depuis Paramètres > Sauvegardes.",
+            );
+        }
         let sauvegarde = quand(&chemin, &apercu.identifiant);
         let question = question(&apercu, &sauvegarde);
         // Rouge seulement quand ce poste a quelque chose à perdre.
@@ -203,7 +216,6 @@ impl Session {
         {
             crate::donnees::consigner_erreur(&format!("Fermeture avant restauration : {e}"));
         }
-        self.arret.store(false, Ordering::Relaxed);
         let restauree = {
             let suivi = Suivi {
                 arret: Some(&self.arret),
@@ -322,6 +334,25 @@ fn simple(texte: &str) -> String {
         .collect()
 }
 
+/// Fin d'un chemin, coupée à un séparateur : « …\\dossier\\sous-dossier ».
+fn abreger(chemin: &str, place: usize) -> String {
+    if chemin.chars().count() <= place {
+        return chemin.into();
+    }
+    let debuts = chemin
+        .char_indices()
+        .filter(|(_, c)| matches!(c, '\\' | '/'));
+    for (i, _) in debuts {
+        if chemin[i..].chars().count() < place {
+            return format!("…{}", &chemin[i..]);
+        }
+    }
+    // Un seul nom, plus long que le champ : ses derniers caractères.
+    let longueur = chemin.chars().count();
+    let fin: String = chemin.chars().skip(longueur + 1 - place.max(2)).collect();
+    format!("…{fin}")
+}
+
 /// Boîte de Windows. Sous le pilote d'essai, aucune ne s'ouvre : la réponse
 /// vient de `COMPTA_ESSAI_CHOIX`.
 fn choisir(f: &FenetrePrincipale, fichier: bool, depart: &str) -> Option<PathBuf> {
@@ -349,6 +380,7 @@ pub(super) fn installer(
     arret: Arc<AtomicBool>,
 ) {
     let api = f.global::<SessionApi>();
+    api.on_abreger(|chemin, place| abreger(&chemin, place.max(0) as usize).into());
     api.on_chercher_sauvegardes({
         let demander = demander.clone();
         move |chemin| demander(Ordre::Chercher(chemin.to_string()))
@@ -448,7 +480,9 @@ mod essais {
         let question = message(&apercu);
         assert!(
             question.starts_with("Restaurer « Voltania Génie Électrique SARL », sauvegarde du ")
-                && question.contains("est perdu (aucune écriture ni brouillard ne manque)"),
+                && question.contains(
+                    "Aucune écriture ni brouillard ne sera perdu. Les autres changements"
+                ),
             "{question}"
         );
         assert!(matches!(&session.restaurer()[..], [Reponse::Restauree(_)]));
@@ -477,6 +511,14 @@ mod essais {
         assert!(matches!(&session.restaurer()[..], [Reponse::Restauree(_)]));
         assert!(Path::new(&ancienne).is_file());
         let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
+    fn un_chemin_long_est_coupe_a_un_separateur() {
+        let chemin = r"C:\Utilisateurs\Aïcha\copies n°1\Été";
+        assert_eq!(abreger(chemin, 80), chemin);
+        assert_eq!(abreger(chemin, 18), r"…\copies n°1\Été");
+        assert_eq!(abreger(r"C:\abcdefghij", 6), "…fghij");
     }
 
     #[test]

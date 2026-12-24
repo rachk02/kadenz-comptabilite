@@ -3,6 +3,8 @@
 //! le fil de l'interface ne fait que contrôler la saisie et afficher.
 
 mod parametres;
+#[cfg(test)]
+mod relecture_parametres_a;
 mod restauration;
 
 use std::cell::Cell;
@@ -38,7 +40,13 @@ const ETAPES: i32 = 4;
 const PANNE: &str =
     "Le travail s'est arrêté sur une erreur inattendue. Fermez le logiciel puis rouvrez-le.";
 
-enum Ordre {
+/// Travail d'un écran sur le dossier ouvert, fait par le fil de travail ; il rend
+/// ce que le fil de l'interface affiche.
+pub(crate) type Travail = Box<dyn FnOnce(Option<(&mut Dossier, &Utilisateur)>) -> Retour + Send>;
+pub(crate) type Retour = Box<dyn FnOnce(&FenetrePrincipale) + Send>;
+
+pub(crate) enum Ordre {
+    Travail(Travail),
     Demarrer,
     Lister,
     Choisir(String),
@@ -85,6 +93,7 @@ struct Ouverture {
 }
 
 enum Reponse {
+    Interface(Retour),
     Dossiers(Vec<Ligne>),
     Connexion(String),
     Ouvert(Box<Ouverture>),
@@ -441,7 +450,7 @@ impl Session {
                     if let Some(derniere) = faites.first() {
                         o.derniere = format!(
                             "Dernière sauvegarde : {}",
-                            derniere.date.format("%d/%m/%Y %H:%M")
+                            derniere.date.format("%d/%m/%Y à %H:%M")
                         );
                     }
                     o.sauvegardes_faites =
@@ -626,6 +635,13 @@ impl Session {
 
     fn traiter(&mut self, ordre: Ordre) -> Vec<Reponse> {
         match ordre {
+            Ordre::Travail(travail) => {
+                let ouvert = match (&mut self.dossier, &self.utilisateur) {
+                    (Some(d), Some(u)) => Some((d, u)),
+                    _ => None,
+                };
+                vec![Reponse::Interface(travail(ouvert))]
+            }
             Ordre::Demarrer => self.demarrer(),
             Ordre::Lister => {
                 self.quitter();
@@ -698,6 +714,7 @@ fn montrer_fiche(api: &SessionApi<'_>, champs: [SharedString; 5]) {
 
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
+    crate::saisie::vider(f);
     let pied = f.global::<Pied>();
     pied.set_utilisateur("".into());
     pied.set_etat_donnees("".into());
@@ -718,10 +735,15 @@ fn oublier(f: &FenetrePrincipale) {
 }
 
 fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
+    // Le travail d'un écran a ses propres attentes.
+    if let Reponse::Interface(retour) = reponse {
+        return retour(f);
+    }
     let api = f.global::<SessionApi>();
     api.set_occupe(false);
     api.set_restauration_en_cours(false);
     match reponse {
+        Reponse::Interface(_) => {}
         Reponse::Dossiers(lignes) => {
             oublier(f);
             api.set_nom_entreprise("".into());
@@ -887,6 +909,10 @@ pub(crate) struct Fil {
 }
 
 impl Fil {
+    pub(crate) fn envoi(&self) -> Sender<Ordre> {
+        self.envoi.clone()
+    }
+
     pub(crate) fn finir(self) {
         let _ = self.envoi.send(Ordre::Finir);
         if self.poignee.join().is_err() {
@@ -936,8 +962,24 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             if api.get_occupe() {
                 return;
             }
+            // En quittant le dossier, une pièce commencée reste au brouillard ;
+            // illisible, elle retient.
+            let garde = if matches!(
+                ordre,
+                Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_) | Ordre::Apercu(..)
+            ) {
+                match crate::saisie::garder(&f) {
+                    Ok(garde) => garde,
+                    Err(e) => return crate::saisie::retenir(&f, &e),
+                }
+            } else {
+                None
+            };
             api.set_occupe(true);
             api.set_retour("".into());
+            if let Some(travail) = garde {
+                let _ = envoi.send(Ordre::Travail(travail));
+            }
             if envoi.send(ordre).is_err() {
                 appliquer(&f, echec(PANNE));
                 appliquer(&f, Reponse::Retour(PANNE.into(), true));

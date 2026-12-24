@@ -1,72 +1,100 @@
-etat;ref;comptes;amort_depreciations;statut;page_pdf
-bilan-actif;AD;;;lu;1071
-bilan-actif;AE;211, 2181, 2191;2811,2818p,2911, 2918p, 2919 p;douteux;1071
-bilan-actif;AF;212, 213, 214, 2193;2812, 2813, 2814, 2912, 2913, 2914, 2919 p;douteux;1071
-bilan-actif;AG;215, 216;2815, 2816, 2915, 2916;douteux;1071
-bilan-actif;AH;217, 218 (sauf 2181), 2198;2817, 2818 p, 2917, 2918 p, 2919 p;douteux;1071
-bilan-actif;AI;;;lu;1071
-bilan-actif;AJ;22;282, 292;douteux;1071
-bilan-actif;AK;231, 232, 233, 237, 2391;2831, 2832, 2833, 2837, 2931, 2932, 2933, 2937, 2939 p;douteux;1071
-bilan-actif;AL;234, 235, 238, 2392, 2393;2834,2835,2838, 2934, 2935, 2938, 2939 p;douteux;1071
-bilan-actif;AM;24 (sauf 245 et 2495);284 (sauf 2845), 294 (sauf 2945, 2949), 2949 p;douteux;1071
-bilan-actif;AN;245, 2495;2845, 2945, 2949 p;douteux;1071
-bilan-actif;AP;251, 252;2951, 2952;lu;1071
-bilan-actif;AQ;;;lu;1071
-bilan-actif;AR;26;296;lu;1071
-bilan-actif;AS;27;297;lu;1071
-bilan-actif;AZ;;;lu;1071
-bilan-actif;BA;485, 488;498;lu;1071
-bilan-actif;BB;31, 32, 33, 34, 35, 36, 37, 38;39;lu;1071
-bilan-actif;BG;;;lu;1071
-bilan-actif;BH;409;490;lu;1071
-bilan-actif;BI;41 (sauf 419);491;lu;1071
-bilan-actif;BJ;Soldes débiteurs : 185, 42, 43, 44, 45, 46, 47 (sauf 478);492, 493, 494, 495, 496, 497;douteux;1071
-bilan-actif;BK;;;lu;1071
-bilan-actif;BQ;50;590;lu;1071
-bilan-actif;BR;51;591;lu;1071
-bilan-actif;BS;Soldes débiteurs : 52, 53, 54, 55, 57, 581, 582;592, 593, 594;lu;1071
-bilan-actif;BT;;;lu;1071
-bilan-actif;BU;478;;lu;1071
-bilan-actif;BZ;;;lu;1071
-resultat;TA;701;;lu;1072
-resultat;RA;601;;lu;1072
-resultat;RB;6031;;lu;1072
-resultat;XA;;;lu;1072
-resultat;TB;702, 703, 704;;lu;1072
-resultat;TC;705, 706;;lu;1072
-resultat;TD;707;;lu;1072
-resultat;XB;;;lu;1072
-resultat;TE;73;;lu;1072
-resultat;TF;72;;lu;1072
-resultat;TG;71...;;lu;1072
-resultat;TH;75;;lu;1072
-resultat;TI;781;;lu;1072
-resultat;RC;602;;lu;1072
-resultat;RD;6032;;lu;1072
-resultat;RE;604, 605, 608;;lu;1072
-resultat;RF;6033;;lu;1072
-resultat;RG;61;;lu;1072
-resultat;RH;62, 63;;lu;1072
-resultat;RI;64;;lu;1072
-resultat;RJ;65;;lu;1072
-resultat;XC;;;lu;1072
-resultat;RK;66;;lu;1072
-resultat;XD;;;lu;1072
-resultat;TJ;791, 798, 799;;lu;1072
-resultat;RL;681, 691;;lu;1072
-resultat;XE;;;lu;1072
-resultat;TK;77;;lu;1072
-resultat;TL;797;;lu;1072
-resultat;TM;787;;lu;1072
-resultat;RM;67;;lu;1072
-resultat;RN;697;;lu;1072
-resultat;XF;;;lu;1072
-resultat;XG;;;lu;1072
-resultat;TN;82;;lu;1072
-resultat;TO;84, 86,88;;lu;1072
-resultat;RO;81;;lu;1072
-resultat;RP;83, 85;;lu;1072
-resultat;XH;;;lu;1072
-resultat;RQ;87;;lu;1072
-resultat;RS;89;;lu;1072
-resultat;XI;;;lu;1072
+etat;ref;comptes;amort_depreciations;statut;page_pdf;source
+bilan-actif;AD;;;lu;1071;jo-ohada
+bilan-actif;AE;211, 2181, 2191;2811,2818p,2911, 2918p, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AF;212, 213, 214, 2193;2812, 2813, 2814, 2912, 2913, 2914, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AG;215, 216;2815, 2816, 2915, 2916;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AH;217, 218 (sauf 2181), 2198;2817, 2818 p, 2917, 2918 p, 2919 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AI;;;lu;1071;jo-ohada
+bilan-actif;AJ;22;282, 292;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AK;231, 232, 233, 237, 2391;2831, 2832, 2833, 2837, 2931, 2932, 2933, 2937, 2939 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AL;234, 235, 238, 2392, 2393;2834,2835,2838, 2934, 2935, 2938, 2939 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AM;24 (sauf 245 et 2495);284 (sauf 2845), 294 (sauf 2945, 2949), 2949 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AN;245, 2495;2845, 2945, 2949 p;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;AP;251, 252;2951, 2952;lu;1071;jo-ohada
+bilan-actif;AQ;;;lu;1071;jo-ohada
+bilan-actif;AR;26;296;lu;1071;jo-ohada
+bilan-actif;AS;27;297;lu;1071;jo-ohada
+bilan-actif;AZ;;;lu;1071;jo-ohada
+bilan-actif;BA;485, 488;498;lu;1071;jo-ohada
+bilan-actif;BB;31, 32, 33, 34, 35, 36, 37, 38;39;lu;1071;jo-ohada
+bilan-actif;BG;;;lu;1071;jo-ohada
+bilan-actif;BH;409;490;lu;1071;jo-ohada
+bilan-actif;BI;41 (sauf 419);491;lu;1071;jo-ohada
+bilan-actif;BJ;Soldes débiteurs : 185, 42, 43, 44, 45, 46, 47 (sauf 478);492, 493, 494, 495, 496, 497;confirme;1071;jo-ohada, confirmé par texte-integral p.1049
+bilan-actif;BK;;;lu;1071;jo-ohada
+bilan-actif;BQ;50;590;lu;1071;jo-ohada
+bilan-actif;BR;51;591;lu;1071;jo-ohada
+bilan-actif;BS;Soldes débiteurs : 52, 53, 54, 55, 57, 581, 582;592, 593, 594;lu;1071;jo-ohada
+bilan-actif;BT;;;lu;1071;jo-ohada
+bilan-actif;BU;478;;lu;1071;jo-ohada
+bilan-actif;BZ;;;lu;1071;jo-ohada
+bilan-passif;CA;101 à 104;;lu;1049;texte-integral
+bilan-passif;CB;(-) 109;;lu;1049;texte-integral
+bilan-passif;CD;105;;lu;1049;texte-integral
+bilan-passif;CE;106;;lu;1049;texte-integral
+bilan-passif;CF;111, 112, 113;;lu;1049;texte-integral
+bilan-passif;CG;118;;lu;1049;texte-integral
+bilan-passif;CH;12 (121 ou 129);;lu;1049;texte-integral
+bilan-passif;CJ;13 (131 ou 139);;lu;1049;texte-integral
+bilan-passif;CL;14;;lu;1049;texte-integral
+bilan-passif;CM;15;;lu;1049;texte-integral
+bilan-passif;CP;;;lu;1049;texte-integral
+bilan-passif;DA;16, 181,182,183,184;;lu;1049;texte-integral
+bilan-passif;DB;17;;lu;1049;texte-integral
+bilan-passif;DC;19;;lu;1049;texte-integral
+bilan-passif;DD;;;lu;1049;texte-integral
+bilan-passif;DF;;;lu;1049;texte-integral
+bilan-passif;DH;481, 482, 484, 4998;;lu;1049;texte-integral
+bilan-passif;DI;419;;lu;1049;texte-integral
+bilan-passif;DJ;40 (sauf 409);;lu;1049;texte-integral
+bilan-passif;DK;Soldes créditeurs : 42, 43, 44;;lu;1049;texte-integral
+bilan-passif;DM;Soldes créditeurs : 185, 45, 46, 47 (sauf 479);;lu;1049;texte-integral
+bilan-passif;DN;499 (sauf 4998), 599;;lu;1049;texte-integral
+bilan-passif;DP;;;lu;1049;texte-integral
+bilan-passif;DQ;564, 565;;lu;1049;texte-integral
+bilan-passif;DR;Soldes créditeurs : 52, 53, 561, 566;;lu;1049;texte-integral
+bilan-passif;DT;;;lu;1049;texte-integral
+bilan-passif;DV;479;;lu;1049;texte-integral
+bilan-passif;DZ;;;lu;1049;texte-integral
+resultat;TA;701;;lu;1072;jo-ohada
+resultat;RA;601;;lu;1072;jo-ohada
+resultat;RB;6031;;lu;1072;jo-ohada
+resultat;XA;;;lu;1072;jo-ohada
+resultat;TB;702, 703, 704;;lu;1072;jo-ohada
+resultat;TC;705, 706;;lu;1072;jo-ohada
+resultat;TD;707;;lu;1072;jo-ohada
+resultat;XB;;;lu;1072;jo-ohada
+resultat;TE;73;;lu;1072;jo-ohada
+resultat;TF;72;;lu;1072;jo-ohada
+resultat;TG;71...;;lu;1072;jo-ohada
+resultat;TH;75;;lu;1072;jo-ohada
+resultat;TI;781;;lu;1072;jo-ohada
+resultat;RC;602;;lu;1072;jo-ohada
+resultat;RD;6032;;lu;1072;jo-ohada
+resultat;RE;604, 605, 608;;lu;1072;jo-ohada
+resultat;RF;6033;;lu;1072;jo-ohada
+resultat;RG;61;;lu;1072;jo-ohada
+resultat;RH;62, 63;;lu;1072;jo-ohada
+resultat;RI;64;;lu;1072;jo-ohada
+resultat;RJ;65;;lu;1072;jo-ohada
+resultat;XC;;;lu;1072;jo-ohada
+resultat;RK;66;;lu;1072;jo-ohada
+resultat;XD;;;lu;1072;jo-ohada
+resultat;TJ;791, 798, 799;;lu;1072;jo-ohada
+resultat;RL;681, 691;;lu;1072;jo-ohada
+resultat;XE;;;lu;1072;jo-ohada
+resultat;TK;77;;lu;1072;jo-ohada
+resultat;TL;797;;lu;1072;jo-ohada
+resultat;TM;787;;lu;1072;jo-ohada
+resultat;RM;67;;lu;1072;jo-ohada
+resultat;RN;697;;lu;1072;jo-ohada
+resultat;XF;;;lu;1072;jo-ohada
+resultat;XG;;;lu;1072;jo-ohada
+resultat;TN;82;;lu;1072;jo-ohada
+resultat;TO;84, 86,88;;lu;1072;jo-ohada
+resultat;RO;81;;lu;1072;jo-ohada
+resultat;RP;83, 85;;lu;1072;jo-ohada
+resultat;XH;;;lu;1072;jo-ohada
+resultat;RQ;87;;lu;1072;jo-ohada
+resultat;RS;89;;lu;1072;jo-ohada
+resultat;XI;;;lu;1072;jo-ohada

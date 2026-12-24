@@ -151,6 +151,8 @@ export global SessionApi {
     in-out property <bool> restauration-en-cours;
     in-out property <float> avancement;
     callback ouvrir-restauration();
+    // Fin d'un chemin long, coupée à un séparateur.
+    pure callback abreger(string, int) -> string;
     callback chercher-sauvegardes(string);
     callback apercu-restauration(string, string);
     callback restaurer();

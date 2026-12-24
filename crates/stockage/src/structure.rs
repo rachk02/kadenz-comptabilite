@@ -1,11 +1,12 @@
 //! Exercices, périodes, plan de comptes et journaux.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use compta_domaine::{Calendrier, CodeExercice, CodeJournal, Exercice, NumeroCompte, Periode};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
 use crate::audit::{journaliser, maintenant};
+use crate::cloture::controle_ouverture;
 use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::{Dossier, ecrire};
 use crate::droits::Droit;
@@ -26,6 +27,27 @@ pub struct Compte {
 pub struct Journal {
     pub code: CodeJournal,
     pub libelle: String,
+}
+
+/// Journaux de tout nouveau dossier ; leurs libellés se modifient.
+pub const JOURNAUX_PAR_DEFAUT: [(&str, &str); 6] = [
+    ("VT", "Ventes"),
+    ("AC", "Achats"),
+    ("BQ", "Banque"),
+    ("CA", "Caisse"),
+    ("OD", "Opérations diverses"),
+    ("AN", "À-nouveaux"),
+];
+
+/// Ajoute les journaux par défaut absents, sans toucher aux autres.
+pub(crate) fn inserer_journaux(conn: &Connection) -> Resultat<()> {
+    for (code, libelle) in JOURNAUX_PAR_DEFAUT {
+        conn.execute(
+            "INSERT OR IGNORE INTO journal VALUES (?1, ?2)",
+            [code, libelle],
+        )?;
+    }
+    Ok(())
 }
 
 pub(crate) fn date(texte: &str) -> Resultat<NaiveDate> {
@@ -85,6 +107,10 @@ pub(crate) fn inserer_exercice(
 ) -> Resultat<()> {
     let nouveau = Exercice::nouveau(code.clone(), debut, fin)?;
     let mut tous = calendrier(conn)?.exercices().to_vec();
+    // Tout exercice qui devient le premier, même ajouté après coup.
+    if tous.iter().all(|e| debut < e.debut()) {
+        Exercice::verifier_debut_premier(debut, chrono::Local::now().year())?;
+    }
     tous.push(nouveau.clone());
     Calendrier::nouveau(tous)?;
     conn.execute(
@@ -97,6 +123,83 @@ pub(crate) fn inserer_exercice(
         requete.execute(params![iso(p.debut), code.as_str(), iso(p.fin)])?;
     }
     Ok(())
+}
+
+/// L'horloge du poste fait foi : la date reçue ne peut que la retarder (les
+/// essais unitaires, eux, l'injectent).
+pub(crate) fn horloge(aujourd_hui: NaiveDate) -> NaiveDate {
+    if cfg!(test) {
+        aujourd_hui
+    } else {
+        aujourd_hui.min(chrono::Local::now().date_naive())
+    }
+}
+
+/// Vrai si un brouillard est daté au plus tard de `fin`.
+pub(crate) fn brouillards_jusqu_au(conn: &Connection, fin: NaiveDate) -> Resultat<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM brouillon
+         WHERE json_extract(contenu, '$.date_valeur') <= ?1)",
+        [iso(fin)],
+        |r| r.get(0),
+    )?)
+}
+
+/// Clôt la plus ancienne période ouverte, dans la transaction en cours.
+pub(crate) fn fermer_periode(
+    tx: &Connection,
+    auteur: &str,
+    aujourd_hui: NaiveDate,
+    de_l_exercice: bool,
+) -> Resultat<Periode> {
+    let mut calendrier = calendrier(tx)?;
+    let exercice = calendrier.exercice_a_clore().map(|e| e.code().clone());
+    if let Some(code) = exercice.as_ref().filter(|_| de_l_exercice)
+        && let Some(controle) = controle_ouverture(tx, &calendrier, code)?
+    {
+        return Err(refus("Clôture refusée. {}", &[&controle.message]));
+    }
+    let periode = if de_l_exercice {
+        calendrier.clore_exercice()?
+    } else {
+        calendrier.clore_periode_suivante()?
+    };
+    if periode.fin >= aujourd_hui {
+        return Err(refus(
+            "La période qui finit le {} n'est pas terminée.",
+            &[&periode.fin.format("%d/%m/%Y")],
+        ));
+    }
+    // Un brouillard d'un mois déjà clos compte aussi : il s'enregistrerait
+    // ensuite dans la période suivante.
+    if brouillards_jusqu_au(tx, periode.fin)? {
+        return Err(refus(
+            "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
+            &[&periode.fin.format("%d/%m/%Y")],
+        ));
+    }
+    let close_le = format!("{}T{}", iso(aujourd_hui), &maintenant()[11..]);
+    tx.execute(
+        "UPDATE periode SET close_le = ?1, close_par = ?2 WHERE debut = ?3",
+        params![close_le, auteur, iso(periode.debut)],
+    )?;
+    journaliser(
+        tx,
+        auteur,
+        ("periode", &iso(periode.debut), "cloture"),
+        Some(json!({ "fin": iso(periode.fin), "close_le": null })),
+        Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
+    )?;
+    if let Some(code) = exercice.filter(|_| de_l_exercice) {
+        journaliser(
+            tx,
+            auteur,
+            ("exercice", code.as_str(), "cloture"),
+            None,
+            Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
+        )?;
+    }
+    Ok(periode)
 }
 
 fn a_des_mouvements(conn: &Connection, numero: &str) -> Resultat<bool> {
@@ -135,7 +238,7 @@ impl Dossier {
     /// Clôture mensuelle : clôt la plus ancienne période ouverte, si elle est
     /// terminée et qu'aucun brouillard n'a de date de valeur antérieure ou
     /// égale à sa fin. Le dernier mois d'un
-    /// exercice ne se ferme que par [`Dossier::clore_exercice`]. L'horloge du
+    /// exercice ne se ferme que par [`Dossier::cloturer_exercice`]. L'horloge du
     /// poste fait foi : `aujourd_hui` ne peut que la retarder (les essais
     /// unitaires, eux, l'injectent).
     pub fn clore_periode(
@@ -146,10 +249,10 @@ impl Dossier {
         self.clore(acteur, aujourd_hui, false)
     }
 
-    /// Clôture d'exercice, après les écritures d'inventaire : ferme le dernier
-    /// mois, les autres l'étant déjà, si l'exercice est terminé, sous la même
-    /// condition sur les brouillards.
-    pub fn clore_exercice(
+    /// Fermeture du dernier mois sans report, pour les essais seulement :
+    /// l'application passe par [`Dossier::cloturer_exercice`].
+    #[cfg(test)]
+    pub(crate) fn clore_exercice(
         &mut self,
         acteur: &Utilisateur,
         aujourd_hui: NaiveDate,
@@ -163,61 +266,9 @@ impl Dossier {
         aujourd_hui: NaiveDate,
         de_l_exercice: bool,
     ) -> Resultat<Periode> {
-        let aujourd_hui = if cfg!(test) {
-            aujourd_hui
-        } else {
-            aujourd_hui.min(chrono::Local::now().date_naive())
-        };
+        let aujourd_hui = horloge(aujourd_hui);
         ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
-            let mut calendrier = calendrier(tx)?;
-            let exercice = calendrier.exercice_a_clore().map(|e| e.code().clone());
-            let periode = if de_l_exercice {
-                calendrier.clore_exercice()?
-            } else {
-                calendrier.clore_periode_suivante()?
-            };
-            if periode.fin >= aujourd_hui {
-                return Err(refus(
-                    "La période qui finit le {} n'est pas terminée.",
-                    &[&periode.fin.format("%d/%m/%Y")],
-                ));
-            }
-            // Un brouillard d'un mois déjà clos compte aussi : il
-            // s'enregistrerait ensuite dans la période suivante.
-            let attend: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM brouillon
-                 WHERE json_extract(contenu, '$.date_valeur') <= ?1)",
-                [iso(periode.fin)],
-                |r| r.get(0),
-            )?;
-            if attend {
-                return Err(refus(
-                    "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
-                    &[&periode.fin.format("%d/%m/%Y")],
-                ));
-            }
-            let close_le = format!("{}T{}", iso(aujourd_hui), &maintenant()[11..]);
-            tx.execute(
-                "UPDATE periode SET close_le = ?1, close_par = ?2 WHERE debut = ?3",
-                params![close_le, a.identifiant, iso(periode.debut)],
-            )?;
-            journaliser(
-                tx,
-                &a.identifiant,
-                ("periode", &iso(periode.debut), "cloture"),
-                Some(json!({ "fin": iso(periode.fin), "close_le": null })),
-                Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
-            )?;
-            if let Some(code) = exercice.filter(|_| de_l_exercice) {
-                journaliser(
-                    tx,
-                    &a.identifiant,
-                    ("exercice", code.as_str(), "cloture"),
-                    None,
-                    Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
-                )?;
-            }
-            Ok(periode)
+            fermer_periode(tx, &a.identifiant, aujourd_hui, de_l_exercice)
         })
     }
 
@@ -401,6 +452,20 @@ impl Dossier {
                 })
             })
             .collect()
+    }
+
+    /// Remet les journaux par défaut qui manquent (dossier créé sans eux).
+    pub fn creer_journaux_par_defaut(&mut self, acteur: &Utilisateur) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            inserer_journaux(tx)?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("journal", "defaut", "enregistrement"),
+                None,
+                None,
+            )
+        })
     }
 
     /// Crée un journal, ou change le libellé d'un journal existant.

@@ -22,7 +22,7 @@ use crate::base;
 use crate::chiffrement::{self, avec_suffixe, dpapi};
 use crate::comptes::{LONGUEUR_MIN_MOT_DE_PASSE, Utilisateur, exiger};
 use crate::dossier::{Depot, Dossier, identifiant_valide};
-use crate::droits::Droit;
+use crate::droits::{Droit, Role};
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::suivi::Suivi;
@@ -338,10 +338,17 @@ fn brouillards(conn: &Connection) -> Resultat<HashSet<Brouillard>> {
 }
 
 impl Dossier {
-    /// Droit de restaurer depuis un dossier ouvert, relu en base : celui de
-    /// sauvegarder, comme dans Kadenz.
+    /// Restaurer depuis un dossier ouvert est réservé à l'administrateur, relu
+    /// en base : une ancienne sauvegarde rend les anciens rôles et comptes.
     pub fn exiger_restauration(&self, acteur: &Utilisateur) -> Resultat<()> {
-        exiger(&self.conn, acteur, Droit::Sauvegarder).map(drop)
+        let relu = exiger(&self.conn, acteur, Droit::Sauvegarder)?;
+        if relu.role != Role::Administrateur {
+            return Err(refus(
+                "Seul un administrateur restaure une sauvegarde.",
+                &[],
+            ));
+        }
+        Ok(())
     }
 
     fn fichier_reglage(&self) -> PathBuf {
@@ -667,6 +674,45 @@ fn preparer(
     )?;
     conn.pragma_update(None, "journal_mode", "DELETE")?;
     conn.close().map_err(|(_, e)| Erreur::Sqlite(e))
+}
+
+/// Après un arrêt entre les renommages de `echanger`, la base manque : la
+/// dernière mise de côté reprend sa place, avec son journal et sa clé.
+pub(crate) fn reparer_echange(chemin: &Path) {
+    if chemin.exists() {
+        return;
+    }
+    let (Some(repertoire), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
+        return;
+    };
+    let debut = format!("{}.avant-restauration-", nom.to_string_lossy());
+    let dernier = fs::read_dir(repertoire)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&debut) && !n.ends_with("-wal") && !n.ends_with("-shm"))
+        .max();
+    let Some(dernier) = dernier else {
+        return;
+    };
+    let cote = repertoire.join(&dernier);
+    let suffixe = &dernier[nom.to_string_lossy().len()..];
+    let fichier_cle = chiffrement::chemin_cle(chemin);
+    // La clé d'abord, la base en dernier : une reprise interrompue se rejoue.
+    let cle_cote = avec_suffixe(&fichier_cle, suffixe);
+    if cle_cote.exists() && fs::rename(&cle_cote, &fichier_cle).is_err() {
+        return;
+    }
+    for annexe in ["-wal", "-shm"] {
+        let (de, vers) = (avec_suffixe(&cote, annexe), avec_suffixe(chemin, annexe));
+        if de.exists() && fs::rename(&de, &vers).is_err() {
+            return;
+        }
+    }
+    if fs::rename(&cote, chemin).is_ok() {
+        let _ = fs::remove_file(avec_suffixe(chemin, ".restauration"));
+    }
 }
 
 /// Met la base courante de côté et la préparée à sa place ; un échec remet tout.

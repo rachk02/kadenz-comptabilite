@@ -14,6 +14,7 @@ use crate::audit::{self, EntreeAudit, journaliser, maintenant};
 use crate::comptes::{self, NouvelUtilisateur, Utilisateur};
 use crate::droits::{Droit, Role, acces_ecriture};
 use crate::erreur::{Erreur, Resultat, refus};
+use crate::sauvegarde::reparer_echange;
 use crate::{base, chiffrement, structure};
 
 pub(crate) const NOM_BASE: &str = "compta.sqlite";
@@ -153,6 +154,9 @@ impl Depot {
             let Ok(identifiant) = entree?.file_name().into_string() else {
                 continue;
             };
+            if identifiant_valide(&identifiant) {
+                reparer_echange(&self.chemin_base(&identifiant)?);
+            }
             if !identifiant_valide(&identifiant) || !self.chemin_base(&identifiant)?.is_file() {
                 continue;
             }
@@ -215,6 +219,7 @@ fn construire(chemin: &Path, identifiant: &str, nouveau: &NouveauDossier) -> Res
     let mut conn = base::ouvrir_avec_cle(chemin, &cle)?;
     let tx = conn.transaction()?;
     structure::copier_plan(&tx)?;
+    structure::inserer_journaux(&tx)?;
     let f = &nouveau.fiche;
     let auteur = nouveau.administrateur.identifiant.trim();
     if f.raison_sociale.trim().is_empty() {

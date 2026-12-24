@@ -4,6 +4,7 @@
 mod audit;
 mod base;
 mod chiffrement;
+mod cloture;
 mod comptes;
 pub mod demonstration;
 mod dossier;
@@ -12,15 +13,19 @@ mod ecritures;
 mod erreur;
 mod import;
 mod lecture;
+mod rapprochement;
 mod sauvegarde;
 mod structure;
 mod suivi;
+mod tableau_de_bord;
+mod tva;
 
 #[cfg(test)]
 mod essais;
 
 pub use audit::EntreeAudit;
 pub use base::version_schema_application;
+pub use cloture::{Cloture, Controle};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
@@ -32,8 +37,10 @@ pub use sauvegarde::{
     AUTOMATIQUES_GARDEES, ApercuRestauration, Genre, InfoSauvegarde, Pertes, Reglage,
     SauvegardeTrouvee, chercher_sauvegardes, liste_sauvegardes,
 };
-pub use structure::{Compte, Journal};
+pub use structure::{Compte, JOURNAUX_PAR_DEFAUT, Journal};
 pub use suivi::Suivi;
+pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
+pub use tva::TvaDossier;
 
 /// Point de coupure des essais : arrête le processus net à l'étape nommée par
 /// `COMPTA_COUPURE`, une fois armé. N'existe pas hors des essais.

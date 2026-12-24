@@ -45,30 +45,15 @@ component ChampChemin inherits Rectangle {
         border-radius: Theme.rayon;
         background: Theme.champ;
 
-        // La fin du chemin, coupée après le « … » : rien ne touche le bord du champ.
-        Rectangle {
-            x: 22px;
-            width: parent.width - 30px;
-            height: parent.height;
-            clip: true;
-
-            Text {
-                x: parent.width - self.width;
-                width: self.preferred-width;
-                height: parent.height;
-                vertical-alignment: center;
-                text: root.valeur;
-                color: Theme.texte;
-            }
-        }
-
+        // Fin du chemin, coupée à un séparateur (environ 7,5 px par caractère).
         Text {
-            x: 7px;
-            width: self.preferred-width;
+            x: 9px;
+            width: parent.width - 18px;
             height: parent.height;
             vertical-alignment: center;
-            text: "…";
-            color: Theme.texte-secondaire;
+            text: SessionApi.abreger(root.valeur, floor((parent.width - 18px) / 7.5px));
+            color: Theme.texte;
+            overflow: elide;
         }
 
         TouchArea {
@@ -204,6 +189,13 @@ component LigneSauvegarde inherits Rectangle {
 
 export component BlocRestauration inherits VerticalLayout {
     in property <string> titre: @tr("Restaurer");
+    // Écran à part : seul bouton d'action, et le clavier à l'arrivée.
+    in property <bool> seul: false;
+    init => {
+        if (root.seul) {
+            par-dossier.focaliser();
+        }
+    }
     property <string> mot-de-passe;
     property <int> reponses: Confirmation.reponses;
 
@@ -243,7 +235,7 @@ export component BlocRestauration inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
 
-                Bouton {
+                par-dossier := Bouton {
                     text: @tr("Dossier");
                     enabled: !SessionApi.occupe;
                     clicked => {
@@ -270,7 +262,7 @@ export component BlocRestauration inherits VerticalLayout {
             }
 
             if SessionApi.sauvegardes.length > 0: defile := ScrollView {
-                height: min(lignes.preferred-height, 220px);
+                height: min(lignes.preferred-height, root.seul ? 220px : 90px);
 
                 lignes := VerticalLayout {
                     width: defile.visible-width;
@@ -332,7 +324,7 @@ export component BlocRestauration inherits VerticalLayout {
     PiedReglage {
         Bouton {
             text: @tr("Restaurer");
-            primary: true;
+            primary: root.seul;
             enabled: SessionApi.sauvegarde-choisie != "" && root.mot-de-passe != "" && !SessionApi.occupe;
             clicked => {
                 root.demander();

@@ -18,6 +18,7 @@ use crate::droits::Droit;
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::import::verifier_pieces;
+use crate::rapprochement::{JOURNAL_A_NOUVEAUX, REPORTS};
 use crate::structure::{date, iso};
 use crate::suivi::Suivi;
 
@@ -69,6 +70,16 @@ fn conditions(f: &Filtre) -> (String, Vec<Value>) {
     };
     if let Some(exercice) = &f.exercice {
         ajouter(" AND e.exercice = #", exercice.as_str().into());
+    } else if f.journal.is_none() {
+        // Sur plusieurs exercices, un report redirait le bilan déjà compté. Il
+        // ne reste que pour l'exercice où commence la plage demandée.
+        ajouter(
+            &format!(
+                " AND NOT (e.journal = '{JOURNAL_A_NOUVEAUX}' AND e.rang IN ({REPORTS})
+                     AND e.exercice IN (SELECT code FROM exercice WHERE debut > #))"
+            ),
+            f.du.map(iso).unwrap_or_default(),
+        );
     }
     if let Some(journal) = &f.journal {
         ajouter(" AND e.journal = #", journal.as_str().into());
@@ -295,7 +306,15 @@ impl Dossier {
             au,
             ..Filtre::default()
         };
-        let mut mouvements = self.balance(acteur, &filtre)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        // Les mouvements sont les lignes hors journaux d'ouverture : un compte
+        // mouvementé y reste, même si ses cumuls s'annulent.
+        let (mut hors, mut retenues) = conditions(&filtre);
+        for journal in journaux_d_ouverture {
+            retenues.push(journal.as_str().to_owned().into());
+            hors += &format!(" AND e.journal <> ?{}", retenues.len());
+        }
+        let mouvements = self.cumuls_par_compte(&hors, &retenues)?;
         let mut ouverture = Balance::default();
         for (i, journal) in journaux_d_ouverture.iter().enumerate() {
             if journaux_d_ouverture[..i].contains(journal) {
@@ -305,11 +324,6 @@ impl Dossier {
                 journal: Some(journal.clone()),
                 ..filtre.clone()
             };
-            for (compte, c) in self.balance(acteur, &enregistrees)?.0 {
-                let total = mouvements.0.entry(compte).or_default();
-                total.debit = total.debit.moins(c.debit)?;
-                total.credit = total.credit.moins(c.credit)?;
-            }
             let (mut conditions, mut valeurs) = conditions(&Filtre {
                 au: None,
                 ..enregistrees
@@ -325,8 +339,6 @@ impl Dossier {
             }
         }
         drop(tx);
-        // Un compte qui n'avait que des à-nouveaux n'a pas de mouvement.
-        mouvements.0.retain(|_, c| *c != Cumuls::default());
         Ok(BalanceGenerale::nouvelle(&ouverture, &mouvements)?)
     }
 

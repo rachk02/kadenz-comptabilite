@@ -19,8 +19,7 @@ from pilote import EXE, PRINCIPAL, lancer
 SORTIE = PRINCIPAL / ".claude" / "planches" / "parametres"
 
 # Points de la fenetre 1200 x 791 : rubriques du sommaire.
-ENTREPRISE, UTILISATEURS, SAUVEGARDES = "120 61", "120 95", "120 129"
-BAS = ["molette 700 400 -2000", "attendre 600"]
+ENTREPRISE, UTILISATEURS, SAUVEGARDES = "120 61", "120 131", "120 165"
 # La fenetre de confirmation donne d'abord le clavier a « Revenir ».
 CONFIRMER = ["touche Tab", "touche Entree", "attendre 4000"]
 SE_CONNECTER = ["texte essai", "touche Tab", f"texte {MDP}", "touche Entree", "attendre 2500",
@@ -71,14 +70,17 @@ def main():
             "attendre 3000", "image p2-utilisateur-ajoute",
             "clic 1000 141", "attendre 600", "image p3-dernier-admin",
             f"clic {SAUVEGARDES}", "attendre 600", "image p4-sauvegardes",
-            "survol 660 235", "attendre 700", "image p5-chemin-survol", "survol 700 500",
-            *BAS, "clic 700 661", "attendre 400", *BAS,
-            "clic 890 668", f"texte {faux}", "touche Entree", "attendre 2500",
-            *BAS, "image r1-mot-de-passe-refuse",
-            "clic 1000 642", *["touche Effacer"] * len(faux), f"texte {MDP}", "touche Entree",
+            "clic 1000 190", "attendre 500", "survol 660 235", "attendre 700",
+            "image p5-chemin-survol", "survol 700 700",
+            # Quitter la rubrique referme le reglage.
+            f"clic {UTILISATEURS}", "attendre 400", f"clic {SAUVEGARDES}", "attendre 600",
+            "clic 700 404", "attendre 400",
+            "clic 890 460", f"texte {faux}", "touche Entree", "attendre 2500",
+            "image r1-mot-de-passe-refuse",
+            "clic 1000 460", *["touche Effacer"] * len(faux), f"texte {MDP}", "touche Entree",
             "attendre 3000", "image r2-confirmation",
             "touche Echap", "attendre 600", "image r3-revenu",
-            "clic 1013 726", "attendre 3000", *CONFIRMER, "image r4-restauree",
+            "clic 1013 519", "attendre 3000", *CONFIRMER, "image r4-restauree",
             *SE_CONNECTER,
             f"clic {ENTREPRISE}", "attendre 600", "image r5-fiche-revenue",
             f"clic {UTILISATEURS}", "attendre 600", "image r6-utilisateurs-revenus",
@@ -101,6 +103,10 @@ def main():
             "clic 600 514", "attendre 1000", "texte Atelier d'essai", "attendre 300",
             "image c2-nouveau-dossier", "clic 420 751", "attendre 600", "image c3-abandon",
             *CONFIRMER, "image c4-abandonne",
+            # Sans compte connecte, un dossier present et lisible ne s'ecrase pas.
+            "clic 600 472", "attendre 800", "clic 807 183", "attendre 1500",
+            "clic 600 233", "attendre 600", "clic 773 363", f"texte {MDP}", "touche Entree",
+            "attendre 3000", "image c5-refus-sans-compte",
         ])
         verifier(temporaire, 0)
         # Sombre, et fenetre de 1000 x 680.

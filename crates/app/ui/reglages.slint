@@ -8,10 +8,12 @@ import { BoutonIcone, Infobulle } from "navigation.slint";
 import { Produit } from "produit.slint";
 import { Compte, SessionApi } from "session.slint";
 import { BlocRestauration, ReglageChemin } from "restauration.slint";
+import { PageCodesJournaux } from "saisie.slint";
 import { Pied } from "navigation.slint";
 
 export enum Rubrique {
     entreprise,
+    journaux,
     utilisateurs,
     sauvegardes,
     navigation,
@@ -19,7 +21,7 @@ export enum Rubrique {
 }
 
 export global ReglagesApi {
-    out property <[Rubrique]> rubriques: [Rubrique.entreprise, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.navigation, Rubrique.a-propos];
+    out property <[Rubrique]> rubriques: [Rubrique.entreprise, Rubrique.journaux, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.navigation, Rubrique.a-propos];
     in-out property <Rubrique> rubrique: Rubrique.navigation;
 
     // Réglages de ce poste ; faux si le choix n'a pas pu être enregistré.
@@ -39,6 +41,7 @@ global Rubriques {
     public pure function libelle(r: Rubrique) -> string {
         if (r == Rubrique.sauvegardes) { return @tr("Sauvegardes"); }
         if (r == Rubrique.entreprise) { return @tr("Entreprise"); }
+        if (r == Rubrique.journaux) { return @tr("Codes des journaux"); }
         if (r == Rubrique.utilisateurs) { return @tr("Utilisateurs"); }
         if (r == Rubrique.navigation) { return @tr("Navigation et affichage"); }
         return @tr("À propos");
@@ -47,6 +50,7 @@ global Rubriques {
     public pure function icone(r: Rubrique) -> image {
         if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise.svg"); }
+        if (r == Rubrique.journaux) { return @image-url("icones/menu/journaux.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs.svg"); }
         if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation.svg"); }
         return @image-url("icones/menu/a-propos.svg");
@@ -56,6 +60,7 @@ global Rubriques {
     public pure function icone-active(r: Rubrique) -> image {
         if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes-actif.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise-actif.svg"); }
+        if (r == Rubrique.journaux) { return @image-url("icones/menu/journaux-actif.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs-actif.svg"); }
         if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation-actif.svg"); }
         return @image-url("icones/menu/a-propos-actif.svg");
@@ -642,6 +647,9 @@ component PageSauvegardes inherits CorpsReglage {
     property <string> emplacement: SessionApi.entreprise.emplacement;
     property <string> mot-de-passe;
     property <string> confirmation;
+    // Une fois réglé, le formulaire ne s'ouvre qu'à la demande.
+    property <bool> modifier;
+    property <bool> formulaire: SessionApi.peut-sauvegarder && (root.modifier || !SessionApi.sauvegarde-prete);
 
     function regler() {
         SessionApi.retour-restauration = false;
@@ -661,7 +669,7 @@ component PageSauvegardes inherits CorpsReglage {
         text: SessionApi.alerte-sauvegarde;
     }
 
-    if SessionApi.peut-sauvegarder: Groupe {
+    if root.formulaire: Groupe {
         titre: @tr("Réglage");
 
         ReglageChemin {
@@ -685,10 +693,9 @@ component PageSauvegardes inherits CorpsReglage {
         }
     }
 
-    if SessionApi.peut-sauvegarder: PiedReglage {
+    if root.formulaire: PiedReglage {
         Bouton {
             text: @tr("Enregistrer");
-            primary: true;
             enabled: !SessionApi.occupe;
             clicked => {
                 root.regler();
@@ -699,9 +706,17 @@ component PageSauvegardes inherits CorpsReglage {
     Groupe {
         titre: @tr("Sauvegardes enregistrées");
 
-        ReglageLarge {
+        Reglage {
             titre: @tr("Dossier de l'entreprise");
-            note: SessionApi.entreprise.sauvegardes;
+            note: SessionApi.entreprise.sauvegardes != "" ? SessionApi.entreprise.sauvegardes : @tr("Non renseigné");
+
+            Bouton {
+                text: @tr("Modifier");
+                visible: SessionApi.peut-sauvegarder && !root.formulaire;
+                clicked => {
+                    root.modifier = true;
+                }
+            }
         }
 
         Reglage {
@@ -722,7 +737,8 @@ component PageSauvegardes inherits CorpsReglage {
 
     Retour { }
 
-    if SessionApi.peut-sauvegarder: BlocRestauration { }
+    // « peut-gerer » : le rôle administrateur, seul à restaurer.
+    if SessionApi.peut-sauvegarder && SessionApi.peut-gerer: BlocRestauration { }
 }
 
 // Nom du compte connecté et déconnexion, au bas du sommaire des Paramètres.
@@ -1007,6 +1023,10 @@ export component PageReglages inherits Rectangle {
 
         if ReglagesApi.rubrique == Rubrique.entreprise: Apparition {
             PageEntreprise { }
+        }
+
+        if ReglagesApi.rubrique == Rubrique.journaux: Apparition {
+            PageCodesJournaux { }
         }
 
         if ReglagesApi.rubrique == Rubrique.utilisateurs: Apparition {

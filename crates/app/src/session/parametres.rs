@@ -3,13 +3,13 @@
 
 use std::rc::Rc;
 
-use compta_stockage::{Fiche, NouvelUtilisateur, Role};
+use compta_stockage::{Dossier, Fiche, NouvelUtilisateur, Role, Utilisateur};
 use slint::ComponentHandle;
 
 use super::{Ordre, Reponse, Session};
 use crate::{FenetrePrincipale, SessionApi};
 
-pub(super) enum Geste {
+pub(crate) enum Geste {
     Ajouter(NouvelUtilisateur, String),
     Role(i64, Role),
     Activer(i64, bool),
@@ -59,17 +59,18 @@ impl Session {
                     "Utilisateur ajouté.",
                 )
             }
-            Geste::Role(id, role) => (
-                dossier.modifier_utilisateur(u, id, role, true),
-                "Rôle enregistré.",
-            ),
+            // Changer le rôle ne touche pas à l'état du compte, et inversement.
+            Geste::Role(id, role) => {
+                let Some((_, actif)) = etat(dossier, u, id) else {
+                    return refus("Compte introuvable.");
+                };
+                (
+                    dossier.modifier_utilisateur(u, id, role, actif),
+                    "Rôle enregistré.",
+                )
+            }
             Geste::Activer(id, actif) => {
-                let role = dossier
-                    .utilisateurs(u)
-                    .ok()
-                    .and_then(|l| l.into_iter().find(|c| c.id == id))
-                    .map(|c| c.role);
-                let Some(role) = role else {
+                let Some((role, _)) = etat(dossier, u, id) else {
                     return refus("Compte introuvable.");
                 };
                 (
@@ -112,6 +113,15 @@ impl Session {
             }
         }
     }
+}
+
+/// Rôle et état actuels d'un compte du dossier.
+fn etat(dossier: &Dossier, u: &Utilisateur, id: i64) -> Option<(Role, bool)> {
+    let comptes = dossier.utilisateurs(u).ok()?;
+    comptes
+        .into_iter()
+        .find(|c| c.id == id)
+        .map(|c| (c.role, c.actif))
 }
 
 fn role(rang: i32) -> Role {

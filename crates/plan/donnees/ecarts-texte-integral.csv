@@ -1,0 +1,10 @@
+compte;ecart;libelle_plan_scan;libelle_texte_integral;page_scan;page_texte_integral
+412;numéro répété dans le texte;CLIENTS, ÉFFETS À RECEVOIR EN PORTEFEUILLE;CLIENTS, ÉFFETS À RECEVOIR EN PORTEFEUILLE;241;245
+412;numéro répété dans le texte;CLIENTS, ÉFFETS À RECEVOIR EN PORTEFEUILLE;Organismes Internationaux, Effets à recevoir;241;245
+462;typographie;ASSOCIÉS, COMPTES COURANTS;ASSOCIÉS , COMPTES COURANTS;245;249
+463;typographie;ASSOCIÉS, OPÉRATIONS FAITES EN COMMUN ET GIE;ASSOCIÉS , OPÉRATIONS FAITES EN COMMUN ET GIE;245;249
+465;typographie;ASSOCIÉS, DIVIDENDES À PAYER;ASSOCIÉS , DIVIDENDES À PAYER;245;249
+6089;typographie;Rabais, Remises et Ristournes obtenus (non ventilés);Rabais, Remises et Ristournes obtenus (non ventilés;254;258
+907;numéro répété dans le texte;ENGAGEMENTS RÉCIPROQUES;ENGAGEMENTS RÉCIPROQUES;271;275
+907;numéro répété dans le texte;ENGAGEMENTS RÉCIPROQUES;AUTRES ENGAGEMENTS ACCORDÉS;271;275
+908;absent du texte intégral;AUTRES ENGAGEMENTS ACCORDÉS;;271;
