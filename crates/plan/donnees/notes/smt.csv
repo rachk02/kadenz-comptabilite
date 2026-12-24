@@ -1,52 +1,52 @@
-etat;ordre;ref;libelle;formule;page_pdf
-BILAN SMT - ACTIF;1;;COLONNES : ACTIF | NOTE | MONTANT EXERCICE N | MONTANT EXERCICE N-1;;1081
-BILAN SMT - ACTIF;2;1;Immobilisations (1);;1081
-BILAN SMT - ACTIF;3;2;Stocks;;1081
-BILAN SMT - ACTIF;4;3;Clients et débiteurs divers;;1081
-BILAN SMT - ACTIF;5;;Caisse;;1081
-BILAN SMT - ACTIF;6;;Banque (en + ou en -);;1081
-BILAN SMT - ACTIF;7;;Total actif;;1081
-BILAN SMT - ACTIF;8;;(1) A faire figurer à l'actif du bilan si elles correspondent à des montants significatifs.;;1081
-BILAN SMT - PASSIF;1;;COLONNES : PASSIF | [illisible];;1081
-BILAN SMT - PASSIF;2;;Compte exploitant;;1081
-BILAN SMT - PASSIF;3;;Resultat exercice;;1081
-BILAN SMT - PASSIF;4;;Emprunt;;1081
-BILAN SMT - PASSIF;5;;Founisseurs et crediteurs divers;;1081
-BILAN SMT - PASSIF;6;;Total passif;;1081
-COMPTE DE RESULTAT SMT;1;;COLONNES : RUBRIQUES | NOTE | MONTANT EXERCICE N | MONTANT EXERCICE N-1;;1081
-COMPTE DE RESULTAT SMT;2;4;Recettes sur ventes ou prestations de services;;1081
-COMPTE DE RESULTAT SMT;3;4;Autres recettes sur activités;;1081
-COMPTE DE RESULTAT SMT;4;A;TOTAL DES RECETTES SUR PRODUITS;;1081
-COMPTE DE RESULTAT SMT;5;4;Dépenses sur achats;;1081
-COMPTE DE RESULTAT SMT;6;4;Dépenses sur loyers;;1081
-COMPTE DE RESULTAT SMT;7;4;Dépenses sur salaires;;1081
-COMPTE DE RESULTAT SMT;8;4;Dépenses sur impôts et taxes;;1081
-COMPTE DE RESULTAT SMT;9;;Charges d'intérêts;;1081
-COMPTE DE RESULTAT SMT;10;4;Autres dépenses sur activités;;1081
-COMPTE DE RESULTAT SMT;11;B;TOTAL DEPENSES SUR CHARGES;;1081
-COMPTE DE RESULTAT SMT;12;C;SOLDE: Excédent (+) ou insuffisance (-) de recettes (C = A-B);C = A-B;1081
-COMPTE DE RESULTAT SMT;13;2;- Variaios des stocks N / N-1;;1081
-COMPTE DE RESULTAT SMT;14;3;- Variation des créances N / N-1;;1081
-COMPTE DE RESULTAT SMT;15;3;+ Variation des dettes d'exploitation N / N-1;;1081
-COMPTE DE RESULTAT SMT;16;F;DOTATIONS AMORTISSEMENTS;;1081
-COMPTE DE RESULTAT SMT;17;G;RESULTAT EXERCICE ( G= C-D+E-F);G= C-D+E-F;1081
-NOTE 1 : SUIVI DU MATERIEL, DU MOBILIER ET DES CAUTIONS;1;;Tableau SMT de suivi du matériel, du mobilier et des cautions;;1083
-NOTE 1 : SUIVI DU MATERIEL, DU MOBILIER ET DES CAUTIONS;2;;COLONNES : Date | Désignation | Montant | Date de sortie | prix de cession;;1083
-NOTE 2 : ETAT DES STOCKS;1;;ETAT DES STOCKS AU 31 DECEMBRE ............;;1084
-NOTE 2 : ETAT DES STOCKS;2;;COLONNES : RÉFÉRENCE | DÉSIGNATION | QUANTITÉ | PRIX UNITAIRE | MONTANT;;1084
-NOTE 2 : ETAT DES STOCKS;3;;VALEUR DU STOCK FINAL;;1084
-NOTE 2 : ETAT DES STOCKS;4;;VALEUR DU STOCK INITIAL;;1084
-NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;1;;ETAT DES CREANCES ET DES DETTES NON ECHUES AU 31 DECEMBRE .............;;1085
-NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;2;;COLONNES : DATE | NOM DU CLIENT | Montant au 31 décembre | Montant au 1er janvier | Variation %;;1085
-NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;3;;TOTAL DES CREANCES;;1085
-NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;4;;COLONNES : DATE | NOM DU FOURNISSEUR | Montant au 31 décembre | Montant au 1er janvier | Variation %;;1085
-NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;5;;TOTAL DES DETTES;;1085
-NOTE 4 : JOURNAL DE TRESORERIE SMT;1;;JOURNAL DE TRESORERIE SMT mois de........... Année..........;;1086
-NOTE 4 : JOURNAL DE TRESORERIE SMT;2;;COLONNES : Date | Libellés | Recettes | Dépenses | Solde | Ventilation recettes - Ventes | Ventilation recettes - Autres | Venti[illisible] - Matériel et Mobilier | Venti[illisible] - Achats marchandises | Venti[illisible] - Achats matières et fournitures | L[illisible] | [illisible];;1086
-NOTE 4 : JOURNAL DE TRESORERIE SMT;3;;report à nouveau;;1086
-NOTE 4 : JOURNAL DE TRESORERIE SMT;4;;Solde à reporter;;1086
-NOTE 4 : JOURNAL DE TRESORERIE SMT;5;;NB : prévoir un journal par banque et un journal pour la caisse. Les colonnes « ventilation recette[illisible] complétées en cas de besoin par des rajouts notamment « compte exploitant ».;;1086
-JOURNAL DE SUIVI DES CREANCES IMPAYEES SMT;1;;Journal de suivi des créances impayées SMT;;1087
-JOURNAL DE SUIVI DES CREANCES IMPAYEES SMT;2;;COLONNES : Date | N° facture | Nom du client | Montant | Date paiement;;1087
-JOURNAL DE SUIVI DES DETTES A PAYER SMT;1;;Journal de suivi des dettes à payer SMT;;1088
-JOURNAL DE SUIVI DES DETTES A PAYER SMT;2;;COLONNES : Date | N° facture | Nom du fournisseur | Montant | Date paiement;;1088
+etat;ordre;ref;libelle;formule;page_pdf;source
+BILAN SMT - ACTIF;1;;COLONNES : ACTIF | NOTE | MONTANT EXERCICE N | MONTANT EXERCICE N-1;;1081;jo-ohada
+BILAN SMT - ACTIF;2;1;Immobilisations (1);;1081;jo-ohada
+BILAN SMT - ACTIF;3;2;Stocks;;1081;jo-ohada
+BILAN SMT - ACTIF;4;3;Clients et débiteurs divers;;1081;jo-ohada
+BILAN SMT - ACTIF;5;;Caisse;;1081;jo-ohada
+BILAN SMT - ACTIF;6;;Banque (en + ou en -);;1081;jo-ohada
+BILAN SMT - ACTIF;7;;Total actif;;1081;jo-ohada
+BILAN SMT - ACTIF;8;;(1) A faire figurer à l'actif du bilan si elles correspondent à des montants significatifs.;;1081;jo-ohada
+BILAN SMT - PASSIF;1;;COLONNES : PASSIF | NOTE | MONTANT EXERCICE N | MONTANT EXERCICE N-1;;1081;"jo-ohada ; texte-integral p.1056"
+BILAN SMT - PASSIF;2;;Compte exploitant;;1081;jo-ohada
+BILAN SMT - PASSIF;3;;Resultat exercice;;1081;jo-ohada
+BILAN SMT - PASSIF;4;;Emprunt;;1081;jo-ohada
+BILAN SMT - PASSIF;5;3;Founisseurs et crediteurs divers;;1081;"jo-ohada ; ref : texte-integral p.1056"
+BILAN SMT - PASSIF;6;;Total passif;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;1;;COLONNES : RUBRIQUES | NOTE | MONTANT EXERCICE N | MONTANT EXERCICE N-1;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;2;4;Recettes sur ventes ou prestations de services;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;3;4;Autres recettes sur activités;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;4;A;TOTAL DES RECETTES SUR PRODUITS;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;5;4;Dépenses sur achats;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;6;4;Dépenses sur loyers;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;7;4;Dépenses sur salaires;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;8;4;Dépenses sur impôts et taxes;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;9;;Charges d'intérêts;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;10;4;Autres dépenses sur activités;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;11;B;TOTAL DEPENSES SUR CHARGES;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;12;C;SOLDE: Excédent (+) ou insuffisance (-) de recettes (C = A-B);C = A-B;1081;jo-ohada
+COMPTE DE RESULTAT SMT;13;2;- Variaios des stocks N / N-1;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;14;3;- Variation des créances N / N-1;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;15;3;+ Variation des dettes d'exploitation N / N-1;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;16;F;DOTATIONS AMORTISSEMENTS;;1081;jo-ohada
+COMPTE DE RESULTAT SMT;17;G;RESULTAT EXERCICE ( G= C-D+E-F);G= C-D+E-F;1081;jo-ohada
+NOTE 1 : SUIVI DU MATERIEL, DU MOBILIER ET DES CAUTIONS;1;;Tableau SMT de suivi du matériel, du mobilier et des cautions;;1083;jo-ohada
+NOTE 1 : SUIVI DU MATERIEL, DU MOBILIER ET DES CAUTIONS;2;;COLONNES : Date | Désignation | Montant | Date de sortie | prix de cession;;1083;jo-ohada
+NOTE 2 : ETAT DES STOCKS;1;;ETAT DES STOCKS AU 31 DECEMBRE ............;;1084;jo-ohada
+NOTE 2 : ETAT DES STOCKS;2;;COLONNES : RÉFÉRENCE | DÉSIGNATION | QUANTITÉ | PRIX UNITAIRE | MONTANT;;1084;jo-ohada
+NOTE 2 : ETAT DES STOCKS;3;;VALEUR DU STOCK FINAL;;1084;jo-ohada
+NOTE 2 : ETAT DES STOCKS;4;;VALEUR DU STOCK INITIAL;;1084;jo-ohada
+NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;1;;ETAT DES CREANCES ET DES DETTES NON ECHUES AU 31 DECEMBRE .............;;1085;jo-ohada
+NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;2;;COLONNES : DATE | NOM DU CLIENT | Montant au 31 décembre | Montant au 1er janvier | Variation %;;1085;jo-ohada
+NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;3;;TOTAL DES CREANCES;;1085;jo-ohada
+NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;4;;COLONNES : DATE | NOM DU FOURNISSEUR | Montant au 31 décembre | Montant au 1er janvier | Variation %;;1085;jo-ohada
+NOTE 3 : ETAT DES CREANCES ET DES DETTES NON ECHUS AU 31 DECEMBRE;5;;TOTAL DES DETTES;;1085;jo-ohada
+NOTE 4 : JOURNAL DE TRESORERIE SMT;1;;JOURNAL DE TRESORERIE SMT mois de........... Année..........;;1086;jo-ohada
+NOTE 4 : JOURNAL DE TRESORERIE SMT;2;;COLONNES : Date | Libellés | Recettes | Dépenses | Solde | Ventilation recettes - Ventes | Ventilation recettes - Autres | Ventilation dépenses - Matériel et Mobilier | Ventilation dépenses - Achats marchandises | Ventilation dépenses - Achats matières et fournitures | Ventilation dépenses - Loyers | Ventilation dépenses - Salaires | Ventilation dépenses - Impôts et taxes | Ventilation dépenses - Autres;;1086;"jo-ohada ; texte-integral p.1061"
+NOTE 4 : JOURNAL DE TRESORERIE SMT;3;;report à nouveau;;1086;jo-ohada
+NOTE 4 : JOURNAL DE TRESORERIE SMT;4;;Solde à reporter;;1086;jo-ohada
+NOTE 4 : JOURNAL DE TRESORERIE SMT;5;;NB : prévoir un journal par banque et un journal pour la caisse. Les colonnes « ventilation recettes et dépenses » peuvent être complétées en cas de besoin par des rajouts notamment « compte exploitant ».;;1086;"jo-ohada ; texte-integral p.1061"
+JOURNAL DE SUIVI DES CREANCES IMPAYEES SMT;1;;Journal de suivi des créances impayées SMT;;1087;jo-ohada
+JOURNAL DE SUIVI DES CREANCES IMPAYEES SMT;2;;COLONNES : Date | N° facture | Nom du client | Montant | Date paiement;;1087;jo-ohada
+JOURNAL DE SUIVI DES DETTES A PAYER SMT;1;;Journal de suivi des dettes à payer SMT;;1088;jo-ohada
+JOURNAL DE SUIVI DES DETTES A PAYER SMT;2;;COLONNES : Date | N° facture | Nom du fournisseur | Montant | Date paiement;;1088;jo-ohada
