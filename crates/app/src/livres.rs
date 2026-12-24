@@ -2,6 +2,8 @@
 //! travail ([`Lecteur`]) ; le fil de l'interface reçoit des textes prêts, par tranches,
 //! et jette toute réponse d'un choix abandonné.
 
+mod export;
+
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -1136,6 +1138,7 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_onglet_balance(0);
     api.set_compte_cherche("".into());
     api.set_recherche("".into());
+    api.set_export_message("".into());
     api.set_compte_ouvert("".into());
     api.set_exercices(textes(Vec::new()));
     api.set_periodes(textes(Vec::new()));
@@ -1143,6 +1146,51 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_fiche_infos(textes(Vec::new()));
     api.set_fiche_lignes(ModelRc::default());
     montrer(e, f);
+}
+
+/// Exporte le livre que la vue montre : le dialogue, le rendu et l'écriture du
+/// fichier se font sur un fil à part.
+fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, n: usize, format: i32) {
+    let api = f.global::<LivresApi>();
+    if api.get_export_en_cours() {
+        return;
+    }
+    let choix = choix_courant(&api, VUES[n]);
+    let format = export::Format::depuis(format);
+    let exercice = usize::try_from(api.get_exercice())
+        .ok()
+        .and_then(|r| api.get_exercices().row_data(r))
+        .unwrap_or_default();
+    let nom = export::nom_propose(&choix, &exercice, format);
+    api.set_export_en_cours(true);
+    api.set_export_message("".into());
+    let (faible, lecteur) = (f.as_weak(), lecteur.clone());
+    std::thread::spawn(move || {
+        let recherche = !choix.recherche.is_empty();
+        let suite = catch_unwind(AssertUnwindSafe(|| {
+            export::choisir_fichier(&nom, format)
+                .map(|chemin| export::exporter(&lecteur, choix, format, &chemin))
+        }))
+        .unwrap_or_else(|_| {
+            Some(Err(
+                "L'export s'est arrêté sur une erreur inattendue.".into()
+            ))
+        });
+        let _ = faible.upgrade_in_event_loop(move |f| {
+            let api = f.global::<LivresApi>();
+            api.set_export_en_cours(false);
+            // Dialogue refermé : rien à dire.
+            let Some(suite) = suite else {
+                return;
+            };
+            api.set_export_echec(suite.is_err());
+            let mut message = suite.unwrap_or_else(|e| e);
+            if recherche && !api.get_export_echec() {
+                message.push_str(". La recherche n'est pas reprise : le livre est complet.");
+            }
+            api.set_export_message(message.into());
+        });
+    });
 }
 
 pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
@@ -1169,6 +1217,12 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
     api.set_balance_lignes(ModelRc::from(listes[2].clone()));
     api.set_compte_lignes(ModelRc::from(listes[3].clone()));
     api.set_centralisation_lignes(ModelRc::from(listes[4].clone()));
+    let pour_export = lecteur.clone();
+    api.on_exporter(move |vue, format| {
+        if let Some(f) = ECRANS.with_borrow(|e| e.as_ref().and_then(|e| e.fenetre.upgrade())) {
+            exporter(&f, &pour_export, rang(vue), format);
+        }
+    });
     let ecrans = Ecrans {
         fenetre: f.as_weak(),
         lecteur,

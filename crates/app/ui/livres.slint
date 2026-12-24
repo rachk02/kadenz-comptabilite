@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { Infobulle } from "navigation.slint";
-import { Affichage, Bouton, ChampLigne, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente } from "composants.slint";
+import { Affichage, Bouton, ChampLigne, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente } from "composants.slint";
 
 // Une ligne de tableau : ses cellules, et `fort` pour un intertitre ou un total.
 export struct RangeeUi {
@@ -47,6 +47,12 @@ export global LivresApi {
     in-out property <string> recherche;
     // Ctrl+F : chaque demande donne le focus au champ de recherche.
     in-out property <int> demande-recherche;
+    // Export en cours, phrase de fin ou d'échec.
+    in-out property <bool> export-en-cours;
+    in-out property <string> export-message;
+    in-out property <bool> export-echec;
+    // Vue montrée, format : 0 PDF, 1 Excel, 2 CSV.
+    callback exporter(int, int);
     // Compte ouvert depuis la Balance ; vide : la balance.
     in-out property <string> compte-ouvert;
 
@@ -321,6 +327,8 @@ component Tableau inherits Rectangle {
 // bouton est là, inactif, et dit pourquoi au survol.
 component Entete inherits HorizontalLayout {
     in property <string> titre;
+    // Vue exportée ; -1 : la vue montrée n'a pas d'export.
+    in property <int> vue;
 
     height: 34px;
     spacing: 8px;
@@ -336,21 +344,68 @@ component Entete inherits HorizontalLayout {
         bouton := Bouton {
             width: parent.width;
             primary: true;
-            enabled: false;
+            enabled: root.vue >= 0 && !LivresApi.export-en-cours;
             text: @tr("Exporter");
+            clicked => {
+                menu.show();
+            }
         }
 
-        TouchArea {
+        if root.vue < 0: TouchArea {
             changed has-hover => {
                 if (self.has-hover) {
                     Infobulle.x = Theme.rtl ? place.absolute-position.x + place.width : place.absolute-position.x - 180px;
                     Infobulle.y = place.absolute-position.y + place.height + 6px;
-                    Infobulle.texte = @tr("L'export n'est pas encore disponible.");
+                    Infobulle.texte = @tr("La centralisation n'a pas d'export.");
                 } else {
                     Infobulle.texte = "";
                 }
             }
         }
+
+        menu := PopupWindow {
+            x: place.width - 150px;
+            y: place.height + 6px;
+            width: 150px;
+            // Sans hauteur, la zone cliquable est vide.
+            height: contenu.preferred-height;
+
+            Rectangle {
+                height: contenu.preferred-height;
+                background: Theme.fond;
+                border-radius: Theme.rayon-grand;
+                border-width: 1px;
+                border-color: Theme.bordure;
+                drop-shadow-blur: 18px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: Theme.ombre-liste;
+
+                contenu := VerticalLayout {
+                    padding: 4px;
+
+                    for format[rang] in ["PDF", "Excel", "CSV"]: EntreeAction {
+                        text: format;
+                        clicked => {
+                            LivresApi.exporter(root.vue, rang);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Fin d'un export : où est le fichier, ou pourquoi il n'est pas produit.
+component SuiteExport inherits VerticalLayout {
+    if LivresApi.export-message != "" && !LivresApi.export-echec: Text {
+        horizontal-alignment: Theme.debut;
+        text: LivresApi.export-message;
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+
+    if LivresApi.export-message != "" && LivresApi.export-echec: MessageErreur {
+        text: LivresApi.export-message;
     }
 }
 
@@ -559,13 +614,17 @@ export component PageJournaux inherits PageLivre {
         LivresApi.afficher(root.vue);
     }
     init => {
+        LivresApi.export-message = "";
         LivresApi.fermer-fiche();
         LivresApi.afficher(root.vue);
     }
 
     Entete {
         titre: @tr("Journaux");
+        vue: LivresApi.onglet-journaux == 0 ? 0 : -1;
     }
+
+    SuiteExport { }
 
     Onglets {
         titres: [@tr("Écritures"), @tr("Centralisation")];
@@ -652,13 +711,17 @@ export component PageJournaux inherits PageLivre {
 
 export component PageGrandLivre inherits PageLivre {
     init => {
+        LivresApi.export-message = "";
         LivresApi.fermer-fiche();
         LivresApi.afficher(1);
     }
 
     Entete {
         titre: @tr("Grand-livre");
+        vue: 1;
     }
+
+    SuiteExport { }
 
     ChoixPeriode {
         vue: 1;
@@ -711,13 +774,17 @@ export component PageBalance inherits PageLivre {
         LivresApi.afficher(2);
     }
     init => {
+        LivresApi.export-message = "";
         LivresApi.fermer-fiche();
         LivresApi.afficher(LivresApi.compte-ouvert == "" ? 2 : 3);
     }
 
     Entete {
         titre: @tr("Balance");
+        vue: LivresApi.compte-ouvert == "" ? 2 : 3;
     }
+
+    SuiteExport { }
 
     if LivresApi.compte-ouvert == "": Onglets {
         titres: [@tr("Générale"), @tr("Comptes de tiers (40 et 41)")];
