@@ -190,6 +190,11 @@ fn modeles(texte: &str) -> Result<Vec<Modele>, ErreurEtat> {
 impl Tables {
     /// Les tables de `compta-plan`.
     pub fn officielles() -> Result<Self, ErreurEtat> {
+        Self::avec_correspondance(include_str!("../../plan/donnees/etats/correspondance.csv"))
+    }
+
+    /// Les modèles de `compta-plan` avec une autre correspondance.
+    pub fn avec_correspondance(texte: &str) -> Result<Self, ErreurEtat> {
         let mut tables = Tables {
             actif: modeles(include_str!("../../plan/donnees/etats/bilan-actif.csv"))?,
             passif: modeles(include_str!("../../plan/donnees/etats/bilan-passif.csv"))?,
@@ -197,23 +202,26 @@ impl Tables {
             flux: modeles(include_str!("../../plan/donnees/etats/flux.csv"))?,
             regles: Vec::new(),
         };
-        tables
-            .ajouter_correspondance(include_str!("../../plan/donnees/etats/correspondance.csv"))?;
+        tables.ajouter_correspondance(texte)?;
         Ok(tables)
     }
 
     /// Ajoute des lignes au format `etat;ref;comptes;amort_depreciations;statut;page_pdf`
-    /// (avec leur en-tête), par exemple le passif.
+    /// (avec leur en-tête), par exemple le passif. Une ligne remplace la règle
+    /// de même état et de même référence.
     pub fn ajouter_correspondance(&mut self, texte: &str) -> Result<(), ErreurEtat> {
         for l in lignes(texte)? {
             let champ = |i| l.get(i).unwrap_or_default().trim();
             let refus = || ErreurEtat::Table(format!("{} {} : {l:?}", champ(0), champ(1)));
             let statut = match champ(4) {
-                "lu" => Statut::Lu,
+                // Lu sur le scan, ou confirmé par une seconde source.
+                "lu" | "confirme" => Statut::Lu,
                 "deduit" => Statut::Deduit,
                 "douteux" => Statut::Douteux,
                 _ => return Err(refus()),
             };
+            self.regles
+                .retain(|r| r.etat != champ(0) || r.reference != champ(1));
             self.regles.push(Regle {
                 etat: champ(0).into(),
                 reference: champ(1).into(),
@@ -436,5 +444,31 @@ impl Tables {
             postes.push(contenu.poste(modele.clone(), precedents.is_some())?);
         }
         Ok(Etat { postes, anomalies })
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// REPONSES.md : changer le signe imprimé de TE, TF, TG ne change rien.
+    #[test]
+    fn le_signe_imprime_n_entre_pas_dans_le_calcul() {
+        let soldes: Soldes = [("72", -20), ("73", 30), ("718", -10)]
+            .map(|(n, m)| (NumeroCompte::nouveau(n).unwrap(), Montant::new(m)))
+            .into();
+        let tables = Tables::officielles().unwrap();
+        let mut autres = tables.clone();
+        for m in &mut autres.resultat {
+            if ["TE", "TF", "TG"].contains(&m.reference.as_str()) {
+                m.signe = "-".into();
+            }
+        }
+        let xi = |t: &Tables| {
+            let etat = t.compte_de_resultat(&soldes, None).unwrap();
+            etat.poste("XI").unwrap().montant
+        };
+        assert_eq!(xi(&tables), Montant::ZERO);
+        assert_eq!(xi(&tables), xi(&autres));
     }
 }

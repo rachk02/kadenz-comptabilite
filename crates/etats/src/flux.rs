@@ -41,6 +41,7 @@ pub struct LigneFlux {
 pub struct Flux {
     pub lignes: Vec<LigneFlux>,
     pub anomalies: Vec<Anomalie>,
+    pub anomalies_precedent: Vec<Anomalie>,
     /// Trésorerie actif moins trésorerie passif à la clôture.
     pub controle: Option<Montant>,
     /// ZH moins le contrôle : nul si le tableau est juste.
@@ -66,7 +67,7 @@ impl Flux {
 /// financement (note (1), p. 991) : cessions et acquisitions d'immobilisations,
 /// subventions à recevoir, apporteurs, dividendes, titres non libérés.
 const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
-    ("FB", &["BA"], &["485", "4985"], true),
+    ("FB", &["BA"], &["485"], true),
     ("FC", &["BB"], &[], true),
     (
         "FD",
@@ -83,10 +84,11 @@ const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
 ];
 
 /// Intérêts courus ajoutés à une ligne (p. 991) : (ligne, poste, compte, signe).
-const INTERETS: [(&str, &str, &str, bool); 3] = [
+const INTERETS: [(&str, &str, &str, bool); 4] = [
     ("FD", "AS", "276", true),
     ("FE", "DA", "166", false),
     ("FE", "DB", "176", false),
+    ("FE", "DA", "183", false),
 ];
 
 fn commence(compte: &NumeroCompte, prefixes: &[&str]) -> bool {
@@ -130,8 +132,9 @@ fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
         ("XD", &["654", "754"][..]),
         ("TK", &[]),
         ("TM", &[]),
-        // Produits HAO et transferts, sans les reprises (86, 849).
-        ("TO", &["86", "849"]),
+        // Produits HAO et transferts, sans les reprises 86. Les 849, à court
+        // terme, restent : FB et FE, nets, les compensent.
+        ("TO", &["86"]),
         ("RM", &[]),
         ("RQ", &[]),
         ("RS", &[]),
@@ -203,7 +206,10 @@ impl Tables {
         let resultat = self.compte_de_resultat(e.soldes, None)?;
         let bilan = self.bilan(e.soldes, e.precedents)?;
         // Sans table du passif, ni variation du passif ni trésorerie nette.
-        let avec_passif = self.regles.iter().any(|r| r.etat == "bilan-passif");
+        let avec_passif = self
+            .regles
+            .iter()
+            .any(|r| r.etat == "bilan-passif" && !r.comptes.est_vide());
         let tresorerie = |precedente: bool| -> Result<Option<(Montant, Statut)>, ErreurEtat> {
             let (Some(a), Some(p)) = (bilan.actif.poste("BT"), bilan.passif.poste("DT")) else {
                 return Ok(None);
@@ -312,6 +318,7 @@ impl Tables {
             })?),
             _ => None,
         };
+        let anomalies_precedent = n1.as_ref().map(|c| c.anomalies.clone());
         let mut lignes = Vec::new();
         for (i, (modele, case)) in self.flux.iter().zip(n.cases).enumerate() {
             let avant = n1.as_ref().map(|c| &c.cases[i]);
@@ -348,6 +355,7 @@ impl Tables {
         Ok(Flux {
             lignes,
             anomalies: n.anomalies,
+            anomalies_precedent: anomalies_precedent.unwrap_or_default(),
             controle: n.controle,
             ecart,
         })

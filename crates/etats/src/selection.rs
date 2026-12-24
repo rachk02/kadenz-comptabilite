@@ -1,6 +1,7 @@
 //! Lecture de l'écriture des tableaux de correspondance postes et comptes :
 //! `211, 2181`, `101 à 104`, `41 (sauf 419)`, `2919 p`, `71...`,
-//! `Soldes débiteurs : 52, 53`. Tout autre texte est refusé.
+//! `Soldes débiteurs : 52, 53`, `(-) 109`, `12 (121 ou 129)` (les deux
+//! comptes nommés seulement). Tout autre texte est refusé.
 
 use compta_domaine::Sens;
 
@@ -56,6 +57,18 @@ fn morceaux(texte: &str) -> Vec<&str> {
         .collect()
 }
 
+/// `13 (131 ou 139)` devient `131` et `139` ; `(-)` en tête n'est qu'un signe
+/// imprimé.
+fn preciser(morceau: &str) -> Vec<&str> {
+    let morceau = morceau.strip_prefix("(-)").unwrap_or(morceau).trim();
+    let choix = morceau.split_once('(').and_then(|(tete, reste)| {
+        let (a, b) = reste.strip_suffix(')')?.split_once(" ou ")?;
+        let tete = tete.trim();
+        (a.starts_with(tete) && b.starts_with(tete)).then(|| vec![a, b])
+    });
+    choix.unwrap_or_else(|| vec![morceau])
+}
+
 fn element(texte: &str) -> Option<Element> {
     let (mut corps, sauf) = match texte.split_once('(') {
         Some((avant, apres)) => {
@@ -102,6 +115,7 @@ impl Selection {
         };
         let elements = morceaux(liste)
             .into_iter()
+            .flat_map(preciser)
             .map(element)
             .collect::<Option<Vec<_>>>()?;
         Some(Selection { sens, elements })
@@ -163,11 +177,14 @@ mod essais {
         assert!(!prend("soldes créditeurs : 52, 53", "521", 5));
         let p = Selection::lire("2818p").unwrap().prend("2818", -1).unwrap();
         assert!(p.partiel);
+        assert!(prend("(-) 109", "109", 1));
+        assert!(prend("13 (131 ou 139)", "139", 1));
+        assert!(!prend("13 (131 ou 139)", "130", 1));
     }
 
     #[test]
     fn un_texte_inconnu_est_refuse() {
-        for t in ["(-) 109", "12 (121 ou 129)", "21x", "Soldes : 41", "4"] {
+        for t in ["12 (131 ou 139)", "(+) 109", "21x", "Soldes : 41", "4"] {
             assert!(Selection::lire(t).is_none(), "{t}");
         }
     }

@@ -137,6 +137,28 @@ fn la_colonne_precedente_demande_l_exercice_d_avant() {
     );
 }
 
+/// Une provision HAO à court terme reprise : aucun mouvement de trésorerie.
+#[test]
+fn la_reprise_849_se_compense_avec_le_passif() {
+    let n1 = soldes(&[("1013", -1_000), ("4998", -100), ("5211", 1_100)]);
+    let n = soldes(&[("1013", -1_000), ("849", -100), ("5211", 1_100)]);
+    let s: Saisies = A_SAISIR
+        .iter()
+        .map(|r| (r.to_string(), Montant::ZERO))
+        .collect();
+    let flux = tables()
+        .flux(
+            Exercices {
+                soldes: &n,
+                precedents: Some(&n1),
+                saisies: &s,
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(flux.ecart, Some(Montant::ZERO));
+}
+
 #[test]
 fn les_charges_hao_hors_formule_sont_signalees() {
     let (n, s) = (soldes(&[("831", 10), ("5211", -10)]), Saisies::new());

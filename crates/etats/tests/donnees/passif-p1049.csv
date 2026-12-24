@@ -1,12 +1,12 @@
 etat;ref;comptes;amort_depreciations;statut;page_pdf
 bilan-passif;CA;101 à 104;;deduit;1049
-bilan-passif;CB;109;;deduit;1049
+bilan-passif;CB;(-) 109;;deduit;1049
 bilan-passif;CD;105;;deduit;1049
 bilan-passif;CE;106;;deduit;1049
 bilan-passif;CF;111, 112, 113;;deduit;1049
 bilan-passif;CG;118;;deduit;1049
-bilan-passif;CH;12;;deduit;1049
-bilan-passif;CJ;13;;deduit;1049
+bilan-passif;CH;12 (121 ou 129);;deduit;1049
+bilan-passif;CJ;13 (131 ou 139);;deduit;1049
 bilan-passif;CL;14;;deduit;1049
 bilan-passif;CM;15;;deduit;1049
 bilan-passif;DA;16, 181, 182, 183, 184;;deduit;1049

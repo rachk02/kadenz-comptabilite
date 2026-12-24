@@ -97,7 +97,13 @@ fn le_sens_de_chaque_exercice_choisit_le_cote() {
 
 #[test]
 fn sans_table_du_passif_les_comptes_sont_signales() {
-    let t = Tables::officielles().unwrap();
+    // La correspondance officielle, privée de ses lignes du passif.
+    let actif: String = include_str!("../../plan/donnees/etats/correspondance.csv")
+        .lines()
+        .filter(|l| !l.starts_with("bilan-passif"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let t = Tables::avec_correspondance(&actif).unwrap();
     let b = t.bilan(&soldes(&[("1013", -10)]), None).unwrap();
     assert_eq!(b.anomalies[0].raison, Raison::SansPoste);
 }
@@ -127,35 +133,55 @@ fn placement(b: &Bilan, compte: &str) -> (usize, Vec<Raison>) {
 }
 
 /// Chaque compte de bilan du plan tombe dans un poste et un seul, pour chaque
-/// sens de solde, ou il est signalé. La liste des comptes sans aucun poste est
-/// écrite ici en clair.
+/// sens de solde, ou il est signalé. Les trous sont écrits ici en clair.
 #[test]
 fn chaque_compte_de_bilan_tombe_dans_un_poste_et_un_seul() {
     let t = tables();
     let mut sans_poste = Vec::new();
     for compte in details().iter().filter(|c| c.as_str() < "6") {
-        let mut places = 0;
-        for solde in [1, -1] {
+        for (sens, solde) in [("débiteur", 1), ("créditeur", -1)] {
             let b = t.bilan(&soldes(&[(compte, solde)]), None).unwrap();
             match placement(&b, compte) {
-                (1, raisons) if raisons.is_empty() => places += 1,
-                (0, raisons) if raisons == [Raison::NonReparti] => places += 1,
-                (0, raisons) if raisons == [Raison::SansPoste] => {}
+                (1, raisons) if raisons.is_empty() => {}
+                (0, raisons) if raisons == [Raison::NonReparti] => {}
+                (0, raisons) if raisons == [Raison::SansPoste] => {
+                    sans_poste.push(format!("{compte} {sens}"));
+                }
                 autre => panic!("{compte} solde {solde} : {autre:?}"),
             }
         }
-        if places == 0 {
-            sans_poste.push(compte.clone());
-        }
     }
     println!("comptes de bilan sans poste : {sans_poste:?}");
-    // Trous du tableau lui-même : liaisons (186 à 188), 2394, 2395 et 2398 en
-    // cours, absents de la p. 1071 ; virements de fonds (585, 588), qui doivent
-    // être soldés à la clôture.
-    assert_eq!(
-        sans_poste,
-        ["186", "187", "188", "2394", "2395", "2398", "585", "588"]
+    // Trous du tableau lui-même (p. 1049 et 1071), à confirmer par le comptable.
+    let mut attendus = Vec::new();
+    let mut trou = |comptes: &[&str], sens: &[&str]| {
+        for c in comptes {
+            attendus.extend(sens.iter().map(|s| format!("{c} {s}")));
+        }
+    };
+    let deux = ["débiteur", "créditeur"];
+    // Résultat en instance (130) et soldes intermédiaires (132 à 138) : la
+    // p. 1049 ne cite que 131 et 139.
+    trou(
+        &["1301", "1309", "132", "133", "134", "135", "136", "137"],
+        &deux,
     );
+    trou(&["1381", "1382", "1383", "1384"], &deux);
+    // Comptes de liaison, immobilisations en cours, virements de fonds.
+    trou(&["186", "187", "188", "2394", "2395", "2398"], &deux);
+    // Trésorerie au sens que ni l'actif ni le passif ne citent.
+    trou(&["541", "542", "543", "544", "545"], &["créditeur"]);
+    trou(&["551", "552", "553", "554", "558"], &["créditeur"]);
+    trou(&["561", "566"], &["débiteur"]);
+    trou(
+        &["5711", "5712", "5721", "5722", "5731", "5732"],
+        &["créditeur"],
+    );
+    trou(&["581", "582"], &["créditeur"]);
+    trou(&["585", "588"], &deux);
+    attendus.sort();
+    sans_poste.sort();
+    assert_eq!(sans_poste, attendus);
 }
 
 proptest! {
