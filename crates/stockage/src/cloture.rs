@@ -1,0 +1,536 @@
+//! Contrôles avant clôture, clôture d'exercice avec report des à-nouveaux, et
+//! contre-passation. Tout tient dans une transaction : rien n'est à moitié
+//! fait. Aucune clôture ne se défait et rien ne s'efface.
+
+use chrono::NaiveDate;
+use compta_domaine::cloture::{Report, contre_passation, report_a_nouveaux};
+use compta_domaine::livres::{Balance, Cumuls};
+use compta_domaine::{
+    Brouillard, Calendrier, CodeExercice, EcritureValidee, Exercice, Montant, NumeroCompte,
+    Periode, RefEcriture,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
+
+use crate::audit::journaliser;
+use crate::comptes::{Utilisateur, exiger};
+use crate::dossier::Dossier;
+use crate::droits::Droit;
+use crate::erreur::{Erreur, Resultat, refus};
+use crate::rapprochement::JOURNAL_A_NOUVEAUX;
+use crate::structure::{brouillards_jusqu_au, calendrier, fermer_periode, horloge};
+use crate::suivi::Suivi;
+
+/// Un point relevé avant clôture. Bloquant : la clôture sera refusée.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Controle {
+    pub bloquant: bool,
+    pub message: String,
+}
+
+fn bloque(message: impl Into<String>) -> Controle {
+    Controle {
+        bloquant: true,
+        message: message.into(),
+    }
+}
+
+fn signale(message: impl Into<String>) -> Controle {
+    Controle {
+        bloquant: false,
+        message: message.into(),
+    }
+}
+
+/// Résultat d'une clôture d'exercice ou d'un report.
+#[derive(Debug, Clone)]
+pub struct Cloture {
+    /// Dernier mois fermé ; absent pour un report seul.
+    pub periode: Option<Periode>,
+    /// Écriture d'à-nouveaux ; absente si aucun compte n'est à reprendre.
+    pub a_nouveaux: Option<EcritureValidee>,
+    /// Bénéfice positif, perte négative.
+    pub resultat: Montant,
+}
+
+fn fr(date: NaiveDate) -> String {
+    date.format("%d/%m/%Y").to_string()
+}
+
+/// Cumuls par compte des écritures d'un exercice, ou de l'un de ses journaux.
+/// Même somme en deux moitiés que la balance.
+fn cumuls(conn: &Connection, exercice: &CodeExercice, journal: Option<&str>) -> Resultat<Balance> {
+    let mut requete = conn.prepare(
+        "SELECT l.compte, l.sens, sum(l.montant >> 32), sum(l.montant & 4294967295)
+         FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+         WHERE e.exercice = ?1 AND (?2 IS NULL OR e.journal = ?2) GROUP BY 1, 2",
+    )?;
+    let mut lignes = requete.query(params![exercice.as_str(), journal])?;
+    let mut balance = Balance::default();
+    while let Some(r) = lignes.next()? {
+        let total = (i128::from(r.get::<_, i64>(2)?) << 32) + i128::from(r.get::<_, i64>(3)?);
+        let total =
+            Montant::new(i64::try_from(total).map_err(|_| compta_domaine::Erreur::Depassement)?);
+        let c: &mut Cumuls = balance
+            .0
+            .entry(NumeroCompte::nouveau(&r.get::<_, String>(0)?)?)
+            .or_default();
+        if r.get::<_, i64>(1)? == 1 {
+            c.debit = total;
+        } else {
+            c.credit = total;
+        }
+    }
+    Ok(balance)
+}
+
+/// Soldes non nuls, débit moins crédit.
+fn soldes(balance: &Balance) -> Resultat<Vec<(NumeroCompte, Montant)>> {
+    let mut sortie = Vec::new();
+    for (compte, c) in &balance.0 {
+        let solde = c.solde()?;
+        if solde != Montant::ZERO {
+            sortie.push((compte.clone(), solde));
+        }
+    }
+    Ok(sortie)
+}
+
+/// Les soldes qu'un report donne à l'exercice suivant.
+fn soldes_du_report(report: &Report) -> Resultat<Vec<(NumeroCompte, Montant)>> {
+    report
+        .lignes
+        .iter()
+        .map(|l| {
+            let solde = match l.sens {
+                compta_domaine::Sens::Debit => l.montant,
+                compta_domaine::Sens::Credit => l.montant.oppose()?,
+            };
+            Ok((l.compte.clone(), solde))
+        })
+        .collect()
+}
+
+/// Exercice demandé, avec son précédent et son suivant.
+fn voisins<'a>(
+    calendrier: &'a Calendrier,
+    code: &CodeExercice,
+) -> Resultat<(Option<&'a Exercice>, &'a Exercice, Option<&'a Exercice>)> {
+    let tous = calendrier.exercices();
+    let rang = tous
+        .iter()
+        .position(|e| e.code() == code)
+        .ok_or_else(|| refus("L'exercice {} n'existe pas.", &[code]))?;
+    Ok((
+        rang.checked_sub(1).map(|i| &tous[i]),
+        &tous[rang],
+        tous.get(rang + 1),
+    ))
+}
+
+fn clos(exercice: &Exercice) -> bool {
+    exercice.periodes().iter().all(|p| p.close)
+}
+
+/// Contrôles propres au report de `code` vers l'exercice suivant.
+fn controles_report(
+    conn: &Connection,
+    calendrier: &Calendrier,
+    code: &CodeExercice,
+) -> Resultat<(Vec<Controle>, Report)> {
+    let (precedent, _, suivant) = voisins(calendrier, code)?;
+    let balance = cumuls(conn, code, None)?;
+    let report = report_a_nouveaux(&balance)?;
+    let mut c = Vec::new();
+
+    match suivant {
+        None => c.push(bloque(
+            "Créez l'exercice suivant : les à-nouveaux s'y enregistrent.",
+        )),
+        Some(s) => {
+            if !soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?.is_empty() {
+                c.push(bloque(format!(
+                    "L'exercice {} porte déjà des à-nouveaux au journal {JOURNAL_A_NOUVEAUX} : le report les doublerait.",
+                    s.code()
+                )));
+            }
+        }
+    }
+
+    // Article 34 : l'ouverture de cet exercice est la clôture du précédent.
+    let ouverture = cumuls(conn, code, Some(JOURNAL_A_NOUVEAUX))?;
+    if let Some(p) = precedent {
+        let attendu = soldes_du_report(&report_a_nouveaux(&cumuls(conn, p.code(), None)?)?)?;
+        if soldes(&ouverture)? != attendu {
+            c.push(bloque(format!(
+                "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : reportez d'abord ses à-nouveaux.",
+                p.code()
+            )));
+        }
+    }
+
+    // Le résultat antérieur doit avoir été affecté par une écriture saisie :
+    // le logiciel ne décide d'aucune affectation. Les écritures qui soldent les
+    // classes 6 à 8 portent le résultat de l'exercice et ne comptent pas.
+    let ouvert_13 = soldes(&ouverture)?
+        .iter()
+        .any(|(n, _)| n.as_str().starts_with("13"));
+    if ouvert_13 {
+        let reste: i64 = conn.query_row(
+            "SELECT coalesce(sum(iif(l.sens = 1, l.montant, -l.montant)), 0)
+             FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+             WHERE e.exercice = ?1 AND l.compte >= '13' AND l.compte < '14'
+                 AND NOT EXISTS (SELECT 1 FROM ligne g WHERE g.ecriture = e.rang
+                                 AND g.compte >= '6' AND g.compte < '9')",
+            [code.as_str()],
+            |r| r.get(0),
+        )?;
+        if reste != 0 {
+            c.push(bloque(
+                "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
+            ));
+        }
+    }
+
+    if report.classe_9_desequilibree {
+        c.push(bloque("Les comptes de la classe 9 ne s'équilibrent pas."));
+    } else if !report.non_repris.is_empty() {
+        c.push(signale(
+            "Les soldes de la classe 9 ne sont pas reportés : saisissez-les si nécessaire.",
+        ));
+    }
+
+    let mut etat = conn.prepare_cached(
+        "SELECT ferme,
+             EXISTS (SELECT 1 FROM compte WHERE numero > ?1 AND numero < ?1 || ':')
+         FROM compte WHERE numero = ?1",
+    )?;
+    for l in &report.lignes {
+        let numero = l.compte.as_str();
+        match etat
+            .query_row([numero], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+        {
+            None => c.push(bloque(format!("Compte absent du plan : {numero}."))),
+            Some((true, _)) => c.push(bloque(format!(
+                "Le compte {numero} est fermé mais garde un solde à reporter : rouvrez-le ou soldez-le."
+            ))),
+            Some((_, true)) => c.push(bloque(format!(
+                "Le compte {numero} a des subdivisions : le report ne peut pas l'imputer."
+            ))),
+            Some((false, false)) => {}
+        }
+    }
+    Ok((c, report))
+}
+
+/// Contrôles de la clôture d'exercice : calendrier, brouillards, puis report.
+fn controles_exercice(
+    conn: &Connection,
+    code: &CodeExercice,
+    aujourd_hui: NaiveDate,
+) -> Resultat<(Vec<Controle>, Report)> {
+    let calendrier = calendrier(conn)?;
+    let (_, exercice, suivant) = voisins(&calendrier, code)?;
+    if clos(exercice) {
+        return Err(refus(
+            "L'exercice {} est déjà clos : une clôture ne se refait ni ne se défait.",
+            &[code],
+        ));
+    }
+    let mut c = Vec::new();
+    if calendrier.exercice_a_clore().map(Exercice::code) != Some(code) {
+        c.push(bloque("Clôturez d'abord les exercices précédents."));
+    }
+    let ouvertes = exercice.periodes().iter().filter(|p| !p.close).count();
+    if ouvertes > 1 {
+        c.push(bloque(
+            "Clôturez d'abord les mois qui précèdent le dernier mois de l'exercice.",
+        ));
+    }
+    if exercice.fin() >= aujourd_hui {
+        c.push(bloque(format!(
+            "L'exercice qui finit le {} n'est pas terminé.",
+            fr(exercice.fin())
+        )));
+    }
+    if brouillards_jusqu_au(conn, exercice.fin())? {
+        c.push(bloque(format!(
+            "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
+            fr(exercice.fin())
+        )));
+    }
+    let sans_date: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM brouillon
+         WHERE json_extract(contenu, '$.date_valeur') IS NULL)",
+        [],
+        |r| r.get(0),
+    )?;
+    if sans_date {
+        c.push(signale("Des brouillards n'ont pas de date de valeur."));
+    }
+    let (autres, report) = controles_report(conn, &calendrier, code)?;
+    c.extend(autres);
+    if let Some(s) = suivant
+        && s.periodes_closes() > 0
+    {
+        c.push(bloque("L'exercice suivant a déjà des périodes closes."));
+    }
+    Ok((c, report))
+}
+
+fn refuser_si_bloque(controles: &[Controle]) -> Resultat<()> {
+    let motifs: Vec<&str> = controles
+        .iter()
+        .filter(|c| c.bloquant)
+        .map(|c| c.message.as_str())
+        .collect();
+    if motifs.is_empty() {
+        Ok(())
+    } else {
+        Err(refus("Clôture refusée. {}", &[&motifs.join(" ")]))
+    }
+}
+
+/// Valide l'écriture d'à-nouveaux au premier jour de l'exercice suivant.
+fn passer_report(
+    tx: &Connection,
+    auteur: &str,
+    code: &CodeExercice,
+    report: &Report,
+    valider: &mut dyn FnMut(&[Brouillard]) -> Resultat<Vec<EcritureValidee>>,
+) -> Resultat<Option<EcritureValidee>> {
+    if report.lignes.is_empty() {
+        return Ok(None);
+    }
+    let calendrier = calendrier(tx)?;
+    let (_, _, suivant) = voisins(&calendrier, code)?;
+    let suivant = suivant.ok_or_else(|| refus("Créez l'exercice suivant.", &[]))?;
+    let existe: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM journal WHERE code = ?1)",
+        [JOURNAL_A_NOUVEAUX],
+        |r| r.get(0),
+    )?;
+    if !existe {
+        tx.execute(
+            "INSERT INTO journal VALUES (?1, 'À-nouveaux')",
+            [JOURNAL_A_NOUVEAUX],
+        )?;
+        journaliser(
+            tx,
+            auteur,
+            ("journal", JOURNAL_A_NOUVEAUX, "enregistrement"),
+            None,
+            Some(json!({ "libelle": "À-nouveaux" })),
+        )?;
+    }
+    let ecriture = valider(&[Brouillard {
+        journal: JOURNAL_A_NOUVEAUX.into(),
+        date_valeur: Some(suivant.debut()),
+        reference_piece: format!("AN-{}", suivant.code()),
+        libelle: format!("À-nouveaux de l'exercice {code}"),
+        origine: format!("report à-nouveau de l'exercice {code}"),
+        auteur: String::new(),
+        lignes: report.lignes.clone(),
+    }])?
+    .pop()
+    .ok_or_else(|| refus("À-nouveaux non enregistrés.", &[]))?;
+    // Un exercice suivant entièrement clos les repousserait plus loin.
+    if ecriture.donnees().exercice != *suivant.code() {
+        return Err(refus(
+            "L'exercice {} n'a plus de période ouverte pour les à-nouveaux.",
+            &[suivant.code()],
+        ));
+    }
+    Ok(Some(ecriture))
+}
+
+impl Dossier {
+    /// Ce qui empêche ou mérite d'être vu avant la prochaine clôture mensuelle
+    /// ([`Dossier::clore_periode`]).
+    pub fn controles_cloture_mensuelle(
+        &self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+    ) -> Resultat<Vec<Controle>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let aujourd_hui = horloge(aujourd_hui);
+        let mut calendrier = calendrier(&self.conn)?;
+        let periode = match calendrier.clore_periode_suivante() {
+            Ok(periode) => periode,
+            Err(e) => return Ok(vec![bloque(e.to_string())]),
+        };
+        let mut c = Vec::new();
+        if periode.fin >= aujourd_hui {
+            c.push(bloque(format!(
+                "La période qui finit le {} n'est pas terminée.",
+                fr(periode.fin)
+            )));
+        }
+        if brouillards_jusqu_au(&self.conn, periode.fin)? {
+            c.push(bloque(format!(
+                "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
+                fr(periode.fin)
+            )));
+        }
+        Ok(c)
+    }
+
+    /// Ce qui empêche ou mérite d'être vu avant de clore l'exercice `code`,
+    /// vérification de la chaîne comprise.
+    pub fn controles_cloture_exercice(
+        &self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        aujourd_hui: NaiveDate,
+    ) -> Resultat<Vec<Controle>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let (mut c, _) = controles_exercice(&tx, code, horloge(aujourd_hui))?;
+        match crate::ecritures::reprendre(&tx, &Suivi::default()) {
+            Ok(_) => {}
+            Err(Erreur::Annule) => return Err(Erreur::Annule),
+            Err(e) => c.push(bloque(e.to_string())),
+        }
+        Ok(c)
+    }
+
+    /// Clôture d'exercice complète, en une transaction : contrôles, à-nouveaux
+    /// au premier jour de l'exercice suivant, fermeture du dernier mois. Le
+    /// résultat reste au compte 131 ou 139 : son affectation se saisit. Aucune
+    /// écriture n'est passée dans l'exercice clos.
+    pub fn cloturer_exercice(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        aujourd_hui: NaiveDate,
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Cloture> {
+        let aujourd_hui = horloge(aujourd_hui);
+        self.importer_dans(acteur, suivi, |tx, auteur, valider| {
+            exiger(tx, acteur, Droit::Cloturer)?;
+            let (controles, report) = controles_exercice(tx, code, aujourd_hui)?;
+            refuser_si_bloque(&controles)?;
+            let a_nouveaux = passer_report(tx, auteur, code, &report, valider)?;
+            crate::coupure("apres_a_nouveaux");
+            let periode = fermer_periode(tx, auteur, aujourd_hui, true)?;
+            Ok(Cloture {
+                periode: Some(periode),
+                a_nouveaux,
+                resultat: report.resultat,
+            })
+        })
+    }
+
+    /// À-nouveaux d'un exercice déjà clos par [`Dossier::clore_exercice`], qui
+    /// ne les passe pas. Refusé s'ils sont déjà là.
+    pub fn reporter_a_nouveaux(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Cloture> {
+        self.importer_dans(acteur, suivi, |tx, auteur, valider| {
+            exiger(tx, acteur, Droit::Cloturer)?;
+            let calendrier = calendrier(tx)?;
+            if !clos(voisins(&calendrier, code)?.1) {
+                return Err(refus("L'exercice {} n'est pas clos.", &[code]));
+            }
+            let (controles, report) = controles_report(tx, &calendrier, code)?;
+            refuser_si_bloque(&controles)?;
+            Ok(Cloture {
+                periode: None,
+                a_nouveaux: passer_report(tx, auteur, code, &report, valider)?,
+                resultat: report.resultat,
+            })
+        })
+    }
+
+    /// Contre-passe, au premier jour de l'exercice suivant, l'écriture de
+    /// régularisation désignée d'un exercice clos (SYSCOHADA : contre-passation
+    /// à la réouverture). Sens inversés ; une erreur se corrige autrement
+    /// ([`Dossier::corriger`], article 20).
+    pub fn extourner(
+        &mut self,
+        acteur: &Utilisateur,
+        cible: &RefEcriture,
+        reference_piece: &str,
+        libelle: &str,
+        suivi: &Suivi<'_>,
+    ) -> Resultat<EcritureValidee> {
+        let origine = format!(
+            "extourne de {} n° {} de l'exercice {}",
+            cible.journal, cible.numero, cible.exercice
+        );
+        let ecriture = self.ecriture(acteur, cible)?.ok_or_else(|| {
+            refus(
+                "Écriture introuvable : {} {}.",
+                &[&cible.journal, &cible.numero],
+            )
+        })?;
+        if cible.journal.as_str() == JOURNAL_A_NOUVEAUX || ecriture.est_correction() {
+            return Err(refus(
+                "Ni un à-nouveau ni une correction ne s'extournent.",
+                &[],
+            ));
+        }
+        self.importer_dans(acteur, suivi, |tx, _, valider| {
+            let calendrier = calendrier(tx)?;
+            let (_, exercice, suivant) = voisins(&calendrier, &cible.exercice)?;
+            let (true, Some(suivant)) = (clos(exercice), suivant) else {
+                return Err(refus(
+                    "L'extourne se passe après la clôture de l'exercice {}, dans le suivant.",
+                    &[&cible.exercice],
+                ));
+            };
+            // Corrigée en négatif : plus rien à contre-passer. Une extourne
+            // elle-même corrigée se refait.
+            let vivante = |e: &str| {
+                format!(
+                    "NOT EXISTS (SELECT 1 FROM ecriture c JOIN ligne l ON l.ecriture = c.rang
+                     WHERE c.exercice = {e}.exercice AND c.journal = {e}.journal
+                         AND l.corrige_numero = {e}.numero)"
+                )
+            };
+            let corrigee: bool = tx.query_row(
+                &format!(
+                    "SELECT NOT {} FROM ecriture x
+                     WHERE x.exercice = ?1 AND x.journal = ?2 AND x.numero = ?3",
+                    vivante("x")
+                ),
+                params![
+                    cible.exercice.as_str(),
+                    cible.journal.as_str(),
+                    cible.numero as i64
+                ],
+                |r| r.get(0),
+            )?;
+            if corrigee {
+                return Err(refus("Cette écriture a été corrigée en négatif.", &[]));
+            }
+            let deja: bool = tx.query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM ecriture x WHERE x.exercice = ?1
+                         AND x.origine = ?2 AND {})",
+                    vivante("x")
+                ),
+                [suivant.code().as_str(), origine.as_str()],
+                |r| r.get(0),
+            )?;
+            if deja {
+                return Err(refus("Cette écriture est déjà extournée.", &[]));
+            }
+            valider(&[Brouillard {
+                journal: cible.journal.to_string(),
+                date_valeur: Some(suivant.debut()),
+                reference_piece: reference_piece.into(),
+                libelle: libelle.into(),
+                origine: origine.clone(),
+                auteur: String::new(),
+                lignes: contre_passation(ecriture.lignes()),
+            }])?
+            .pop()
+            .ok_or_else(|| refus("Extourne non enregistrée.", &[]))
+        })
+    }
+}

@@ -1073,6 +1073,7 @@ fn memoire_de_pointe() -> usize {
     0
 }
 
+mod cloture;
 mod livres;
 mod rapprochement;
 mod relecture_a;

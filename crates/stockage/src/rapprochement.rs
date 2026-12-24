@@ -25,7 +25,7 @@ use crate::structure::{date, iso};
 /// Code du journal des à-nouveaux : convention du logiciel. Passé le premier
 /// exercice du dossier, ses écritures reportent un détail déjà là : les compter
 /// doublerait les soldes, et la ligne d'origine garde sa date.
-const JOURNAL_A_NOUVEAUX: &str = "AN";
+pub(crate) const JOURNAL_A_NOUVEAUX: &str = "AN";
 
 /// Écriture désignée comme son numéro la désigne : exercice, journal, numéro.
 type Cible = (String, String, i64);
