@@ -86,6 +86,13 @@ fn question(apercu: &ApercuRestauration, sauvegarde: &str) -> String {
                                mise de côté, pas effacée."
             .into(),
         Pertes::Comptees {
+            ecritures: 0,
+            brouillards: 0,
+        } => "Aucune écriture ni brouillard ne manque à cette sauvegarde. La fiche de \
+              l'entreprise, les comptes utilisateurs, les mots de passe et les réglages \
+              redeviennent ceux de cette date. La base actuelle est mise de côté, pas effacée."
+            .into(),
+        Pertes::Comptees {
             ecritures,
             brouillards,
         } => format!(
@@ -431,12 +438,11 @@ mod essais {
         assert!(message(&refus).contains("mot de passe incorrect"));
         assert!(session.utilisateur.is_some() && session.a_restaurer.is_none());
 
-        // Un brouillard ajouté après la sauvegarde sera perdu.
         let apercu = session.apercu(&copie, MDP.into());
         let question = message(&apercu);
         assert!(
             question.starts_with("Restaurer « Voltania Génie Électrique SARL », sauvegarde du ")
-                && question.contains("0 écritures validées et 0 brouillards"),
+                && question.contains("Aucune écriture ni brouillard"),
             "{question}"
         );
         assert!(matches!(&session.restaurer()[..], [Reponse::Restauree(_)]));
