@@ -10,3 +10,6 @@ AGENTS.md
 *.orig
 build.log
 build.out
+
+# Police sous licence commerciale : jamais dans le dépôt.
+ABCDiatype*

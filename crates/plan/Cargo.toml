@@ -1,0 +1,9 @@
+[package]
+name = "compta-plan"
+description = "Plan SYSCOHADA et tables des états, en données."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+compta-domaine.workspace = true

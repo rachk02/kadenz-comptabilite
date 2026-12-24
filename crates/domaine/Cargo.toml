@@ -1,0 +1,10 @@
+[package]
+name = "compta-domaine"
+description = "Types et règles comptables pures."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true

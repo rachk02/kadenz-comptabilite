@@ -2,7 +2,8 @@
 
 | Version | Date | Changement |
 | --- | --- | --- |
-| 0.1 | 2026-12-24 | Premier jet : décisions connues, héritage de Kadenz à confirmer, périmètre proposé article par article, questions pour l'utilisateur. Rien n'est codé. |
+| 0.1 | 2026-12-24 | Premier jet : décisions connues, héritage de Kadenz à confirmer, périmètre proposé article par article, questions pour l’utilisateur. Rien n’est codé. |
+| 0.2 | 2026-12-24 | Section 7 : décisions de la version 1, décidées par délégation, révisables. Socle du code monté. |
 
 Statut : **proposé**. Seule la section 1 est décidée. Le reste est une proposition, révisable par l'utilisateur, et toute règle comptable renvoie à `sources-officielles.md`.
 
@@ -84,3 +85,26 @@ Hors périmètre proposé : comptes consolidés et combinés, normes IFRS (artic
 | Synchronisation, relais, licences et portail | dépôt Kadenz, `docs/spec-synchronisation.md`, `docs/spec-relais-websocket.md`, `docs/spec-codes-licence.md`, `docs/spec-portail.md` |
 | Charte graphique et identité | dépôt Kadenz, `docs/marque/` |
 | Procédures et pièges des autres projets | skill `socle` de l'utilisateur |
+
+## 7. Décisions de la version 1
+
+Décidées le 2026-12-24 par délégation, **révisables** par l’utilisateur ; (U) marque ses propres consignes. Elles répondent aux questions de la section 5.
+
+| N° | Sujet | Décision |
+| --- | --- | --- |
+| 1 (U) | Produit | Logiciel à part : sa propre application, son dépôt, ses versions. Aucun lien de compilation avec le dépôt Kadenz. |
+| 2 (U) | Design | **Celui de Kadenz 0.5.0**, à l’identique : menu à gauche, cadre et grain, cartes, police, icônes, boutons, confirmations, transitions, thème clair et sombre, couleurs au choix. Un utilisateur de Kadenz ne doit rien réapprendre. |
+| 3 | Pays | Burkina Faso en premier. Français, franc CFA (XOF) en montants entiers. Le pays et la monnaie sont des données du dossier, jamais des constantes éparpillées. |
+| 4 | Système comptable | Système normal d’abord. Le Système minimal de trésorerie vient ensuite (jalon J12), mais le modèle de données le prévoit : `systeme` est un champ du dossier. |
+| 5 | Technique | Rust édition 2024, Slint, SQLite chiffrée : mêmes versions que Kadenz 0.5.0 (`Cargo.toml` de Kadenz). |
+| 6 | Réemploi | Le code utile de Kadenz est **copié** puis adapté dans des crates `compta-*`. Chaque copie est inscrite dans `docs/origine-kadenz.md` (fichier d’origine, commit, ce qui a changé). |
+| 7 | Mode | Un seul poste en version 1. Le stockage passe par une couche de service, pour ajouter un serveur plus tard sans réécrire les écrans. |
+| 8 | Dossiers | Plusieurs entreprises (dossiers) sur un poste, une base chiffrée par dossier. Un cabinet comptable doit pouvoir s’en servir. |
+| 9 | Exercice | Année civile par défaut, premier exercice de durée libre (article 7). |
+| 10 | Correction | Aucune écriture validée ne se modifie ni ne se supprime. Correction par inscription en négatif, puis écriture exacte (article 20). |
+| 11 | Lien avec Kadenz | Par le fichier CSV que Kadenz exporte déjà (journaux VT et EN). Pas de lien direct entre bases ou serveurs en version 1. |
+| 12 | Fiscalité | La version 1 produit un **état préparatoire de TVA** (collectée, déductible, solde) à partir des comptes 443, 445 et 444. Aucun formulaire officiel, aucune échéance ni règle d’exigibilité tant qu’une source burkinabè officielle n’est pas au dossier. Les taux sont paramétrables, aucun n’est écrit dans le code. |
+| 13 | Nom | « Kadenz Comptabilité », provisoire. Le nom affiché vient d’une seule constante. |
+| 14 | Licence du produit | Reportée. L’application fonctionne sans licence pendant la construction ; prévoir seulement un point d’entrée unique (`acces_ecriture()`), qui répond toujours oui. |
+| 15 | Langues | Français seul en version 1, mais tous les textes d’interface passent par `@tr` et les messages par le même système que Kadenz. |
+| 16 | Confirmation comptable | Tant qu’un comptable n’a pas relu, l’écran À propos et les états portent la mention « Plan de comptes et états à confirmer par votre comptable ». Une seule constante la commande. |

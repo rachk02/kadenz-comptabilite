@@ -1,0 +1,10 @@
+[package]
+name = "compta-stockage"
+description = "Base chiffrée, service, audit et sauvegardes."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+compta-domaine.workspace = true
+compta-plan.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "compta-editions"
+description = "Livres et états en PDF et Excel."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+compta-domaine.workspace = true
+compta-plan.workspace = true

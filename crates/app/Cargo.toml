@@ -1,0 +1,13 @@
+[package]
+name = "compta-app"
+description = "Application Kadenz Comptabilité."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+compta-domaine.workspace = true
+compta-plan.workspace = true
+compta-stockage.workspace = true
+compta-import.workspace = true
+compta-editions.workspace = true

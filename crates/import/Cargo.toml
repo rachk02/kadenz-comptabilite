@@ -1,0 +1,11 @@
+[package]
+name = "compta-import"
+description = "Import des écritures, balances et plans."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+compta-domaine.workspace = true
+compta-plan.workspace = true
+compta-stockage.workspace = true
