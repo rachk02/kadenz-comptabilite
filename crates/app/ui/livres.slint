@@ -255,38 +255,37 @@ component Tableau inherits Rectangle {
         visible: clavier.has-focus && root.au-clavier;
     }
 
+    // Le contour ne se montre qu'à qui arrive par Tab : après un clic, la ligne
+    // choisie suffit, même aux flèches.
     clavier := FocusScope {
         x: 0px;
         width: 0px;
 
+        focus-gained(raison) => {
+            root.au-clavier = raison == FocusReason.tab-navigation;
+        }
         key-pressed(e) => {
             if (e.text == Key.UpArrow) {
-                root.au-clavier = true;
                 root.montrer(root.choisie - 1);
                 return accept;
             }
             if (e.text == Key.DownArrow) {
-                root.au-clavier = true;
                 root.montrer(root.choisie + 1);
                 return accept;
             }
             if (e.text == Key.PageUp) {
-                root.au-clavier = true;
                 root.montrer(root.choisie - root.par-page);
                 return accept;
             }
             if (e.text == Key.PageDown) {
-                root.au-clavier = true;
                 root.montrer(root.choisie + root.par-page);
                 return accept;
             }
             if (e.text == Key.Home) {
-                root.au-clavier = true;
                 root.montrer(0);
                 return accept;
             }
             if (e.text == Key.End) {
-                root.au-clavier = true;
                 root.montrer(root.nombre - 1);
                 return accept;
             }

@@ -1111,9 +1111,7 @@ fn valider(f: &FenetrePrincipale) {
                     match (validees, e.refus.len()) {
                         (1, 0) => "1 écriture validée.".to_string(),
                         (n, 0) => format!("{n} écritures validées."),
-                        (n, r) => format!(
-                            "Validées : {n}. Refusées : {r}. La raison de la ligne suivie s'affiche sous la liste."
-                        ),
+                        (n, r) => format!("Validées : {n}. Refusées : {r}."),
                     }
                 }),
                 Err(e) => format!("Rien n'a été validé. {e}"),
