@@ -110,6 +110,11 @@ pub enum Raison {
     NonReparti,
     /// Charges HAO absentes de la formule imprimée de la CAFG.
     HorsFormule,
+    /// Solde au 13 présent à côté de comptes de gestion : CJ les additionne,
+    /// aucune affectation n'est supposée.
+    ResultatNonAffecte,
+    /// La source ne dit pas comment traiter ce compte dans le flux.
+    ATrancher,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

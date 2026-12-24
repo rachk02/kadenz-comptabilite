@@ -46,6 +46,8 @@ pub struct Flux {
     pub controle: Option<Montant>,
     /// ZH moins le contrôle : nul si le tableau est juste.
     pub ecart: Option<Montant>,
+    pub controle_precedent: Option<Montant>,
+    pub ecart_precedent: Option<Montant>,
 }
 
 impl Flux {
@@ -63,16 +65,19 @@ impl Flux {
 }
 
 /// Variation d'une ligne : (postes du bilan, comptes exclus, signe).
+/// Variation d'une ligne : (postes du bilan, comptes exclus, signe).
 /// Les exclusions sont les créances et dettes d'investissement et de
 /// financement (note (1), p. 991) : cessions et acquisitions d'immobilisations,
-/// subventions à recevoir, apporteurs, dividendes, titres non libérés.
+/// fonds de dotation et subventions à recevoir, apporteurs, dividendes, titres
+/// non libérés. Le 4582 ne dit pas s'il s'agit d'une subvention
+/// d'investissement : exclu et signalé.
 const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
     ("FB", &["BA"], &["485"], true),
     ("FC", &["BB"], &[], true),
     (
         "FD",
         &["BH", "BI", "BJ"],
-        &["414", "4494", "461", "467"],
+        &["414", "4493", "4494", "4581", "4582", "461", "467"],
         true,
     ),
     (
@@ -83,13 +88,27 @@ const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
     ),
 ];
 
-/// Intérêts courus ajoutés à une ligne (p. 991) : (ligne, poste, compte, signe).
-const INTERETS: [(&str, &str, &str, bool); 4] = [
+/// Comptes d'un autre poste ajoutés à une ligne (p. 991) : (ligne, poste,
+/// compte, à l'actif). Intérêts courus, puis écarts de conversion
+/// d'exploitation, qui neutralisent la réévaluation des créances et des dettes.
+const AJOUTS: [(&str, &str, &str, bool); 9] = [
     ("FD", "AS", "276", true),
     ("FE", "DA", "166", false),
     ("FE", "DB", "176", false),
     ("FE", "DA", "183", false),
+    ("FD", "BU", "4781", true),
+    ("FD", "DV", "4791", false),
+    ("FE", "BU", "4783", true),
+    ("FE", "DV", "4793", false),
+    ("FE", "DV", "4794", false),
 ];
+
+/// Le plan imprime deux fois « dettes d'exploitation » (4793, 4794) ; les 4786,
+/// 4788, 4797 et 4798 ne sont rattachés à aucune activité par la source.
+fn a_trancher(compte: &NumeroCompte) -> bool {
+    let nets = ["4781", "4782", "4783", "4784", "4791", "4792", "4793"];
+    commence(compte, &["4582"]) || (commence(compte, &["478", "479"]) && !commence(compte, &nets))
+}
 
 fn commence(compte: &NumeroCompte, prefixes: &[&str]) -> bool {
     prefixes.iter().any(|p| compte.as_str().starts_with(p))
@@ -138,6 +157,8 @@ fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
         ("RM", &[]),
         ("RQ", &[]),
         ("RS", &[]),
+        // Dotations HAO à court terme, traitées comme les reprises 849.
+        ("RP", &[]),
     ] {
         let poste = resultat
             .poste(reference)
@@ -147,6 +168,7 @@ fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
             .composants
             .iter()
             .filter(|c| !commence(&c.compte, exclus))
+            .filter(|c| reference != "RP" || commence(&c.compte, &["839"]))
         {
             ajouter(&mut parts, &c.compte, c.montant)?;
         }
@@ -163,7 +185,7 @@ fn variations(
 ) -> Result<Case, ErreurEtat> {
     let mut parts = BTreeMap::new();
     let mut statut = Statut::Deduit;
-    let interets = INTERETS
+    let interets = AJOUTS
         .iter()
         .filter(|i| i.0 == ligne)
         .map(|&(_, poste, compte, actif)| (poste, Some(compte), actif));
@@ -286,12 +308,22 @@ impl Tables {
         // La formule imprimée (p. 989 et 1043) ne cite pas les charges HAO :
         // un solde au 83 est signalé, à confirmer par le comptable.
         for (compte, solde) in e.soldes {
-            if commence(compte, &["83"]) && *solde != Montant::ZERO {
+            if commence(compte, &["83"]) && !commence(compte, &["839"]) && *solde != Montant::ZERO {
                 anomalies.push(Anomalie {
                     compte: compte.clone(),
                     solde: *solde,
                     solde_precedent: Montant::ZERO,
                     raison: Raison::HorsFormule,
+                });
+            }
+        }
+        for (compte, solde, avant) in crate::comptes(e.soldes, e.precedents) {
+            if a_trancher(compte) {
+                anomalies.push(Anomalie {
+                    compte: compte.clone(),
+                    solde,
+                    solde_precedent: avant,
+                    raison: Raison::ATrancher,
                 });
             }
         }
@@ -344,20 +376,22 @@ impl Tables {
                 statut: case.statut,
             });
         }
-        let zh = lignes
-            .iter()
-            .find(|l| l.modele.reference == "ZH")
-            .and_then(|l| l.montant);
-        let ecart = match (zh, n.controle) {
-            (Some(zh), Some(c)) => Some(zh.moins(c)?),
-            _ => None,
+        let zh = lignes.iter().find(|l| l.modele.reference == "ZH");
+        let ecart = |zh: Option<Montant>, controle: Option<Montant>| match (zh, controle) {
+            (Some(zh), Some(c)) => zh.moins(c).map(Some),
+            _ => Ok(None),
         };
+        let controle_precedent = n1.as_ref().and_then(|c| c.controle);
+        let ecart_n = ecart(zh.and_then(|l| l.montant), n.controle)?;
+        let ecart_precedent = ecart(zh.and_then(|l| l.precedent), controle_precedent)?;
         Ok(Flux {
             lignes,
             anomalies: n.anomalies,
             anomalies_precedent: anomalies_precedent.unwrap_or_default(),
             controle: n.controle,
-            ecart,
+            ecart: ecart_n,
+            controle_precedent,
+            ecart_precedent,
         })
     }
 }

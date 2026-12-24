@@ -64,6 +64,28 @@ impl Tables {
             contenus.entry(&r.reference).or_default().statut = r.statut;
         }
         let mut anomalies = Vec::new();
+        let tous = comptes(soldes, precedents);
+        let gestion = |exercice: usize| {
+            tous.iter().any(|(c, n, p)| {
+                c.as_str().starts_with(['6', '7', '8']) && [*n, *p][exercice] != Montant::ZERO
+            })
+        };
+        for &(compte, solde, avant) in &tous {
+            if compte.as_str().starts_with("13")
+                && [solde, avant]
+                    .iter()
+                    .enumerate()
+                    .any(|(e, m)| *m != Montant::ZERO && gestion(e))
+            {
+                signaler(
+                    &mut anomalies,
+                    compte,
+                    solde,
+                    avant,
+                    Raison::ResultatNonAffecte,
+                );
+            }
+        }
         for (compte, solde, avant) in comptes(soldes, precedents) {
             let numero = compte.as_str();
             if numero.starts_with('9') {

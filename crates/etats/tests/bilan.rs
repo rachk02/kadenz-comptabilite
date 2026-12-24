@@ -214,7 +214,7 @@ proptest! {
         let ecartes: i64 = b
             .anomalies
             .iter()
-            .filter(|a| a.raison != Raison::NonReparti)
+            .filter(|a| matches!(a.raison, Raison::SansPoste | Raison::PlusieursPostes))
             .map(|a| a.solde.unites())
             .sum();
         prop_assert_eq!(montant(&b.actif, "BZ") - montant(&b.passif, "DZ"), -ecartes);
