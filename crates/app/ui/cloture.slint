@@ -1,14 +1,389 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
-import { Page, Pages } from "navigation.slint";
+// Écran Clôture : onglets comme Stock de Kadenz. Chaque geste sans retour passe par
+// la confirmation commune ; un bouton grisé dit pourquoi au survol.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Infobulle, Page, Pages } from "navigation.slint";
+import { Bouton, Confirmation, Onglets, Theme, Titre, TraitAttente } from "composants.slint";
+
+export struct ControleUi {
+    libelle: string,
+    etat: string,
+    // 0 conforme, 1 bloque, 2 à voir, 3 non vérifié.
+    rang: int,
+    message: string,
+    lien: string,
+    code: int,
+}
+
+export struct MoisUi {
+    // Intertitre avant le premier mois d'un exercice ; vide ensuite.
+    titre: string,
+    periode: string,
+    etat: string,
+    close: bool,
+    brouillards: string,
+}
 
 export global ClotureApi {
+    // 0 périodes, 1 exercice.
+    in-out property <int> onglet;
+    in property <[MoisUi]> mois;
+    in property <[ControleUi]> controles-mois;
+    in property <[ControleUi]> controles-exercice;
+    in property <string> titre-exercice;
+    in property <string> alerte;
+    in property <bool> alerte-grave;
+
+    // Une raison vide : le bouton répond.
+    in property <string> texte-mois;
+    in property <string> raison-mois;
+    in property <string> question-mois;
+    in property <string> texte-exercice;
+    in property <string> raison-exercice;
+    in property <string> question-exercice;
+    in property <string> texte-creer;
+    in property <string> raison-creer;
+    in property <string> question-creer;
+    in property <string> texte-reporter;
+    in property <string> raison-reporter;
+    in property <string> question-reporter;
+
+    in-out property <bool> lecture;
+    in-out property <bool> occupe;
+    in-out property <bool> annulable;
+    in-out property <string> avancement;
+    in-out property <string> message;
+    in-out property <bool> erreur;
+
+    callback afficher();
+    callback clore-mois();
+    callback clore-exercice();
+    callback creer-exercice();
+    callback reporter();
+    callback annuler();
+    callback aller(code: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageCloture inherits PageVide {
-    titre: Pages.libelle(Page.cloture);
-    icone: Pages.icone(Page.cloture);
-    onglets: Pages.onglets(Page.cloture);
+// Bouton qui dit au survol pourquoi il ne répond pas.
+export component BoutonDit inherits Rectangle {
+    in property <string> text;
+    in property <string> raison;
+    in property <bool> primary;
+    in property <bool> attente;
+    callback clicked();
+
+    width: bouton.preferred-width;
+    height: bouton.preferred-height;
+    horizontal-stretch: 0;
+
+    bouton := Bouton {
+        width: parent.width;
+        text: root.text;
+        primary: root.primary;
+        enabled: root.raison == "" && !root.attente;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if root.raison != "" || root.attente: TouchArea {
+        changed has-hover => {
+            if (self.has-hover) {
+                Infobulle.x = Theme.rtl ? root.absolute-position.x + root.width : max(8px, root.absolute-position.x + root.width - 420px);
+                Infobulle.y = root.absolute-position.y + root.height + 6px;
+                Infobulle.texte = root.raison != "" ? root.raison : @tr("Travail en cours.");
+            } else {
+                Infobulle.texte = "";
+            }
+        }
+    }
+}
+
+component ListeControles inherits VerticalLayout {
+    in property <[ControleUi]> controles;
+
+    alignment: start;
+
+    for c in root.controles: VerticalLayout {
+        padding-top: 6px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            height: 30px;
+            spacing: 12px;
+
+            Text {
+                width: 130px;
+                text: c.etat;
+                font-weight: c.rang == 1 ? 700 : 400;
+                color: c.rang == 1 ? Theme.erreur : c.rang == 2 ? Theme.texte : Theme.texte-secondaire;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: c.libelle;
+                color: Theme.texte;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+            }
+
+            if c.lien != "": Bouton {
+                text: c.lien;
+                discret: true;
+                clicked => {
+                    ClotureApi.aller(c.code);
+                }
+            }
+        }
+
+        if c.message != "": HorizontalLayout {
+            padding-left: 142px;
+
+            Text {
+                text: c.message;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.debut;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.fond-discret;
+        }
+    }
+}
+
+export component PageCloture inherits Rectangle {
+    // La demande de confirmation en cours : 1 mois, 2 exercice, 3 création, 4 report.
+    property <int> demande;
+    property <int> reponses: Confirmation.reponses;
+    property <bool> attente: ClotureApi.occupe || ClotureApi.lecture;
+
+    changed reponses => {
+        if (root.demande != 0 && Confirmation.accepte) {
+            if (root.demande == 1) {
+                ClotureApi.clore-mois();
+            } else if (root.demande == 2) {
+                ClotureApi.clore-exercice();
+            } else if (root.demande == 3) {
+                ClotureApi.creer-exercice();
+            } else {
+                ClotureApi.reporter();
+            }
+        }
+        root.demande = 0;
+    }
+
+    function demander(geste: int, question: string, bouton: string) {
+        if (root.attente) {
+            return;
+        }
+        root.demande = geste;
+        Confirmation.demander(question, bouton, false);
+        Confirmation.prudent = true;
+    }
+
+    property <int> onglet: ClotureApi.onglet;
+    changed onglet => {
+        ClotureApi.afficher();
+    }
+    init => {
+        ClotureApi.afficher();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+
+            Titre {
+                horizontal-stretch: 1;
+                text: Pages.libelle(Page.cloture);
+            }
+
+            if ClotureApi.onglet == 0: BoutonDit {
+                primary: true;
+                text: ClotureApi.texte-mois;
+                raison: ClotureApi.raison-mois;
+                attente: root.attente;
+                clicked => {
+                    root.demander(1, ClotureApi.question-mois, @tr("Clôturer le mois"));
+                }
+            }
+
+            if ClotureApi.onglet == 1: BoutonDit {
+                primary: true;
+                text: ClotureApi.texte-exercice;
+                raison: ClotureApi.raison-exercice;
+                attente: root.attente;
+                clicked => {
+                    root.demander(2, ClotureApi.question-exercice, @tr("Clôturer l'exercice"));
+                }
+            }
+        }
+
+        if ClotureApi.alerte != "": Text {
+            text: ClotureApi.alerte;
+            font-weight: ClotureApi.alerte-grave ? 700 : 400;
+            color: ClotureApi.alerte-grave ? Theme.erreur : Theme.texte-secondaire;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
+        }
+
+        Onglets {
+            titres: [@tr("Périodes"), @tr("Exercice")];
+            courant <=> ClotureApi.onglet;
+        }
+
+        if ClotureApi.message != "": Text {
+            text: ClotureApi.message;
+            color: ClotureApi.erreur ? Theme.erreur : Theme.texte;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
+        }
+
+        if ClotureApi.occupe: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+
+            Text {
+                text: ClotureApi.avancement;
+                color: Theme.texte-secondaire;
+                vertical-alignment: center;
+            }
+
+            TraitAttente { }
+
+            if ClotureApi.annulable: Bouton {
+                text: @tr("Annuler");
+                clicked => {
+                    ClotureApi.annuler();
+                }
+            }
+        }
+
+        if ClotureApi.lecture && !ClotureApi.occupe: TraitAttente { }
+
+        if ClotureApi.onglet == 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            ListeControles {
+                vertical-stretch: 0;
+                controles: ClotureApi.controles-mois;
+            }
+
+            ListView {
+                vertical-stretch: 1;
+
+                for m in ClotureApi.mois: VerticalLayout {
+                    if m.titre != "": Text {
+                        height: 32px;
+                        text: m.titre;
+                        font-weight: 700;
+                        color: Theme.texte;
+                        vertical-alignment: bottom;
+                        horizontal-alignment: Theme.debut;
+                    }
+
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 12px;
+
+                        Text {
+                            width: 180px;
+                            text: m.periode;
+                            color: Theme.texte;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.debut;
+                        }
+
+                        Text {
+                            width: 150px;
+                            text: m.etat;
+                            color: m.close ? Theme.texte-secondaire : Theme.texte;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.debut;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: m.brouillards;
+                            color: Theme.texte-secondaire;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.debut;
+                        }
+
+                        if m.brouillards != "": Bouton {
+                            text: @tr("Voir le brouillard");
+                            discret: true;
+                            clicked => {
+                                ClotureApi.aller(1);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.fond-discret;
+                    }
+                }
+            }
+        }
+
+        if ClotureApi.onglet == 1: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: ClotureApi.titre-exercice;
+                    font-weight: 700;
+                    color: Theme.texte;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                }
+
+                if ClotureApi.texte-reporter != "": BoutonDit {
+                    text: ClotureApi.texte-reporter;
+                    raison: ClotureApi.raison-reporter;
+                    attente: root.attente;
+                    clicked => {
+                        root.demander(4, ClotureApi.question-reporter, @tr("Reporter les à-nouveaux"));
+                    }
+                }
+
+                if ClotureApi.texte-creer != "": BoutonDit {
+                    text: ClotureApi.texte-creer;
+                    raison: ClotureApi.raison-creer;
+                    attente: root.attente;
+                    clicked => {
+                        root.demander(3, ClotureApi.question-creer, @tr("Créer l'exercice"));
+                    }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                ListeControles {
+                    controles: ClotureApi.controles-exercice;
+                }
+            }
+        }
+    }
 }
