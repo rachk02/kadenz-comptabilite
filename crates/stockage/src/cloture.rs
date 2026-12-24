@@ -22,22 +22,50 @@ use crate::rapprochement::{JOURNAL_A_NOUVEAUX, MARQUE_REPORT};
 use crate::structure::{brouillards_jusqu_au, calendrier, fermer_periode, horloge, iso};
 use crate::suivi::Suivi;
 
+/// Ce que vérifie un point de contrôle : l'écran en tire la ligne et le lien,
+/// sans lire le message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nature {
+    /// Aucun mois à clore de cette façon.
+    Calendrier,
+    PeriodeNonTerminee,
+    Brouillards,
+    BrouillardsSansDate,
+    ExercicesPrecedents,
+    MoisOuverts,
+    ExerciceSuivant,
+    /// Ouverture que le report doublerait.
+    OuvertureDoublee,
+    /// Bilan d'ouverture différent de la clôture précédente (article 34).
+    Ouverture,
+    BrouillardsANouveaux,
+    Classe9,
+    Comptes,
+    Affectation,
+    SuivantClos,
+    /// Vérification de la chaîne des écritures.
+    Chaine,
+}
+
 /// Un point relevé avant clôture. Bloquant : la clôture sera refusée.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Controle {
+    pub nature: Nature,
     pub bloquant: bool,
     pub message: String,
 }
 
-fn bloque(message: impl Into<String>) -> Controle {
+fn bloque(nature: Nature, message: impl Into<String>) -> Controle {
     Controle {
+        nature,
         bloquant: true,
         message: message.into(),
     }
 }
 
-fn signale(message: impl Into<String>) -> Controle {
+fn signale(nature: Nature, message: impl Into<String>) -> Controle {
     Controle {
+        nature,
         bloquant: false,
         message: message.into(),
     }
@@ -163,10 +191,13 @@ pub(crate) fn controle_ouverture(
     } else {
         "corrigez en négatif les écritures saisies au journal AN, puis reportez ses à-nouveaux s'ils manquent."
     };
-    Ok(Some(bloque(format!(
-        "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : {remede}",
-        p.code()
-    ))))
+    Ok(Some(bloque(
+        Nature::Ouverture,
+        format!(
+            "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : {remede}",
+            p.code()
+        ),
+    )))
 }
 
 /// Le résultat antérieur doit avoir été affecté par une écriture saisie : le
@@ -190,7 +221,7 @@ fn controle_affectation(conn: &Connection, code: &CodeExercice) -> Resultat<Opti
         |r| r.get(0),
     )?;
     Ok((reste != 0).then(|| {
-        bloque(
+        bloque(Nature::Affectation,
             "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
         )
     }))
@@ -209,13 +240,14 @@ fn controles_report(
 
     match suivant {
         None => c.push(bloque(
+            Nature::ExerciceSuivant,
             "Créez l'exercice suivant : les à-nouveaux s'y enregistrent.",
         )),
         Some(s) => {
             let deja = soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?;
             // Sans rien à reporter, une ouverture saisie ne double rien.
             if !report.lignes.is_empty() && !hors_classe_9(deja).is_empty() {
-                c.push(bloque(format!(
+                c.push(bloque(Nature::OuvertureDoublee, format!(
                     "L'exercice {} porte une ouverture au journal {JOURNAL_A_NOUVEAUX} que le report doublerait : corrigez-la en négatif puis clôturez, le report la remplace.",
                     s.code()
                 )));
@@ -236,7 +268,7 @@ fn controles_report(
             |r| r.get(0),
         )?;
         if attend {
-            c.push(bloque(format!(
+            c.push(bloque(Nature::BrouillardsANouveaux, format!(
                 "Des brouillards du journal {JOURNAL_A_NOUVEAUX} attendent dans l'exercice {} : supprimez-les.",
                 s.code()
             )));
@@ -244,9 +276,13 @@ fn controles_report(
     }
 
     if report.classe_9_desequilibree {
-        c.push(bloque("Les comptes de la classe 9 ne s'équilibrent pas."));
+        c.push(bloque(
+            Nature::Classe9,
+            "Les comptes de la classe 9 ne s'équilibrent pas.",
+        ));
     } else if !report.non_repris.is_empty() {
         c.push(signale(
+            Nature::Classe9,
             "Les soldes de la classe 9 ne sont pas reportés : saisissez-les si nécessaire.",
         ));
     }
@@ -262,11 +298,11 @@ fn controles_report(
             .query_row([numero], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?
         {
-            None => c.push(bloque(format!("Compte absent du plan : {numero}."))),
-            Some((true, _)) => c.push(bloque(format!(
+            None => c.push(bloque(Nature::Comptes, format!("Compte absent du plan : {numero}."))),
+            Some((true, _)) => c.push(bloque(Nature::Comptes, format!(
                 "Le compte {numero} est fermé mais garde un solde à reporter : rouvrez-le ou soldez-le."
             ))),
-            Some((_, true)) => c.push(bloque(format!(
+            Some((_, true)) => c.push(bloque(Nature::Comptes, format!(
                 "Le compte {numero} a des subdivisions : le report ne peut pas l'imputer."
             ))),
             Some((false, false)) => {}
@@ -291,25 +327,35 @@ fn controles_exercice(
     }
     let mut c = Vec::new();
     if calendrier.exercice_a_clore().map(Exercice::code) != Some(code) {
-        c.push(bloque("Clôturez d'abord les exercices précédents."));
+        c.push(bloque(
+            Nature::ExercicesPrecedents,
+            "Clôturez d'abord les exercices précédents.",
+        ));
     }
     let ouvertes = exercice.periodes().iter().filter(|p| !p.close).count();
     if ouvertes > 1 {
         c.push(bloque(
+            Nature::MoisOuverts,
             "Clôturez d'abord les mois qui précèdent le dernier mois de l'exercice.",
         ));
     }
     if exercice.fin() >= aujourd_hui {
-        c.push(bloque(format!(
-            "L'exercice qui finit le {} n'est pas terminé.",
-            fr(exercice.fin())
-        )));
+        c.push(bloque(
+            Nature::PeriodeNonTerminee,
+            format!(
+                "L'exercice qui finit le {} n'est pas terminé.",
+                fr(exercice.fin())
+            ),
+        ));
     }
     if brouillards_jusqu_au(conn, exercice.fin())? {
-        c.push(bloque(format!(
-            "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
-            fr(exercice.fin())
-        )));
+        c.push(bloque(
+            Nature::Brouillards,
+            format!(
+                "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
+                fr(exercice.fin())
+            ),
+        ));
     }
     let sans_date: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM brouillon
@@ -318,7 +364,10 @@ fn controles_exercice(
         |r| r.get(0),
     )?;
     if sans_date {
-        c.push(signale("Des brouillards n'ont pas de date de valeur."));
+        c.push(signale(
+            Nature::BrouillardsSansDate,
+            "Des brouillards n'ont pas de date de valeur.",
+        ));
     }
     let (autres, report) = controles_report(conn, &calendrier, code)?;
     c.extend(autres);
@@ -326,7 +375,10 @@ fn controles_exercice(
     if let Some(s) = suivant
         && s.periodes_closes() > 0
     {
-        c.push(bloque("L'exercice suivant a déjà des périodes closes."));
+        c.push(bloque(
+            Nature::SuivantClos,
+            "L'exercice suivant a déjà des périodes closes.",
+        ));
     }
     Ok((c, report))
 }
@@ -417,20 +469,26 @@ impl Dossier {
         let mut calendrier = calendrier(&self.conn)?;
         let periode = match calendrier.clore_periode_suivante() {
             Ok(periode) => periode,
-            Err(e) => return Ok(vec![bloque(e.to_string())]),
+            Err(e) => return Ok(vec![bloque(Nature::Calendrier, e.to_string())]),
         };
         let mut c = Vec::new();
         if periode.fin >= aujourd_hui {
-            c.push(bloque(format!(
-                "La période qui finit le {} n'est pas terminée.",
-                fr(periode.fin)
-            )));
+            c.push(bloque(
+                Nature::PeriodeNonTerminee,
+                format!(
+                    "La période qui finit le {} n'est pas terminée.",
+                    fr(periode.fin)
+                ),
+            ));
         }
         if brouillards_jusqu_au(&self.conn, periode.fin)? {
-            c.push(bloque(format!(
-                "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
-                fr(periode.fin)
-            )));
+            c.push(bloque(
+                Nature::Brouillards,
+                format!(
+                    "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
+                    fr(periode.fin)
+                ),
+            ));
         }
         Ok(c)
     }
@@ -449,7 +507,7 @@ impl Dossier {
         match reprendre(&tx, &Suivi::default()) {
             Ok(_) => {}
             Err(Erreur::Annule) => return Err(Erreur::Annule),
-            Err(e) => c.push(bloque(e.to_string())),
+            Err(e) => c.push(bloque(Nature::Chaine, e.to_string())),
         }
         Ok(c)
     }

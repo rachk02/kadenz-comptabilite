@@ -195,11 +195,26 @@ fn controles_listes_et_refus() {
     }
     let refus = cloturer(&mut e, 2027).unwrap_err().to_string();
     assert!(refus.starts_with("Clôture refusée."), "{refus}");
+    let natures: Vec<_> = e
+        .dossier
+        .controles_cloture_exercice(&e.admin, &code(2027), aujourd_hui())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.nature)
+        .collect();
+    for attendue in [
+        crate::Nature::MoisOuverts,
+        crate::Nature::Brouillards,
+        crate::Nature::ExerciceSuivant,
+    ] {
+        assert!(natures.contains(&attendue), "{attendue:?} : {natures:?}");
+    }
     let mensuels = e
         .dossier
         .controles_cloture_mensuelle(&e.admin, le(2027, 1, 20))
         .unwrap();
     assert!(mensuels[0].message.contains("pas terminée"), "{mensuels:?}");
+    assert_eq!(mensuels[0].nature, crate::Nature::PeriodeNonTerminee);
 
     e.dossier.supprimer_brouillon(&e.admin, id).unwrap();
     e.dossier
