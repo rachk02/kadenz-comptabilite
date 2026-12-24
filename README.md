@@ -15,10 +15,11 @@ Dans Kadenz, la comptabilité se limite aujourd'hui à l'export SYSCOHADA : jour
 | Document | Contenu |
 | --- | --- |
 | [Cahier des charges](docs/cahier-des-charges.md) | Décisions, héritage de Kadenz à confirmer, périmètre proposé, questions ouvertes, ressources |
-| [Sources officielles](docs/sources-officielles.md) | Acte uniforme et SYSCOHADA révisé (liens officiels), articles relevés, comptes connus, ce qui reste à réunir |
+| [Sources officielles](docs/sources-officielles.md) | Acte uniforme et SYSCOHADA révisé (liens officiels et PDF dans docs/sources), articles relevés, comptes connus, ce qui reste à réunir |
 | [Export SYSCOHADA de Kadenz](docs/reference-kadenz/spec-export-syscohada.md) | Copie figée de la spécification de Kadenz |
 | [Chapitre Comptabilité du manuel de Kadenz](docs/reference-kadenz/manuel-09-comptabilite.md) | Copie figée, avec les captures des écrans |
-| [Ventilation par nature](docs/reference-kadenz/code/comptabilite.rs) | Copie figée du code de Kadenz, pour référence |
+| [Extraits des cahiers de Kadenz](docs/reference-kadenz/extraits-cahiers-kadenz.md) | Passages sur la comptabilité, repris mot pour mot |
+| [Code comptable de Kadenz](docs/reference-kadenz/code/) | Copie figée : ventilation par nature, stockage et ses tests, migration des tables, écran et logique de la rubrique Comptabilité |
 
 ## Règles
 

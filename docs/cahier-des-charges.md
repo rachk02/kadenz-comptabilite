@@ -72,9 +72,13 @@ Hors périmètre proposé : comptes consolidés et combinés, normes IFRS (artic
 | Ressource | Où |
 | --- | --- |
 | Textes officiels, articles relevés, comptes connus, ce qui reste à réunir | `sources-officielles.md` |
+| Acte uniforme et SYSCOHADA révisé en PDF | `sources/` |
 | Spécification de l'export SYSCOHADA de Kadenz | `reference-kadenz/spec-export-syscohada.md` |
 | Chapitre Comptabilité du manuel de Kadenz, avec ses captures | `reference-kadenz/manuel-09-comptabilite.md` |
+| Extraits des cahiers de Kadenz sur la comptabilité | `reference-kadenz/extraits-cahiers-kadenz.md` |
 | Code de la ventilation par nature | `reference-kadenz/code/comptabilite.rs` |
+| Code du stockage comptable, ses tests et la migration des tables | `reference-kadenz/code/stockage/`, `reference-kadenz/code/migrations/` |
+| Code de la rubrique Comptabilité (logique et écran Slint) | `reference-kadenz/code/app/` |
 | Cahier de la phase 2 de Kadenz (décisions, socle commun, zones) | dépôt Kadenz, `docs/cahier-phase2.md` |
 | Cahier des charges de Kadenz (entreprise, tiers, documents, droits) | dépôt Kadenz, `docs/cahier-des-charges.md` |
 | Synchronisation, relais, licences et portail | dépôt Kadenz, `docs/spec-synchronisation.md`, `docs/spec-relais-websocket.md`, `docs/spec-codes-licence.md`, `docs/spec-portail.md` |
