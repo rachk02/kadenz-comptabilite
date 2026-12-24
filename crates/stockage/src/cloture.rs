@@ -18,7 +18,7 @@ use crate::dossier::Dossier;
 use crate::droits::Droit;
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
-use crate::rapprochement::{EXERCICES_REPORTES, JOURNAL_A_NOUVEAUX};
+use crate::rapprochement::{JOURNAL_A_NOUVEAUX, MARQUE_REPORT};
 use crate::structure::{brouillards_jusqu_au, calendrier, fermer_periode, horloge, iso};
 use crate::suivi::Suivi;
 
@@ -149,16 +149,11 @@ pub(crate) fn controle_ouverture(
     let (Some(p), _, _) = voisins(calendrier, code)? else {
         return Ok(None);
     };
-    // Rien avant : l'ouverture est saisie, aucune clôture ne la contraint.
-    let reporte: bool = conn.query_row(
-        &format!("SELECT ?1 IN ({EXERCICES_REPORTES})"),
-        [code.as_str()],
-        |r| r.get(0),
-    )?;
-    if !reporte {
+    let attendu = soldes_du_report(&report_a_nouveaux(&cumuls(conn, p.code(), None)?)?)?;
+    // Rien à reporter : une ouverture saisie à la main reste le solde d'ouverture.
+    if attendu.is_empty() {
         return Ok(None);
     }
-    let attendu = soldes_du_report(&report_a_nouveaux(&cumuls(conn, p.code(), None)?)?)?;
     let present = hors_classe_9(soldes(&cumuls(conn, code, Some(JOURNAL_A_NOUVEAUX))?)?);
     if present == attendu {
         return Ok(None);
@@ -166,7 +161,7 @@ pub(crate) fn controle_ouverture(
     let remede = if present.is_empty() {
         "reportez d'abord ses à-nouveaux."
     } else {
-        "corrigez en négatif les écritures du journal AN, puis reportez ses à-nouveaux."
+        "corrigez en négatif les écritures saisies au journal AN, puis reportez ses à-nouveaux s'ils manquent."
     };
     Ok(Some(bloque(format!(
         "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : {remede}",
@@ -218,9 +213,10 @@ fn controles_report(
         )),
         Some(s) => {
             let deja = soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?;
-            if !hors_classe_9(deja).is_empty() {
+            // Sans rien à reporter, une ouverture saisie ne double rien.
+            if !report.lignes.is_empty() && !hors_classe_9(deja).is_empty() {
                 c.push(bloque(format!(
-                    "L'exercice {} porte déjà des à-nouveaux au journal {JOURNAL_A_NOUVEAUX} : le report les doublerait.",
+                    "L'exercice {} porte une ouverture au journal {JOURNAL_A_NOUVEAUX} que le report doublerait : corrigez-la en négatif puis clôturez, le report la remplace.",
                     s.code()
                 )));
             }
@@ -398,6 +394,13 @@ fn passer_report(
             &[suivant.code()],
         ));
     }
+    journaliser(
+        tx,
+        auteur,
+        ("ecriture", &ecriture.rang().to_string(), MARQUE_REPORT),
+        None,
+        Some(json!({ "exercice_reporte": code.as_str() })),
+    )?;
     Ok(Some(ecriture))
 }
 

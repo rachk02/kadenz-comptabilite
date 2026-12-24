@@ -506,3 +506,55 @@ fn brouillard_d_a_nouveau_en_attente_bloque() {
     assert!(bloquants(&e, 2027).contains("brouillards du journal AN"));
     assert!(cloturer(&mut e, 2027).is_err());
 }
+
+/// Un exercice antérieur dont le bilan diffère de l'ouverture saisie : clôture
+/// refusée, puis acceptée une fois l'ouverture corrigée ; le report la remplace.
+#[test]
+fn ouverture_saisie_remplacee_par_le_report() {
+    let mut e = Essai::neuf();
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("AN"), "À-nouveaux")
+        .unwrap();
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    let mut saisie = e.saisie("OUV-1", 500);
+    saisie.journal = "AN".into();
+    saisie.date_valeur = Some(le(2027, 1, 1));
+    let ouverture = e
+        .dossier
+        .valider(&e.admin, &[saisie], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    e.dossier
+        .creer_exercice(&e.admin, &code(2026), le(2026, 1, 1), le(2026, 12, 31))
+        .unwrap();
+    passer(&mut e, le(2026, 3, 1), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    let refus = cloturer(&mut e, 2026).unwrap_err().to_string();
+    assert!(refus.contains("corrigez-la en négatif"), "{refus}");
+    e.dossier
+        .corriger(
+            &e.admin,
+            &ouverture.reference(),
+            le(2027, 1, 2),
+            "COR-1",
+            "Ouverture remplacée",
+            "saisie",
+        )
+        .unwrap();
+    cloturer(&mut e, 2026).unwrap();
+    let solde = |e: &Essai| {
+        let b = e.dossier.balance(&e.admin, &Filtre::default()).unwrap();
+        b.0[&e.client].solde().unwrap().unites()
+    };
+    // Ni le report ni l'ouverture annulée ne s'ajoutent à la facture.
+    assert_eq!(solde(&e), 800);
+    let tiers = e.dossier.lignes_a_lettrer(&e.admin, &client).unwrap();
+    let total: i64 = tiers.iter().map(|l| l.ligne.solde.unites()).sum();
+    assert_eq!(total, 800);
+    assert_eq!(
+        soldes(&e, 2027, Some("AN")),
+        bilan_de_cloture(&e, 2026),
+        "article 34"
+    );
+    e.verifier();
+}

@@ -27,12 +27,21 @@ use crate::structure::{date, iso};
 /// doublerait les soldes, et la ligne d'origine garde sa date.
 pub(crate) const JOURNAL_A_NOUVEAUX: &str = "AN";
 
-/// Exercices dont les à-nouveaux sont des reports : des écritures les
-/// précèdent. Ceux du premier exercice mouvementé sont des soldes d'ouverture,
-/// même après l'ajout d'un exercice antérieur vide.
-pub(crate) const EXERCICES_REPORTES: &str = "SELECT x.code FROM exercice x
-     WHERE EXISTS (SELECT 1 FROM exercice a JOIN ecriture p ON p.exercice = a.code
-                   WHERE a.debut < x.debut)";
+/// Action d'audit qui marque une écriture comme report d'à-nouveaux : seuls la
+/// clôture et le report la posent. Une ouverture saisie à la main n'en a pas et
+/// reste un solde d'ouverture, quoi qu'on ajoute avant elle.
+pub(crate) const MARQUE_REPORT: &str = "report_a_nouveaux";
+
+/// Rangs des reports et des corrections en négatif qui les annulent.
+pub(crate) const REPORTS: &str = "WITH m AS (
+        SELECT r.rang, r.exercice, r.journal, r.numero
+        FROM audit a CROSS JOIN ecriture r ON r.rang = CAST(a.entite_id AS INTEGER)
+        WHERE a.entite = 'ecriture' AND a.action = 'report_a_nouveaux')
+    SELECT rang FROM m
+    UNION ALL
+    SELECT c.rang FROM m
+        CROSS JOIN ecriture c ON c.exercice = m.exercice AND c.journal = m.journal
+        CROSS JOIN ligne k ON k.ecriture = c.rang AND k.corrige_numero = m.numero";
 
 /// Écriture désignée comme son numéro la désigne : exercice, journal, numéro.
 type Cible = (String, String, i64);
@@ -153,7 +162,7 @@ fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
              e.exercice, e.journal, e.numero, l.corrige_numero IS NOT NULL
          FROM ligne l JOIN ecriture e ON e.rang = l.ecriture
          WHERE l.compte >= ?1 AND l.compte < ?1 || ':'
-             AND NOT (e.journal = ?2 AND e.exercice IN ({EXERCICES_REPORTES}))
+             AND NOT (e.journal = ?2 AND l.ecriture IN ({REPORTS}))
          ORDER BY e.date_valeur, l.ecriture, l.ordre",
     ))?;
     let mut curseur = requete.query([prefixe, JOURNAL_A_NOUVEAUX])?;
