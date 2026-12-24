@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::NaiveDate;
+use chrono::{Datelike, Months, NaiveDate};
 
 use crate::chiffre::{Chiffre, LigneSource, Orientation};
 use crate::compte::NumeroCompte;
 use crate::ecriture::CodeJournal;
 use crate::erreur::Erreur;
+use crate::exercice::Calendrier;
 
 /// Comptes des postes de trésorerie du bilan, actif (BQ, BR, BS et leurs
 /// dépréciations) et passif (DQ, DR) : correspondance postes et comptes, pages
@@ -25,6 +26,73 @@ pub const COMPTES_RESULTAT: &[&str] = &["6", "7", "8"];
 /// Une écriture qui porte à la fois sur ce compte et sur les classes 6 à 8
 /// solde la gestion : elle ne compte pas dans le résultat.
 const COMPTE_RESULTAT_NET: &str = "13";
+/// Délai avant l'échéance à partir duquel elle est annoncée. Choix du
+/// logiciel, sans source.
+const PREAVIS_JOURS: i64 = 30;
+
+/// Où en est la clôture informatique de la plus ancienne période ouverte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EtatEcheance {
+    Lointaine,
+    Approche,
+    /// Passée si le délai se compte de date à date, pas encore s'il suit les
+    /// trimestres civils.
+    DepasseeSelonUneLecture,
+    Depassee,
+}
+
+/// Article 22, 3° de l'Acte uniforme : la clôture informatique est « au moins
+/// trimestrielle et mise en œuvre au plus tard à la fin du trimestre qui suit
+/// la fin de chaque période considérée ». Le texte ne dit pas si ce trimestre
+/// est civil ou compté depuis la fin de la période : les deux dates sont
+/// données, sans trancher. Information seulement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EcheanceCloture {
+    pub debut_periode: NaiveDate,
+    pub fin_periode: NaiveDate,
+    /// Dernier jour du troisième mois après celui où finit la période.
+    pub limite_de_date_a_date: NaiveDate,
+    /// Dernier jour du trimestre civil qui suit celui où finit la période.
+    pub limite_trimestre_civil: NaiveDate,
+    pub etat: EtatEcheance,
+}
+
+/// Échéance de la plus ancienne période non close ; aucune si tout est clos.
+pub fn echeance_cloture(
+    calendrier: &Calendrier,
+    aujourd_hui: NaiveDate,
+) -> Option<EcheanceCloture> {
+    let periode = calendrier
+        .exercices()
+        .iter()
+        .flat_map(|e| e.periodes())
+        .find(|p| !p.close)?;
+    let fin = periode.fin;
+    // Dernier jour du mois qui précède le 1er du mois `mois` décalé de `n`.
+    let veille = |mois: u32, n: u32| {
+        NaiveDate::from_ymd_opt(fin.year(), mois, 1)?
+            .checked_add_months(Months::new(n))?
+            .pred_opt()
+    };
+    let de_date_a_date = veille(fin.month(), 4)?;
+    let civil = veille(fin.month0() / 3 * 3 + 1, 6)?;
+    let etat = if aujourd_hui > civil {
+        EtatEcheance::Depassee
+    } else if aujourd_hui > de_date_a_date {
+        EtatEcheance::DepasseeSelonUneLecture
+    } else if (de_date_a_date - aujourd_hui).num_days() <= PREAVIS_JOURS {
+        EtatEcheance::Approche
+    } else {
+        EtatEcheance::Lointaine
+    };
+    Some(EcheanceCloture {
+        debut_periode: periode.debut,
+        fin_periode: fin,
+        limite_de_date_a_date: de_date_a_date,
+        limite_trimestre_civil: civil,
+        etat,
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Indicateurs {

@@ -2,7 +2,9 @@
 //! et la dernière sauvegarde.
 
 use chrono::{NaiveDate, NaiveDateTime};
-use compta_domaine::tableau_de_bord::{Indicateurs, indicateurs};
+use compta_domaine::tableau_de_bord::{
+    EcheanceCloture, Indicateurs, echeance_cloture, indicateurs,
+};
 use compta_domaine::{CodeExercice, CodeJournal};
 
 use crate::comptes::Utilisateur;
@@ -29,6 +31,8 @@ pub struct TableauDeBord {
     /// Un exercice précède, et celui-ci n'a pas encore d'à-nouveaux : les
     /// soldes d'ouverture manquent.
     pub a_nouveaux_absents: bool,
+    /// Article 22 : informative ; absente si toutes les périodes sont closes.
+    pub echeance_cloture: Option<EcheanceCloture>,
 }
 
 impl Dossier {
@@ -47,7 +51,8 @@ impl Dossier {
     }
 
     /// Indicateurs d'un exercice : soldes à la date `au`, résultat de `du` à
-    /// `au` (bornes de l'exercice si absentes).
+    /// `au` (bornes de l'exercice si absentes). `aujourd_hui` sert à la seule
+    /// échéance de clôture.
     pub fn tableau_de_bord(
         &self,
         acteur: &Utilisateur,
@@ -55,6 +60,7 @@ impl Dossier {
         du: Option<NaiveDate>,
         au: Option<NaiveDate>,
         journaux_d_ouverture: &[CodeJournal],
+        aujourd_hui: NaiveDate,
     ) -> Resultat<TableauDeBord> {
         let (lignes, bornes, suit) = self.lignes_de_l_exercice(acteur, exercice, "")?;
         let indicateurs = indicateurs(
@@ -68,6 +74,7 @@ impl Dossier {
             brouillards_en_attente: self.brouillons(acteur, 0, 0)?.total,
             derniere_sauvegarde: self.derniere_sauvegarde(),
             a_nouveaux_absents: suit && !self.a_des_ecritures(exercice, journaux_d_ouverture)?,
+            echeance_cloture: echeance_cloture(&self.calendrier(acteur)?, aujourd_hui),
         })
     }
 }

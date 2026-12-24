@@ -103,8 +103,8 @@ impl Dossier {
 
     pub fn regler_taux_tva(&mut self, acteur: &Utilisateur, taux: &[TauxTva]) -> Resultat<()> {
         verifier_taux(taux)?;
-        let valeur = serde_json::to_value(taux)
-            .map_err(|e| refus("Taux de TVA illisibles : {}.", &[&e]))?;
+        let valeur =
+            serde_json::to_value(taux).map_err(|e| refus("Taux de TVA illisibles : {}.", &[&e]))?;
         self.regler_parametre(acteur, PARAMETRE_TAUX, &valeur)
     }
 

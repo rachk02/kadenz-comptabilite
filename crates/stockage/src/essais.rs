@@ -23,8 +23,6 @@ use crate::{
 const MDP: &str = "mot de passe d'essai é€";
 const MDP_SAUVEGARDE: &str = "sauvegarde « à l'abri » n°1";
 
-mod tva;
-
 static ARMEE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn coupure_armee() -> bool {
@@ -1082,3 +1080,4 @@ mod relecture_banque_a;
 
 mod relecture_livres_a;
 mod relecture_livres_b;
+mod tva;
