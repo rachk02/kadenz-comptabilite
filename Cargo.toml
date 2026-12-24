@@ -23,8 +23,11 @@ compta-stockage = { path = "crates/stockage" }
 compta-import = { path = "crates/import" }
 compta-editions = { path = "crates/editions" }
 csv = "1.4.0"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.10.9"
+# Essais de propriétés seulement.
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [profile.dev.package."*"]
 opt-level = 3
