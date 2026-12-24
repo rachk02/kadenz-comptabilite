@@ -5,9 +5,11 @@
 //! d'exigibilité (décision 12). Aucun taux n'est écrit ici, et aucune base hors
 //! taxes n'est déduite d'un taux.
 //!
-//! Choix de construction, sans source : une écriture qui touche à la fois 444
-//! et 443 ou 445 solde la TVA d'une période. Ses lignes 443 et 445 sont mises à
-//! part (« liquidation ») pour ne pas annuler la TVA collectée ou récupérable.
+//! Choix de construction, sans source : une écriture qui ne porte que sur des
+//! comptes 443, 445 et 444 solde la TVA d'une période. Ses lignes 443 et 445
+//! sont mises à part (« liquidation ») pour ne pas annuler la TVA collectée ou
+//! récupérable. Une écriture qui a une autre contrepartie, même à côté du 444,
+//! reste un mouvement.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -116,8 +118,8 @@ struct Tas {
     liquidation: Vec<LigneSource>,
 }
 
-/// État de la période `du`..`au`. `lignes` : celles d'un seul exercice, au
-/// moins tous ses comptes 44. Les lignes des `journaux_d_ouverture` donnent
+/// État de la période `du`..`au`. `lignes` : toutes celles d'un seul exercice,
+/// les contreparties servant à reconnaître une liquidation. Les lignes des `journaux_d_ouverture` donnent
 /// l'ouverture, selon leur date de valeur, comme à la balance générale.
 pub fn etat_tva(
     lignes: &[LigneSource],
@@ -126,9 +128,9 @@ pub fn etat_tva(
     journaux_d_ouverture: &[CodeJournal],
     taux: &[TauxTva],
 ) -> Result<EtatTva, Erreur> {
-    let touchees: HashSet<_> = lignes
+    let autres: HashSet<_> = lignes
         .iter()
-        .filter(|l| NatureTva::de(&l.compte) == Some(NatureTva::Due))
+        .filter(|l| NatureTva::de(&l.compte).is_none())
         .map(|l| &l.ecriture)
         .collect();
     let mut tas: BTreeMap<NumeroCompte, (NatureTva, Tas)> = BTreeMap::new();
@@ -152,7 +154,7 @@ pub fn etat_tva(
             .or_insert_with(|| (nature, Tas::default()));
         if a_nouveau || date < du {
             t.ouverture.push(l.clone());
-        } else if nature != NatureTva::Due && touchees.contains(&l.ecriture) {
+        } else if nature != NatureTva::Due && !autres.contains(&l.ecriture) {
             t.liquidation.push(l.clone());
         } else {
             t.mouvements.push(l.clone());

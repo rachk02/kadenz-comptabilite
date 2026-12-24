@@ -249,6 +249,15 @@ fn taux_vides_puis_regles() {
     let apres = concorder(&e, "2027", jour(1, 1), jour(12, 31));
     assert_eq!(apres.etat.taux[0].taux, Some(taux.clone()));
     assert_eq!(apres.etat.taux[0].montant.montant, Montant::new(18));
+    let code = exercice("2027");
+    let (du, au) = (Some(jour(3, 2)), Some(jour(3, 1)));
+    let an = [journal("AN")];
+    let refus = e.dossier.etat_tva(&e.admin, &code, du, au, &an);
+    assert!(refus.is_err());
+    let refus = e
+        .dossier
+        .tableau_de_bord(&e.admin, &code, du, au, &an, jour(3, 2));
+    assert!(refus.is_err());
     let doublon = [taux.clone(), taux.clone()];
     assert!(e.dossier.regler_taux_tva(&e.admin, &doublon).is_err());
     let hors_tva = TauxTva {

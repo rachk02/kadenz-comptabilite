@@ -22,6 +22,16 @@ pub struct TvaDossier {
     pub a_nouveaux_absents: bool,
 }
 
+pub(crate) fn verifier_periode(du: NaiveDate, au: NaiveDate) -> Resultat<()> {
+    if du > au {
+        return Err(refus(
+            "La période commence le {}, après sa fin le {}.",
+            &[&du.format("%d/%m/%Y"), &au.format("%d/%m/%Y")],
+        ));
+    }
+    Ok(())
+}
+
 fn verifier_taux(taux: &[TauxTva]) -> Resultat<()> {
     let mut vus = Vec::new();
     for t in taux {
@@ -51,17 +61,14 @@ fn verifier_taux(taux: &[TauxTva]) -> Resultat<()> {
 }
 
 impl Dossier {
-    /// Les lignes validées d'un exercice, sous les comptes commençant par
-    /// `compte`, avec l'exercice lui-même et s'il en suit un autre.
+    /// Les lignes validées d'un exercice, avec l'exercice lui-même et s'il en suit un autre.
     pub(crate) fn lignes_de_l_exercice(
         &self,
         acteur: &Utilisateur,
         exercice: &CodeExercice,
-        compte: &str,
     ) -> Resultat<(Vec<LigneSource>, Exercice, bool)> {
         let filtre = Filtre {
             exercice: Some(exercice.clone()),
-            compte: compte.into(),
             ..Filtre::default()
         };
         // `journal` contrôle le droit de consulter.
@@ -118,28 +125,34 @@ impl Dossier {
         au: Option<NaiveDate>,
         journaux_d_ouverture: &[CodeJournal],
     ) -> Resultat<TvaDossier> {
-        let (lignes, bornes, suit) = self.lignes_de_l_exercice(acteur, exercice, "44")?;
-        let etat = etat_tva(
-            &lignes,
-            du.unwrap_or(bornes.debut()),
-            au.unwrap_or(bornes.fin()),
-            journaux_d_ouverture,
-            &self.taux_tva()?,
-        )?;
+        let (lignes, bornes, suit) = self.lignes_de_l_exercice(acteur, exercice)?;
+        let du = du.unwrap_or(bornes.debut());
+        let au = au.unwrap_or(bornes.fin());
+        verifier_periode(du, au)?;
+        let etat = etat_tva(&lignes, du, au, journaux_d_ouverture, &self.taux_tva()?)?;
         Ok(TvaDossier {
-            a_nouveaux_absents: suit && !self.a_des_ecritures(exercice, journaux_d_ouverture)?,
+            a_nouveaux_absents: suit && !self.a_des_a_nouveaux(exercice, journaux_d_ouverture)?,
             etat,
         })
     }
 
-    pub(crate) fn a_des_ecritures(
+    /// Une écriture des `journaux` qui n'est ni une correction ni annulée par
+    /// une correction.
+    pub(crate) fn a_des_a_nouveaux(
         &self,
         exercice: &CodeExercice,
         journaux: &[CodeJournal],
     ) -> Resultat<bool> {
         for journal in journaux {
             let presente: bool = self.conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM ecriture WHERE exercice = ?1 AND journal = ?2)",
+                "SELECT EXISTS (SELECT 1 FROM ecriture e
+                     WHERE e.exercice = ?1 AND e.journal = ?2
+                         AND NOT EXISTS (SELECT 1 FROM ligne l
+                             WHERE l.ecriture = e.rang AND l.corrige_numero IS NOT NULL)
+                         AND NOT EXISTS (SELECT 1 FROM ecriture c
+                             CROSS JOIN ligne l ON l.ecriture = c.rang
+                             WHERE c.exercice = e.exercice AND c.journal = e.journal
+                                 AND l.corrige_numero = e.numero))",
                 [exercice.as_str(), journal.as_str()],
                 |r| r.get(0),
             )?;
