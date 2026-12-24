@@ -431,20 +431,16 @@ component EcranAssistant inherits Rectangle {
 // Cadre à grain, carte centrée avec la marque en tête, version en bas du cadre.
 component EcranCarte inherits Rectangle {
     in property <string> version-logiciel;
-    property <bool> montre: false;
-
-    init => {
-        root.montre = true;
-    }
-
     FondCadre { }
+
+    // Apparition de Kadenz, sur la carte seule : le cadre reste en place.
+    Apparition {
+        depart: 10px;
 
     Rectangle {
         width: min(420px, root.width - 48px);
         height: min(contenu.preferred-height, root.height - 64px);
-        y: (parent.height - self.height) / 2 + (root.montre ? 0px : 10px);
-        opacity: root.montre ? 1 : 0;
-        animate y, opacity { duration: Affichage.duree-longue; easing: ease-out; }
+        y: (parent.height - self.height) / 2;
         background: Theme.fond;
         border-radius: Theme.rayon-grand;
         border-width: 1px;
@@ -468,6 +464,7 @@ component EcranCarte inherits Rectangle {
                 @children
             }
         }
+    }
     }
 
     if root.version-logiciel != "": Text {
