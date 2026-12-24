@@ -56,7 +56,7 @@ fn le_signe_imprime_de_te_tf_tg_est_sans_effet() {
     let etat = tables.compte_de_resultat(&voltania(), None).unwrap();
     assert_eq!(
         ["TE", "TF", "TG"].map(|r| etat.poste(r).unwrap().modele.signe.clone()),
-        ["-/+", "", ""]
+        ["-/+", "+", "+"]
     );
     assert_eq!(["TE", "TF", "TG"].map(|r| montant(&etat, r)), [30, 20, 10]);
     // Déstockage : un 73 débiteur diminue la valeur ajoutée et le résultat.

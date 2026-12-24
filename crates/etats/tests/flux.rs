@@ -4,10 +4,7 @@ use compta_domaine::{Montant, NumeroCompte};
 use compta_etats::{A_SAISIR, Exercices, Raison, Saisies, Soldes, Statut, Tables};
 
 fn tables() -> Tables {
-    let mut t = Tables::officielles().unwrap();
-    t.ajouter_correspondance(include_str!("donnees/passif-p1049.csv"))
-        .unwrap();
-    t
+    Tables::officielles().unwrap()
 }
 
 fn soldes(lignes: &[(&str, i64)]) -> Soldes {

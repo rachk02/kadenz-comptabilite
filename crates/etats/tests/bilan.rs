@@ -1,6 +1,4 @@
-//! Bilan. Données fictives : Voltania Génie Électrique SARL. La table du passif
-//! d'essai reprend la p. 1049 du texte intégral (copie antérieure au Journal
-//! officiel) : elle n'est pas livrée comme donnée du logiciel.
+//! Bilan. Données fictives : Voltania Génie Électrique SARL.
 
 use compta_domaine::{Montant, NumeroCompte};
 use compta_etats::{Bilan, Raison, Soldes, Statut, Tables};
@@ -8,10 +6,7 @@ use compta_plan::plan_officiel;
 use proptest::prelude::*;
 
 fn tables() -> Tables {
-    let mut t = Tables::officielles().unwrap();
-    t.ajouter_correspondance(include_str!("donnees/passif-p1049.csv"))
-        .unwrap();
-    t
+    Tables::officielles().unwrap()
 }
 
 fn soldes(lignes: &[(&str, i64)]) -> Soldes {
@@ -65,8 +60,8 @@ fn actif_egal_passif_et_resultat_du_bilan_egal_au_compte_de_resultat() {
         [am.brut, am.deductions, am.montant].map(Montant::unites),
         [2_000, 500, 1_500]
     );
-    assert_eq!(b.actif.statut(), Statut::Douteux);
-    assert_eq!(b.passif.statut(), Statut::Deduit);
+    assert_eq!(b.actif.statut(), Statut::Deduit);
+    assert_eq!(b.passif.statut(), Statut::Lu);
     // 2818 est partagé entre AE et AH (`p`) : compté au sous-total AD seulement.
     assert_eq!(montant(&b.actif, "AD"), -100);
     assert_eq!(montant(&b.actif, "AE"), 0);
@@ -76,6 +71,19 @@ fn actif_egal_passif_et_resultat_du_bilan_egal_au_compte_de_resultat() {
         .map(|a| (a.compte.as_str(), a.raison))
         .collect();
     assert_eq!(raisons, [("2818", Raison::NonReparti)]);
+}
+
+#[test]
+fn une_ligne_douteuse_marque_l_etat() {
+    let mut t = tables();
+    t.ajouter_correspondance(
+        "etat;ref;comptes;amort_depreciations;statut\nbilan-passif;CA;101 à 104;;douteux\n",
+    )
+    .unwrap();
+    let b = t.bilan(&soldes(&[("1013", -10)]), None).unwrap();
+    assert_eq!(b.passif.statut(), Statut::Douteux);
+    assert_eq!(montant(&b.passif, "CA"), 10);
+    assert!(b.anomalies.is_empty());
 }
 
 #[test]
