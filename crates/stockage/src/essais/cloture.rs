@@ -1,5 +1,7 @@
 //! Clôture d'exercice, à-nouveaux et contre-passation.
 
+use compta_domaine::rapprochement::{IdElement, LigneReleve, Releve};
+
 use super::*;
 
 fn le(a: i32, m: u32, j: u32) -> NaiveDate {
@@ -141,6 +143,17 @@ fn trois_exercices_enchaines() {
         assert_eq!(report.donnees().exercice, code(a + 1));
         assert_eq!(report.donnees().date_valeur, le(a + 1, 1, 1));
         assert_eq!(soldes(&e, a + 1, Some("AN")), attendu, "{a}");
+        if a == 2027 {
+            // En dur : le bilan attendu ne dépend d'aucune règle recalculée.
+            let en_dur = [
+                (&capital, -10_000),
+                (&benefice, -700),
+                (&client, 800),
+                (&banque, 9_900),
+            ]
+            .map(|(n, s)| (n.as_str().to_owned(), s));
+            assert_eq!(attendu, en_dur);
+        }
         // L'exercice clos n'a rien reçu : son résultat se lit encore.
         assert_eq!(bilan_de_cloture(&e, a), attendu);
         e.verifier();
@@ -339,4 +352,127 @@ fn une_cloture_coupee_ne_laisse_pas_de_demi_etat() {
         let closes = calendrier.exercices()[0].periodes_closes();
         assert_eq!(closes, if faite { 12 } else { 11 }, "{etape}");
     }
+}
+
+#[test]
+fn extourne_refusee_si_l_exercice_suivant_est_clos() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    let cible = passer(&mut e, le(2027, 12, 31), &client, &vente, 300).reference();
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    clore_les_mois(&mut e);
+    let (benefice, crediteur) = (compte_de(&e, "131"), compte_de(&e, "121"));
+    passer(&mut e, le(2028, 12, 2), &benefice, &crediteur, 300);
+    cloturer(&mut e, 2028).unwrap();
+    let rang = e.verifier();
+    let refus = e
+        .dossier
+        .extourner(&e.admin, &cible, "EXT-1", "Extourne", &Suivi::default())
+        .unwrap_err()
+        .to_string();
+    assert!(refus.contains("plus de période ouverte"), "{refus}");
+    assert_eq!(e.verifier(), rang);
+}
+
+/// Un à-nouveau faux se corrige en négatif, puis le report se refait ; la
+/// classe 9 saisie à la main ne gêne pas.
+#[test]
+fn a_nouveau_faux_corrige_et_classe_9_saisie() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    e.dossier.clore_exercice(&e.admin, aujourd_hui()).unwrap();
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("AN"), "À-nouveaux")
+        .unwrap();
+    let mut faux = e.saisie("AN-2028", 5);
+    faux.journal = "AN".into();
+    faux.date_valeur = Some(le(2028, 1, 1));
+    let faux = e
+        .dossier
+        .valider(&e.admin, &[faux], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let crediteur = compte_de(&e, "121");
+    clore_les_mois(&mut e);
+    assert!(bloquants(&e, 2028).contains("corrigez en négatif"));
+    e.dossier
+        .corriger(
+            &e.admin,
+            &faux.reference(),
+            le(2028, 12, 1),
+            "COR-1",
+            "À-nouveau faux",
+            "essai",
+        )
+        .unwrap();
+    assert!(bloquants(&e, 2028).contains("reportez d'abord"));
+    e.dossier
+        .reporter_a_nouveaux(&e.admin, &code(2027), &Suivi::default())
+        .unwrap();
+    let benefice = compte_de(&e, "131");
+    passer(&mut e, le(2028, 12, 2), &benefice, &crediteur, 800);
+    let mut engagement = e.saisie("ENG-1", 40);
+    engagement.journal = "AN".into();
+    engagement.date_valeur = Some(le(2028, 12, 3));
+    engagement.lignes[0].compte = compte_de(&e, "90");
+    engagement.lignes[1].compte = compte_de(&e, "91");
+    e.dossier
+        .valider(&e.admin, &[engagement.clone()], &Suivi::default())
+        .unwrap();
+    engagement.date_valeur = Some(le(2029, 1, 1));
+    e.dossier
+        .valider(&e.admin, &[engagement], &Suivi::default())
+        .unwrap();
+    assert_eq!(bloquants(&e, 2028), "");
+    cloturer(&mut e, 2028).unwrap();
+}
+
+#[test]
+fn rapprochement_sans_les_a_nouveaux_automatiques() {
+    let mut e = avec_exercices(2028);
+    let (banque, client) = (e.banque.clone(), e.client.clone());
+    let encaissement = passer(&mut e, le(2027, 3, 5), &banque, &client, 800);
+    let releve = Releve {
+        ouverture: Montant::ZERO,
+        cloture: Montant::new(800),
+        lignes: vec![LigneReleve {
+            date: le(2027, 3, 6),
+            libelle: "Virement Kaboré n°7".into(),
+            reference: String::new(),
+            montant: Montant::new(800),
+        }],
+    };
+    let importe = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "relevé.csv", b"mars", &releve)
+        .unwrap();
+    let ligne = e
+        .dossier
+        .lignes_a_lettrer(&e.admin, &banque)
+        .unwrap()
+        .iter()
+        .find(|l| l.ligne.id.rang == encaissement.rang())
+        .unwrap()
+        .ligne
+        .id;
+    let cotes = [
+        IdElement::Livres(ligne),
+        IdElement::Banque {
+            releve: importe,
+            ordre: 1,
+        },
+    ];
+    e.dossier.pointer(&e.admin, &banque, &cotes).unwrap();
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    let etat = e
+        .dossier
+        .etat_rapprochement(&e.admin, &banque, le(2028, 1, 31))
+        .unwrap();
+    assert_eq!(etat.solde_livres, Montant::new(800));
+    assert!(etat.livres_en_suspens.is_empty());
+    assert_eq!(etat.ecart, Montant::ZERO);
 }

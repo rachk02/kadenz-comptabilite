@@ -49,7 +49,8 @@ pub struct Cloture {
     pub periode: Option<Periode>,
     /// Écriture d'à-nouveaux ; absente si aucun compte n'est à reprendre.
     pub a_nouveaux: Option<EcritureValidee>,
-    /// Bénéfice positif, perte négative.
+    /// Solde net des classes 6 à 8 : bénéfice positif, perte négative. Nul si
+    /// l'utilisateur les a déjà soldées au compte 13.
     pub resultat: Montant,
 }
 
@@ -94,6 +95,12 @@ fn soldes(balance: &Balance) -> Resultat<Vec<(NumeroCompte, Montant)>> {
         }
     }
     Ok(sortie)
+}
+
+/// Sans la classe 9, que le report ne reprend pas : l'utilisateur la saisit.
+fn hors_classe_9(mut soldes: Vec<(NumeroCompte, Montant)>) -> Vec<(NumeroCompte, Montant)> {
+    soldes.retain(|(n, _)| !n.as_str().starts_with('9'));
+    soldes
 }
 
 /// Les soldes qu'un report donne à l'exercice suivant.
@@ -148,7 +155,8 @@ fn controles_report(
             "Créez l'exercice suivant : les à-nouveaux s'y enregistrent.",
         )),
         Some(s) => {
-            if !soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?.is_empty() {
+            let deja = soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?;
+            if !hors_classe_9(deja).is_empty() {
                 c.push(bloque(format!(
                     "L'exercice {} porte déjà des à-nouveaux au journal {JOURNAL_A_NOUVEAUX} : le report les doublerait.",
                     s.code()
@@ -161,9 +169,15 @@ fn controles_report(
     let ouverture = cumuls(conn, code, Some(JOURNAL_A_NOUVEAUX))?;
     if let Some(p) = precedent {
         let attendu = soldes_du_report(&report_a_nouveaux(&cumuls(conn, p.code(), None)?)?)?;
-        if soldes(&ouverture)? != attendu {
+        let present = hors_classe_9(soldes(&ouverture)?);
+        if present != attendu {
+            let remede = if present.is_empty() {
+                "reportez d'abord ses à-nouveaux."
+            } else {
+                "corrigez en négatif les écritures du journal AN, puis reportez ses à-nouveaux."
+            };
             c.push(bloque(format!(
-                "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : reportez d'abord ses à-nouveaux.",
+                "Le bilan d'ouverture de l'exercice {code} n'est pas le bilan de clôture de l'exercice {} (article 34) : {remede}",
                 p.code()
             )));
         }
@@ -520,7 +534,7 @@ impl Dossier {
             if deja {
                 return Err(refus("Cette écriture est déjà extournée.", &[]));
             }
-            valider(&[Brouillard {
+            let inverse = valider(&[Brouillard {
                 journal: cible.journal.to_string(),
                 date_valeur: Some(suivant.debut()),
                 reference_piece: reference_piece.into(),
@@ -530,7 +544,15 @@ impl Dossier {
                 lignes: contre_passation(ecriture.lignes()),
             }])?
             .pop()
-            .ok_or_else(|| refus("Extourne non enregistrée.", &[]))
+            .ok_or_else(|| refus("Extourne non enregistrée.", &[]))?;
+            // Plus loin, elle échapperait au contrôle de double extourne.
+            if inverse.donnees().exercice != *suivant.code() {
+                return Err(refus(
+                    "L'exercice {} n'a plus de période ouverte pour l'extourne.",
+                    &[suivant.code()],
+                ));
+            }
+            Ok(inverse)
         })
     }
 }
