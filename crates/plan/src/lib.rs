@@ -8,7 +8,10 @@ const PLAN: &str = include_str!("../donnees/plan.csv");
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompteOfficiel {
     pub compte: String,
+    /// Libellé officiel, tel qu'imprimé.
     pub libelle: String,
+    /// Libellé montré à l'écran : sans la coquille du texte officiel.
+    pub libelle_affiche: String,
     /// Absent pour les comptes à deux chiffres et pour ceux que le texte officiel laisse sans parent.
     pub parent: Option<String>,
     pub page_pdf: u16,
@@ -27,6 +30,9 @@ pub fn plan_officiel() -> Result<Vec<CompteOfficiel>, csv::Error> {
         comptes.push(CompteOfficiel {
             compte: champ(0),
             libelle: champ(1),
+            libelle_affiche: Some(champ(7))
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| champ(1)),
             parent: Some(champ(2)).filter(|p| !p.is_empty()),
             // Une page illisible vaut 0 : un essai l'interdit.
             page_pdf: champ(5).parse().unwrap_or(0),
@@ -41,9 +47,6 @@ mod essais {
     use super::*;
     use std::collections::HashSet;
 
-    /// Imprimés sous un second « 907 » (page 271) : le texte officiel ne donne pas de compte 908.
-    const SANS_PARENT_DIRECT: [&str; 4] = ["9081", "9082", "9083", "9088"];
-
     #[test]
     fn chaque_compte_est_unique_source_et_rattache() {
         let plan = plan_officiel().unwrap();
@@ -53,7 +56,7 @@ mod essais {
             assert!(c.compte.bytes().all(|b| b.is_ascii_digit()), "{c:?}");
             assert!(!c.libelle.is_empty() && !c.libelle.contains('['), "{c:?}");
             assert!((219..=273).contains(&c.page_pdf), "{c:?}");
-            if c.compte.len() > 2 && !SANS_PARENT_DIRECT.contains(&c.compte.as_str()) {
+            if c.compte.len() > 2 {
                 let attendu = &c.compte[..c.compte.len() - 1];
                 assert_eq!(c.parent.as_deref(), Some(attendu), "{c:?}");
                 assert!(numeros.contains(attendu), "{c:?}");
@@ -110,5 +113,11 @@ mod essais {
         };
         assert_eq!(libelle("4191"), Some("Clients, avances et acomptes reçus"));
         assert_eq!(libelle("447"), Some("ÉTAT, IMPÔTS RETENUS À LA SOURCE"));
+        let c3352 = plan.iter().find(|c| c.compte == "3352").unwrap();
+        assert_eq!(c3352.libelle, "Emballages rcupérables non identifiables");
+        assert_eq!(
+            c3352.libelle_affiche,
+            "Emballages récupérables non identifiables"
+        );
     }
 }
