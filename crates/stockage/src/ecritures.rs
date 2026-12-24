@@ -325,7 +325,21 @@ impl Dossier {
                 let sort = lire_brouillon(tx, id)
                     .and_then(|b| controler_et_enregistrer(tx, registre, calendrier, &b, auteur));
                 match &sort {
-                    Ok(_) => {
+                    Ok(validee) => {
+                        // L'auteur de l'écriture est le validateur : qui a
+                        // saisi reste dans l'audit.
+                        let saisi_par: String = tx.query_row(
+                            "SELECT cree_par FROM brouillon WHERE id = ?1",
+                            [id],
+                            |r| r.get(0),
+                        )?;
+                        journaliser(
+                            tx,
+                            auteur,
+                            ("brouillon", &id.to_string(), "validation"),
+                            Some(json!({ "cree_par": saisi_par })),
+                            Some(json!({ "rang": validee.rang() })),
+                        )?;
                         tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
                     }
                     // Le registre a avancé sans que la base suive : tout arrêter.

@@ -21,7 +21,7 @@ mod essais;
 pub use audit::EntreeAudit;
 pub use base::version_schema_application;
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
-pub use dossier::{Depot, Dossier, Fiche, NouveauDossier, ResumeDossier, Systeme};
+pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
 pub use ecritures::SortBrouillon;
 pub use erreur::{Erreur, Resultat};

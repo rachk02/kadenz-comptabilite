@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use compta_domaine::{CodeExercice, Monnaie, Pays, Registre};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, InterruptHandle, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use serde_json::json;
 
 use crate::audit::{self, EntreeAudit, journaliser, maintenant};
@@ -234,6 +236,15 @@ fn construire(chemin: &Path, identifiant: &str, nouveau: &NouveauDossier) -> Res
     Ok(())
 }
 
+/// Arrête depuis un autre fil la requête en cours d'un dossier.
+pub struct Interrupteur(InterruptHandle);
+
+impl Interrupteur {
+    pub fn interrompre(&self) {
+        self.0.interrupt();
+    }
+}
+
 /// Un dossier ouvert.
 #[derive(Debug)]
 pub struct Dossier {
@@ -364,6 +375,13 @@ impl Dossier {
     ) -> Resultat<Vec<EntreeAudit>> {
         comptes::exiger(&self.conn, acteur.id, Droit::Consulter)?;
         audit::lister(&self.conn, sauter, limite)
+    }
+
+    /// Poignée à confier à un autre fil pour arrêter la requête en cours
+    /// (journal, grand-livre, balance, vérification de la base) : elle rend
+    /// alors [`Erreur::Annule`]. Sans requête en cours, elle ne fait rien.
+    pub fn interrupteur(&self) -> Interrupteur {
+        Interrupteur(self.conn.get_interrupt_handle())
     }
 
     /// Ferme la base ; à faire avant une restauration.

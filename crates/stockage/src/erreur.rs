@@ -102,6 +102,9 @@ impl std::error::Error for Erreur {}
 
 impl From<rusqlite::Error> for Erreur {
     fn from(e: rusqlite::Error) -> Self {
+        if e.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+            return Erreur::Annule;
+        }
         Erreur::Sqlite(e)
     }
 }

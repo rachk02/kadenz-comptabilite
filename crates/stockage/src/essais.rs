@@ -380,6 +380,12 @@ fn le_sql_direct_ne_contourne_rien() {
         "UPDATE periode SET close_le = '2028-01-01T00:00:00', close_par = 'x' \
          WHERE debut = '2027-05-01'"
             .into(),
+        // Seconde période ouverte par-dessus le mois clos, ou à cheval.
+        "INSERT INTO periode (debut, exercice, fin) VALUES ('2027-01-02', '2027', '2027-01-31')"
+            .into(),
+        "INSERT INTO periode (debut, exercice, fin) VALUES ('2028-01-01', '2027', '2028-01-31')"
+            .into(),
+        "INSERT INTO exercice VALUES ('bis', '2027-01-01', '2027-12-31')".into(),
         "UPDATE exercice SET fin = '2028-12-31'".into(),
         "DELETE FROM exercice".into(),
         "INSERT OR REPLACE INTO exercice VALUES ('2027', '2027-06-01', '2027-12-31')".into(),
@@ -577,7 +583,20 @@ fn enfant_coupure() {
 fn une_coupure_ne_laisse_ni_trou_ni_demi_ecriture() {
     let mut e = Essai::neuf();
     e.valider("FAC-1", 100);
-    let identifiant = e.dossier.identifiant().to_owned();
+    let Essai {
+        dossier,
+        depot,
+        racine,
+        ..
+    } = e;
+    let identifiant = dossier.identifiant().to_owned();
+    // Fermé : le journal WAL laissé par la coupure est repris à froid.
+    dossier.fermer().unwrap();
+    let rouvrir = || {
+        let mut d = depot.ouvrir(&identifiant).unwrap();
+        let admin = d.connecter("aïcha", MDP).unwrap();
+        (d, admin)
+    };
     for (etape, attendues) in [
         ("avant_lignes", 1),
         ("apres_lignes", 1),
@@ -588,16 +607,17 @@ fn une_coupure_ne_laisse_ni_trou_ni_demi_ecriture() {
         let sortie = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["essais::enfant_coupure", "--exact", "--ignored"])
             .env("COMPTA_COUPURE", etape)
-            .env("COMPTA_RACINE", &e.racine.0)
+            .env("COMPTA_RACINE", &racine.0)
             .env("COMPTA_DOSSIER", &identifiant)
             .output()
             .unwrap();
         let erreurs = String::from_utf8_lossy(&sortie.stderr);
         assert!(!sortie.status.success(), "{etape} : pas de coupure");
         assert!(!erreurs.contains("panicked"), "{etape} : {erreurs}");
-        assert_eq!(e.verifier(), attendues, "{etape}");
-        let orphelines: i64 = e
-            .brute()
+        let (d, admin) = rouvrir();
+        let tete = d.verifier(&admin, &Suivi::default()).unwrap();
+        assert_eq!(tete.rang, attendues, "{etape}");
+        let orphelines: i64 = brute(d.chemin())
             .query_row(
                 "SELECT count(*) FROM ligne WHERE ecriture > (SELECT rang FROM chaine)",
                 [],
@@ -606,7 +626,109 @@ fn une_coupure_ne_laisse_ni_trou_ni_demi_ecriture() {
             .unwrap();
         assert_eq!(orphelines, 0, "{etape}");
     }
-    assert_eq!(e.valider("FAC-APRÈS", 1).numero(), 302);
+    let (mut d, admin) = rouvrir();
+    let gabarit = d.ecritures_apres(&admin, 0, 1).unwrap().remove(0);
+    let suivante = Brouillard {
+        journal: "VT".into(),
+        date_valeur: Some(jour(3, 7)),
+        reference_piece: "FAC-APRÈS".into(),
+        libelle: "Après la coupure".into(),
+        origine: "essai".into(),
+        auteur: String::new(),
+        lignes: gabarit.lignes().to_vec(),
+    };
+    let v = d.valider(&admin, &[suivante], &Suivi::default()).unwrap();
+    assert_eq!(v[0].numero(), 302);
+}
+
+/// Répète `action`, un autre fil interrompant sans relâche, jusqu'à la voir
+/// annulée ; toute autre erreur fait échouer l'essai.
+fn jusqu_a_interrompre<T>(
+    interrupteur: crate::Interrupteur,
+    mut action: impl FnMut() -> Result<T, Erreur>,
+) {
+    let fini = AtomicBool::new(false);
+    std::thread::scope(|fils| {
+        fils.spawn(|| {
+            while !fini.load(Ordering::Relaxed) {
+                interrupteur.interrompre();
+                std::thread::yield_now();
+            }
+        });
+        let annulee = (0..200).any(|_| match action() {
+            Ok(_) => false,
+            Err(Erreur::Annule) => true,
+            Err(autre) => {
+                fini.store(true, Ordering::Relaxed);
+                panic!("{autre}");
+            }
+        });
+        fini.store(true, Ordering::Relaxed);
+        assert!(annulee, "jamais interrompu");
+    });
+}
+
+#[test]
+fn lecture_et_validation_interrompues() {
+    let racine = Racine::neuve();
+    let depot = Depot::new(&racine.0);
+    let (mut d, admin) =
+        demonstration::creer(&depot, "aïcha", MDP, 4_000, &Suivi::default()).unwrap();
+    let avant = d.verifier(&admin, &Suivi::default()).unwrap();
+    jusqu_a_interrompre(d.interrupteur(), || {
+        d.grand_livre(&admin, &Filtre::default(), 0, 10_000)
+    });
+    let saisies: Vec<Brouillard> = d
+        .ecritures_apres(&admin, 0, 200)
+        .unwrap()
+        .iter()
+        .map(|e| Brouillard {
+            journal: e.donnees().journal.to_string(),
+            date_valeur: Some(jour(12, 30)),
+            reference_piece: "INT".into(),
+            libelle: "Interrompue".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: e.lignes().to_vec(),
+        })
+        .collect();
+    let mut validees = 0;
+    jusqu_a_interrompre(d.interrupteur(), || {
+        let r = d.valider(&admin, &saisies, &Suivi::default());
+        if r.is_ok() {
+            validees += saisies.len() as u64;
+        }
+        r
+    });
+    // Rien d'à moitié écrit, et le dossier sert encore.
+    let apres = d.verifier(&admin, &Suivi::default()).unwrap();
+    assert_eq!(apres.rang, avant.rang + validees);
+    d.valider(&admin, &saisies, &Suivi::default()).unwrap();
+}
+
+/// Sous Windows, une base ouverte ailleurs ne se renomme pas : la restauration
+/// échoue et ne doit pas toucher à la clé en place.
+#[cfg(windows)]
+#[test]
+fn une_restauration_manquee_garde_la_cle() {
+    let mut e = Essai::neuf();
+    e.valider("FAC-1", 100);
+    let emplacement = e.racine.0.join("Sauvegardes");
+    e.dossier
+        .regler_sauvegarde(&e.admin, &emplacement, MDP_SAUVEGARDE)
+        .unwrap();
+    let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
+    let chemin = e.dossier.chemin().to_owned();
+    e.dossier.fermer().unwrap();
+    let ouverte = brute(&chemin);
+    // Clé illisible pour ce compte : la restauration en prépare une autre.
+    fs::write(chemin_cle(&chemin), b"protegee ailleurs").unwrap();
+    let refus = e
+        .depot
+        .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default());
+    assert!(refus.is_err());
+    assert_eq!(fs::read(chemin_cle(&chemin)).unwrap(), b"protegee ailleurs");
+    drop(ouverte);
 }
 
 #[test]
@@ -667,6 +789,19 @@ fn sauvegarde_et_restauration_chaine_intacte() {
             .restaurer(&copie, "mauvais mot de passe", None, &Suivi::default())
             .is_err()
     );
+    // Clé en place : elle est gardée.
+    let cle_avant = fs::read(chemin_cle(&chemin)).unwrap();
+    e.depot
+        .restaurer(
+            &copie,
+            MDP_SAUVEGARDE,
+            Some(&identifiant),
+            &Suivi::default(),
+        )
+        .unwrap();
+    assert_eq!(fs::read(chemin_cle(&chemin)).unwrap(), cle_avant);
+    assert!(e.depot.ouvrir(&identifiant).is_ok());
+
     // La clé perdue : la sauvegarde suffit.
     fs::remove_file(chemin_cle(&chemin)).unwrap();
     let rendu = e

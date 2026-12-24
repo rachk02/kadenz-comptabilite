@@ -65,7 +65,8 @@ Des déclencheurs SQL refusent :
 
 - tout `UPDATE`, `DELETE` ou remplacement (`INSERT OR REPLACE`) sur `ecriture`, `ligne` et `audit` ;
 - tout recul de la tête de chaîne, sa suppression, une seconde tête ;
-- la modification des dates d'une période, sa suppression, sa réouverture, la clôture hors de l'ordre, la clôture d'une période non terminée ;
+- la modification des dates d'une période, sa suppression, sa réouverture, la clôture hors de l'ordre ou datée d'avant sa fin (le jour présent, lui, est contrôlé par le service) ;
+- une période ou un exercice qui en chevauche un autre, une période hors de son exercice ;
 - la modification ou la suppression d'un exercice ;
 - la modification ou la suppression d'un compte officiel (sauf sa fermeture), la suppression ou le renumérotage d'un compte mouvementé ;
 - la suppression ou le changement de code d'un journal mouvementé.
@@ -98,7 +99,9 @@ Des déclencheurs SQL refusent :
 | Sauvegarder | oui | oui | non | non |
 | Gérer les utilisateurs | oui | non | non | non |
 
-La matrice est fixe dans le code. Toute écriture passe par un point unique qui relit le rôle en base et appelle `acces_ecriture()`, qui répond oui (décision 14). Un dossier garde au moins un administrateur actif.
+La matrice est fixe dans le code. Toute écriture comptable ou de paramétrage passe par un point unique qui relit le rôle en base et appelle `acces_ecriture()`, qui répond oui (décision 14). Restent en dehors : la trace de connexion, le réglage et la trace des sauvegardes (on doit pouvoir sauvegarder en lecture seule) et la restauration.
+
+L'auteur d'une écriture est le compte qui la valide ; qui a saisi le brouillon reste dans le journal d'audit. Un dossier garde au moins un administrateur actif.
 
 ## 8. Sauvegarde et restauration
 
@@ -115,3 +118,4 @@ SQL embarqué, rang égal à `PRAGMA user_version`, une transaction par migratio
 - Journal et grand-livre : lignes servies par tranches (`sauter`, `limite`) avec le total. Filtre par exercice, journal, début de compte, dates d'enregistrement et texte (libellé, pièce, compte), sans tenir compte de la casse ni des accents.
 - Balance : recalculée à chaque lecture, jamais stockée.
 - Validation, vérification, sauvegarde et restauration reçoivent un `Suivi` : avancement et annulation. Une tâche annulée n'écrit rien.
+- Journal, grand-livre, balance et contrôle de la base s'arrêtent par `Dossier::interrupteur()`, depuis un autre fil.

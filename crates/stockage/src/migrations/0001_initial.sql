@@ -56,7 +56,8 @@ CREATE TABLE exercice (
 
 CREATE TRIGGER exercice_remplacement BEFORE INSERT ON exercice
 WHEN EXISTS (SELECT 1 FROM exercice WHERE code = NEW.code)
-BEGIN SELECT RAISE(ABORT, 'cet exercice existe déjà'); END;
+    OR EXISTS (SELECT 1 FROM exercice WHERE debut <= NEW.fin AND fin >= NEW.debut)
+BEGIN SELECT RAISE(ABORT, 'cet exercice existe déjà ou en chevauche un autre'); END;
 
 CREATE TRIGGER exercice_modification BEFORE UPDATE ON exercice
 BEGIN SELECT RAISE(ABORT, 'un exercice ne se modifie pas'); END;
@@ -77,9 +78,11 @@ CREATE TABLE periode (
 
 CREATE TRIGGER periode_insertion BEFORE INSERT ON periode
 WHEN NEW.close_le IS NOT NULL
-    OR EXISTS (SELECT 1 FROM periode WHERE debut = NEW.debut)
+    OR EXISTS (SELECT 1 FROM periode WHERE debut <= NEW.fin AND fin >= NEW.debut)
+    OR NOT EXISTS (SELECT 1 FROM exercice
+                   WHERE code = NEW.exercice AND debut <= NEW.debut AND fin >= NEW.fin)
     OR EXISTS (SELECT 1 FROM periode WHERE debut >= NEW.debut AND close_le IS NOT NULL)
-BEGIN SELECT RAISE(ABORT, 'période refusée : déjà là, déjà close ou avant une période close'); END;
+BEGIN SELECT RAISE(ABORT, 'période refusée : close, chevauchante ou hors de l''exercice'); END;
 
 CREATE TRIGGER periode_cloture BEFORE UPDATE ON periode
 WHEN OLD.close_le IS NOT NULL OR NEW.close_le IS NULL

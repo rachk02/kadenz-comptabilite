@@ -35,9 +35,9 @@ const FORMAT_DATE: &str = "%Y%m%d-%H%M%S";
 pub struct Reglage {
     /// Dossier propre à cette entreprise.
     pub dossier: PathBuf,
-    /// Absent si le mot de passe a été protégé pour un autre compte Windows :
-    /// la sauvegarde automatique ne se fait pas.
-    pub mot_de_passe: Option<String>,
+    /// Faux si le mot de passe a été protégé pour un autre compte Windows : il
+    /// est à choisir de nouveau, la sauvegarde ne se fait pas.
+    pub mot_de_passe_present: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,21 +239,29 @@ impl Dossier {
         self.chemin.with_file_name(FICHIER_REGLAGE)
     }
 
-    /// Réglage des sauvegardes, absent tant qu'il n'a pas été choisi.
+    /// Réglage des sauvegardes, absent tant qu'il n'a pas été choisi. Le mot
+    /// de passe ne sort pas du stockage.
     pub fn reglage_sauvegarde(&self) -> Resultat<Option<Reglage>> {
+        Ok(self.lire_reglage()?.map(|(dossier, mdp)| Reglage {
+            dossier,
+            mot_de_passe_present: mdp.is_some(),
+        }))
+    }
+
+    fn lire_reglage(&self) -> Resultat<Option<(PathBuf, Option<String>)>> {
         let texte = match fs::read_to_string(self.fichier_reglage()) {
             Ok(texte) => texte,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
         };
         let brut: Value = serde_json::from_str(&texte).unwrap_or_default();
-        Ok(brut["dossier"].as_str().map(|dossier| Reglage {
-            dossier: PathBuf::from(dossier),
-            mot_de_passe: brut["mot_de_passe"]
+        Ok(brut["dossier"].as_str().map(|dossier| {
+            let mot_de_passe = brut["mot_de_passe"]
                 .as_str()
                 .and_then(depuis_hexa)
                 .and_then(|p| dpapi::deproteger(&p))
-                .and_then(|o| String::from_utf8(o).ok()),
+                .and_then(|o| String::from_utf8(o).ok());
+            (PathBuf::from(dossier), mot_de_passe)
         }))
     }
 
@@ -266,7 +274,7 @@ impl Dossier {
         emplacement: &Path,
         mot_de_passe: &str,
     ) -> Resultat<PathBuf> {
-        exiger(&self.conn, acteur.id, Droit::Sauvegarder)?;
+        let relu = exiger(&self.conn, acteur.id, Droit::Sauvegarder)?;
         verifier_longueur(mot_de_passe)?;
         if !emplacement.is_absolute() {
             return Err(refus(
@@ -302,7 +310,7 @@ impl Dossier {
         fs::rename(&provisoire, &fichier)?;
         journaliser(
             &self.conn,
-            &acteur.identifiant,
+            &relu.identifiant,
             ("sauvegarde", &self.identifiant, "reglage"),
             None,
             Some(json!({ "dossier": texte })),
@@ -311,11 +319,7 @@ impl Dossier {
     }
 
     fn sauvegarder_genre(&self, genre: Genre, suivi: &Suivi<'_>) -> Resultat<Option<PathBuf>> {
-        let Some(Reglage {
-            dossier,
-            mot_de_passe: Some(mot_de_passe),
-        }) = self.reglage_sauvegarde()?
-        else {
+        let Some((dossier, Some(mot_de_passe))) = self.lire_reglage()? else {
             return Ok(None);
         };
         fs::create_dir_all(&dossier)?;
@@ -347,13 +351,13 @@ impl Dossier {
 
     /// Sauvegarde à la demande, hors de la rotation des automatiques.
     pub fn sauvegarder(&mut self, acteur: &Utilisateur, suivi: &Suivi<'_>) -> Resultat<PathBuf> {
-        exiger(&self.conn, acteur.id, Droit::Sauvegarder)?;
+        let relu = exiger(&self.conn, acteur.id, Droit::Sauvegarder)?;
         let chemin = self
             .sauvegarder_genre(Genre::Manuelle, suivi)?
             .ok_or_else(|| refus("Aucun mot de passe de sauvegarde n'est choisi.", &[]))?;
         journaliser(
             &self.conn,
-            &acteur.identifiant,
+            &relu.identifiant,
             ("sauvegarde", &self.identifiant, "sauvegarde_manuelle"),
             None,
             Some(json!({ "fichier": chemin.file_name().and_then(|n| n.to_str()) })),
@@ -478,6 +482,7 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
         rang += 1;
     }
     let mut ecartes: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut cle_ecrite = false;
     let echange = (|| -> Resultat<()> {
         for fichier in &a_ecarter {
             if fichier.exists() {
@@ -487,13 +492,15 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
             }
         }
         if let Some(protegee) = nouvelle_cle {
+            cle_ecrite = true;
             fs::write(&fichier_cle, protegee)?;
         }
         fs::rename(preparee, chemin)?;
         Ok(())
     })();
     if let Err(e) = echange {
-        if nouvelle_cle.is_some() {
+        // Jamais la clé d'origine, restée en place si rien ne l'a écartée.
+        if cle_ecrite {
             let _ = fs::remove_file(&fichier_cle);
         }
         let mut restes = Vec::new();
