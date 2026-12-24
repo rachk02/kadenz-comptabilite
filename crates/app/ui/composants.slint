@@ -1,0 +1,1585 @@
+import { TextEdit } from "std-widgets.slint";
+
+// Polices : ABC Diatype si ses fichiers sont là à la compilation, sinon Inter
+// (build.rs écrit polices.slint).
+import { Polices } from "polices.slint";
+
+export global Theme {
+    out property <string> police-texte: Polices.famille;
+    out property <string> police-titre: Polices.famille;
+
+    // Sens de lecture, déduit de la traduction : seul ar.po traduit « ltr » par « rtl ».
+    // De droite à gauche, les écrans sont mis en miroir : rangées inversées (Rangee),
+    // textes alignés à droite (debut), menu et panneaux de marque à droite.
+    // Arabe : Segoe UI, livrée avec Windows, dessine l'arabe à la taille du latin.
+    out property <bool> rtl: @tr("ltr") == "rtl";
+    out property <TextHorizontalAlignment> debut: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    out property <TextHorizontalAlignment> fin: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+    out property <LayoutAlignment> rangee-debut: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+    out property <LayoutAlignment> rangee-fin: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+    // Mode sombre (refonte du 2026-11-18) : vrai quand le compte a choisi le mode sombre, ou
+    // « comme Windows » avec Windows en sombre. Trois palettes sombres au choix, des gris
+    // (docs/marque/propositions-2026-11-18-mode-sombre, décision de l'utilisateur) :
+    // 0 Graphite (par défaut, les gris de Yorg), 1 Ardoise, 2 Anthracite chaud.
+    // Mode : 0 comme Windows (par défaut), 1 clair, 2 sombre ; réglage de Windows relu par
+    // l'application (theme.rs). Avant connexion, mode et palette du poste.
+    in property <int> mode: 0;
+    in property <int> palette: 0;
+    in property <bool> windows-sombre: false;
+    // Couleur du poste, choisie dans « Navigation et affichage » : les mêmes que Yorg,
+    // précédées de l'Indigo de la marque. 0 Indigo (par défaut), 1 Gris, 2 Prune, 3 Rose,
+    // 4 Lavande, 5 Bleu, 6 Menthe, 7 Sable, 8 Ardoise. Elle teinte le cadre de la fenêtre,
+    // les fonds doux et le bouton principal.
+    in property <int> couleur: 0;
+    // Grain du cadre, comme dans Yorg : 0 aucun, 1 Grain, 2 Sable, 3 Denim, 4 Tweed ; et
+    // sa quantité : 0 légère, 1 moyenne, 2 forte.
+    in property <int> grain: 1;
+    in property <int> quantite-grain: 1;
+    // Cadre de la fenêtre, en mode clair puis en mode sombre.
+    public pure function cadre-clair(c: int) -> color {
+        return c == 1 ? #f0f0f0
+            : c == 2 ? #f2e7ee
+            : c == 3 ? #f4e1e6
+            : c == 4 ? #e6e3f4
+            : c == 5 ? #e1eaf4
+            : c == 6 ? #e5f3ed
+            : c == 7 ? #f4ede1
+            : c == 8 ? #eceef1
+            : #e4e6f3;
+    }
+    public pure function cadre-sombre(c: int) -> color {
+        return c == 1 ? #191919
+            : c == 2 ? #1f161c
+            : c == 3 ? #231418
+            : c == 4 ? #171521
+            : c == 5 ? #141b23
+            : c == 6 ? #16201b
+            : c == 7 ? #231d14
+            : c == 8 ? #181a1c
+            : #151721;
+    }
+    // Bouton principal et liens : texte blanc lisible dessus en clair, texte noir en sombre.
+    public pure function teinte-claire(c: int) -> color {
+        return c == 1 ? #2b2e33
+            : c == 2 ? #6f3459
+            : c == 3 ? #a3334f
+            : c == 4 ? #5a49ab
+            : c == 5 ? #255d9d
+            : c == 6 ? #216345
+            : c == 7 ? #80561e
+            : c == 8 ? #405468
+            : #2d3a8c;
+    }
+    public pure function teinte-sombre(c: int, palette: int) -> color {
+        return c == 1 ? #d9dbde
+            : c == 2 ? #ddaccb
+            : c == 3 ? #f0a3b6
+            : c == 4 ? #b8adf0
+            : c == 5 ? #96bfee
+            : c == 6 ? #8bd0b0
+            : c == 7 ? #eac17b
+            : c == 8 ? #b7c7d7
+            : root.accent-de(palette);
+    }
+    property <color> teinte: root.sombre ? root.teinte-sombre(root.couleur, root.palette) : root.teinte-claire(root.couleur);
+    // Fond clair tiré du cadre : part du cadre dans le blanc, puis dans le noir.
+    pure function clair(part: float) -> color {
+        return root.cadre-clair(root.couleur).mix(#ffffff, part);
+    }
+    pure function appuye(part: float) -> color {
+        return root.cadre-clair(root.couleur).mix(#1f2225, part);
+    }
+    out property <bool> sombre: root.mode == 2 || (root.mode == 0 && root.windows-sombre);
+
+    // Valeur claire, puis valeurs sombres Graphite, Ardoise, Anthracite.
+    pure function choix(clair: color, graphite: color, ardoise: color, anthracite: color) -> color {
+        if (!root.sombre) {
+            return clair;
+        }
+        if (root.palette == 0) {
+            return graphite;
+        }
+        if (root.palette == 1) {
+            return ardoise;
+        }
+        return anthracite;
+    }
+
+    // Fond et accent d'une palette sombre, quel que soit le mode en cours : aperçus du choix.
+    public pure function fond-de(palette: int) -> color {
+        return palette == 0 ? #1f2225 : palette == 1 ? #15191e : #1a1918;
+    }
+    public pure function accent-de(palette: int) -> color {
+        return palette == 0 ? #a9b4f4 : palette == 1 ? #8f9bea : #e3a23b;
+    }
+    public pure function texte-de(palette: int) -> color {
+        return palette == 0 ? #eaebeb : palette == 1 ? #f4f5f9 : #eeebe7;
+    }
+    out property <color> fond-clair: #ffffff;
+    out property <color> accent-clair: #2d3a8c;
+
+    // Couleurs de la marque (docs/marque) : Indigo (accent, logo), Nuit pour les panneaux
+    // de marque en clair ; couleurs de l'ancienne identité, reprises le 2026-11-12.
+    // Angles : petites pièces ; champs et boutons ; page et fenêtres flottantes.
+    out property <length> rayon-petit: 5px;
+    out property <length> rayon: 8px;
+    out property <length> rayon-grand: 12px;
+    // Cadre de la fenêtre, autour de la page : menu et bandeau du haut.
+    out property <color> cadre: root.sombre ? root.cadre-sombre(root.couleur) : root.cadre-clair(root.couleur);
+    // Boutons secondaires et listes : fond doux, sans contour.
+    out property <color> doux: root.choix(root.clair(0.72), #2c3034, #27313c, #2b2927);
+    out property <color> doux-survol: root.choix(root.appuye(0.97), #363b40, #32404d, #363330);
+    out property <color> doux-presse: root.choix(root.appuye(0.92), #41474d, #3d4c5b, #423e3a);
+    // Fond des pages et des fenêtres.
+    out property <color> fond: root.choix(#ffffff, #1f2225, #15191e, #1a1918);
+    // Navigation, en-têtes de tableaux.
+    out property <color> fond-lateral: root.choix(root.clair(0.45), #262a2d, #1c2229, #211f1e);
+    // Cartes et tableaux.
+    out property <color> surface: root.choix(#ffffff, #262a2d, #1f2933, #232120);
+    // Panneaux de marque, bulles, alertes sombres.
+    out property <color> nuit: root.choix(root.couleur == 0 ? #1a2259 : root.teinte-claire(root.couleur).mix(#0b0d14, 0.6), #131517, #101317, #131211);
+    // Bouton principal, liens, éléments actifs : la couleur principale choisie.
+    out property <color> accent: root.teinte;
+    // Texte posé sur l'accent (bouton principal).
+    out property <color> texte-sur-accent: root.choix(#ffffff, #1a1c1e, #15191e, #1a1918);
+    // Ligne choisie, survol.
+    out property <color> accent-survol: root.choix(root.clair(0.85), #30353a, #2a3542, #302d2a);
+    // Fond des champs de saisie et des boutons secondaires.
+    out property <color> champ: root.choix(#ffffff, #282c30, #27313c, #2b2927);
+    // Séparateurs de zones (décoratifs).
+    out property <color> bordure: root.choix(#e3e4e6, #363b40, #334050, #383533);
+    // Contour fin des champs, des listes et des boutons secondaires, comme dans Yorg.
+    out property <color> contour: root.choix(#d3d5da, #41474d, #3d4c5b, #45403c);
+    // Piste d'un interrupteur au repos.
+    out property <color> piste: root.choix(#c9ccd2, #4a5157, #475667, #4b4642);
+    out property <color> piste-survol: root.choix(#b8bcc4, #565e65, #536477, #57514c);
+    // Case choisie, posée sur une piste (Segments).
+    out property <color> posee: root.choix(#ffffff, #41474d, #3d4c5b, #45403c);
+    // Contours forts (survol, aperçus) : 3 : 1 au moins (WCAG 1.4.11).
+    out property <color> bordure-champ: root.choix(#858b93, #7a8087, #6f7d8c, #77716b);
+    // Contour du champ actif, 2 px.
+    out property <color> focus: root.teinte;
+    out property <color> texte: root.choix(#1f2225, #eaebeb, #f4f5f9, #eeebe7);
+    out property <color> texte-secondaire: root.choix(#5d6064, #a6a9ab, #a9b4c0, #ada69f);
+    // Voile d'une fenêtre posée sur la page : la couleur du cadre, pas du noir.
+    out property <color> voile: root.cadre.with-alpha(0.78);
+    // Ambre : touche d'accent sur les fonds sombres (jamais en texte sur blanc).
+    out property <color> ambre: #e3a23b;
+    // Couleurs d'état, éclaircies en sombre ; fonds pâles des bandeaux et étiquettes.
+    out property <color> erreur: root.choix(#b42318, #f97066, #f97066, #f97066);
+    // Ambre foncé, lisible sur fond blanc : résultat attendu du serveur.
+    out property <color> attente: root.choix(#b54708, #fdb022, #fdb022, #fdb022);
+    out property <color> succes: root.choix(#067647, #47cd89, #47cd89, #47cd89);
+    // Survol et appui des boutons principaux, normaux et de suppression.
+    out property <color> accent-fonce: root.teinte.mix(#000000, 0.86);
+    out property <color> accent-presse: root.teinte.mix(#000000, 0.72);
+    out property <color> danger-fonce: root.choix(#951c13, #e85d54, #e85d54, #e85d54);
+    out property <color> danger-presse: root.choix(#7a150e, #d14a42, #d14a42, #d14a42);
+    // Appui d'un bouton secondaire.
+    out property <color> secondaire-presse: root.doux-presse;
+    // Bouton principal grisé et texte grisé.
+    out property <color> desactive: root.choix(root.appuye(0.86), #3d4348, #3a4756, #403c39);
+    out property <color> texte-desactive: root.choix(#9c9fa0, #737477, #6f7d8c, #77716b);
+    // Fond discret : barres de graphiques, grilles.
+    out property <color> fond-discret: root.choix(#ededee, #2c3034, #27313c, #2b2927);
+
+}
+
+// Préférences d'affichage de ce poste : navigation par bandeau en haut (0) ou par
+// barre latérale repliable (1), animations.
+// Animations coupées : toutes les durées tombent à zéro.
+export global Affichage {
+    in-out property <int> navigation: 0;
+    in-out property <bool> animations: true;
+    out property <duration> duree: root.animations ? 160ms : 0ms;
+    out property <duration> duree-longue: root.animations ? 220ms : 0ms;
+}
+
+// Rangée horizontale qui suit le sens de lecture : à utiliser à la place de
+// HorizontalLayout (même comportement de gauche à droite : éléments étirés selon
+// horizontal-stretch, sans retour à la ligne), inversée de droite à gauche.
+// Un FlexboxLayout se déclare extensible en hauteur sans limite, alors qu'une
+// rangée de boutons ou de champs doit garder sa hauteur. Une rangée qui remplit
+// l'écran (`remplit: true`, par exemple une liste et sa fiche) a donc un facteur
+// d'extension de 1 : la colonne qui la contient lui donne seule l'espace libre.
+// (Un plafond `max-height: preferred-height` boucle à l'exécution entre rangées
+// imbriquées.)
+export component Rangee inherits FlexboxLayout {
+    in property <bool> remplit: false;
+    flex-direction: Theme.rtl ? FlexboxLayoutDirection.row-reverse : FlexboxLayoutDirection.row;
+    flex-wrap: FlexboxLayoutWrap.no-wrap;
+    alignment: LayoutAlignment.stretch;
+    vertical-stretch: root.remplit ? 1 : 0;
+}
+
+// Champ de nombre des tableaux de saisie (prix, quantité) : même aspect qu'un
+// LineEdit, sans sa croix d'effacement, qui mange un champ étroit et efface la
+// valeur au moindre clic à côté du chiffre. À la prise du focus, le contenu est
+// sélectionné : un nombre tapé remplace la valeur proposée.
+export component ChampNombre inherits Rectangle {
+    in-out property <string> text <=> saisie.text;
+    in property <bool> read-only: false;
+    in property <bool> enabled: true;
+    in property <string> placeholder-text;
+    in property <TextHorizontalAlignment> horizontal-alignment: Theme.fin;
+    out property <bool> has-focus: saisie.has-focus;
+    callback edited(string);
+    callback accepted(string);
+
+    // Valeur qu'on ne peut pas modifier : pas de cadre, un filet dessous.
+    property <bool> fige: root.read-only && root.enabled;
+    property <length> retrait: root.fige ? 0px : 10px;
+
+    min-width: 40px;
+    min-height: 34px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: Theme.rayon;
+    border-width: root.fige ? 0px : (saisie.has-focus && root.enabled) ? 2px : 1px;
+    border-color: (saisie.has-focus && root.enabled) ? Theme.focus : Theme.contour;
+    animate border-color { duration: Affichage.duree; }
+    background: root.fige ? transparent : root.enabled ? Theme.champ : Theme.fond-lateral;
+    clip: true;
+    forward-focus: saisie;
+
+    if saisie.text == "": Text {
+        x: root.retrait;
+        width: parent.width - 2 * root.retrait;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: root.horizontal-alignment;
+        text: root.placeholder-text;
+        color: Theme.texte-secondaire;
+        overflow: elide;
+    }
+
+    saisie := TextInput {
+        x: root.retrait;
+        width: parent.width - 2 * root.retrait;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: root.horizontal-alignment;
+        single-line: true;
+        read-only: root.read-only;
+        enabled: root.enabled;
+        color: root.enabled ? Theme.texte : Theme.texte-secondaire;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.texte-sur-accent;
+        accessible-role: text-input;
+        accessible-value: self.text;
+        accessible-placeholder-text: root.placeholder-text;
+        // Le clic qui donne le focus place ensuite le curseur : la sélection
+        // attend la fin de ce clic.
+        changed has-focus => {
+            if (self.has-focus && !root.read-only) {
+                selection.running = true;
+            }
+        }
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+
+    selection := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            saisie.select-all();
+        }
+    }
+
+    if root.fige: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+}
+
+// Champ de saisie d'une ligne, à la place du LineEdit standard de Slint. Ses
+// couleurs viennent de Theme (fond Theme.champ, contour Theme.bordure-champ à 3 : 1
+// au moins, contour de 2 px au focus), et non de la palette du style de Slint :
+// le LineEdit standard se dessinait en blanc sur blanc, avec un contour presque
+// invisible, en mode clair (champs invisibles vus sur un autre poste, 2026-11-25).
+// Même interface que le LineEdit : text, placeholder-text, read-only, enabled,
+// input-type, horizontal-alignment, font-size, has-focus, edited, accepted,
+// select-all() ; focus() vient de forward-focus.
+export component ChampLigne inherits Rectangle {
+    in-out property <string> text <=> saisie.text;
+    in property <bool> read-only: false;
+    in property <bool> enabled: true;
+    in property <string> placeholder-text;
+    in property <InputType> input-type: InputType.text;
+    in property <TextHorizontalAlignment> horizontal-alignment: Theme.debut;
+    in property <length> font-size: 13px;
+    // Icône au début du champ (18 px), facultative.
+    in property <image> icone;
+    // Champ de recherche ou de filtre : fond doux, sans contour tant qu'il n'est pas actif.
+    in property <bool> discret: false;
+    // Touches reçues avant la saisie (flèches d'une liste de propositions).
+    callback key-pressed(KeyEvent) -> EventResult;
+    out property <bool> has-focus: saisie.has-focus;
+    callback edited(string);
+    callback accepted(string);
+
+    public function select-all() {
+        saisie.select-all();
+    }
+
+    public function copy() {
+        saisie.copy();
+    }
+
+    // Valeur qu'on ne peut pas modifier : pas de cadre, un filet dessous.
+    property <bool> fige: root.read-only && root.enabled;
+    property <length> retrait: root.fige ? 0px : 10px;
+    property <length> place-icone: root.icone.width > 0 && !root.fige ? 25px : 0px;
+    property <length> x-texte: root.retrait + (Theme.rtl ? 0px : root.place-icone);
+
+    min-width: 40px;
+    min-height: 34px;
+    preferred-height: 34px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: Theme.rayon;
+    border-width: root.fige ? 0px : (saisie.has-focus && root.enabled) ? 2px : root.discret ? 0px : 1px;
+    border-color: (saisie.has-focus && root.enabled) ? Theme.focus : Theme.contour;
+    animate border-color { duration: Affichage.duree; }
+    background: root.fige ? transparent : root.discret && !saisie.has-focus ? Theme.doux : root.enabled ? Theme.champ : Theme.fond-lateral;
+    animate background { duration: Affichage.duree; }
+    clip: true;
+    forward-focus: saisie;
+
+    if saisie.text == "": Text {
+        x: root.x-texte;
+        width: parent.width - 2 * root.retrait - root.place-icone;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: root.horizontal-alignment;
+        text: root.placeholder-text;
+        font-size: root.font-size;
+        color: Theme.texte-secondaire;
+        overflow: elide;
+    }
+
+    if root.place-icone > 0: Image {
+        x: Theme.rtl ? parent.width - 28px : 10px;
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: saisie.has-focus ? Theme.accent : Theme.texte-secondaire;
+    }
+
+    saisie := TextInput {
+        key-pressed(e) => {
+            root.key-pressed(e)
+        }
+        x: root.x-texte;
+        width: parent.width - 2 * root.retrait - root.place-icone;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: root.horizontal-alignment;
+        single-line: true;
+        input-type: root.input-type;
+        read-only: root.read-only;
+        enabled: root.enabled;
+        font-size: root.font-size;
+        color: root.enabled ? Theme.texte : Theme.texte-secondaire;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.texte-sur-accent;
+        accessible-role: text-input;
+        accessible-value: self.text;
+        accessible-placeholder-text: root.placeholder-text;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+
+    if root.fige: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+}
+
+// Zone de saisie de plusieurs lignes : le TextEdit standard dans un cadre aux
+// couleurs de Theme, pour que la zone se voie en mode clair comme en mode sombre
+// (voir ChampLigne). Mêmes propriétés que le TextEdit : text, wrap,
+// font-family, font-size, read-only, edited.
+export component ZoneTexte inherits Rectangle {
+    in-out property <string> text <=> editeur.text;
+    in property <bool> read-only: false;
+    in property <bool> enabled: true;
+    in property <TextWrap> wrap: TextWrap.word-wrap;
+    in property <string> font-family;
+    in property <length> font-size: 13px;
+    callback edited(string);
+
+    min-height: 60px;
+    border-radius: Theme.rayon;
+    border-width: 1px;
+    border-color: editeur.has-focus ? Theme.focus : Theme.contour;
+    background: root.enabled ? Theme.champ : Theme.fond-lateral;
+
+    editeur := TextEdit {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        wrap: root.wrap;
+        read-only: root.read-only;
+        enabled: root.enabled;
+        font-family: root.font-family;
+        font-size: root.font-size;
+        edited(texte) => {
+            root.edited(texte);
+        }
+    }
+}
+
+// Champ de saisie avec son libellé au-dessus.
+export component Champ inherits VerticalLayout {
+    in property <string> libelle;
+    in property <bool> secret: false;
+    in property <bool> lecture-seule: false;
+    in-out property <string> valeur <=> saisie.text;
+    callback modifie(string);
+    callback valide();
+
+    spacing: 4px;
+
+    Text {
+        text: root.libelle;
+        font-size: 12px;
+        color: Theme.texte-secondaire;
+        horizontal-alignment: Theme.debut;
+    }
+
+    saisie := ChampLigne {
+        horizontal-alignment: Theme.debut;
+        input-type: root.secret ? InputType.password : InputType.text;
+        read-only: root.lecture-seule;
+        edited(texte) => {
+            root.modifie(texte);
+        }
+        accepted => {
+            root.valide();
+        }
+    }
+}
+
+// Résultat d'une action, renvoyé par l'application : message vide si rien à dire.
+export struct Retour {
+    ok: bool,
+    message: string,
+    // Écriture partie sans réponse du serveur à temps : ni réussie ni
+    // refusée, son résultat viendra au retour (message ambre, pas rouge).
+    attente: bool,
+}
+
+// Message de résultat, vert en cas de succès, ambre pour une écriture dont la
+// réponse est attendue, rouge sinon.
+export component MessageRetour inherits Text {
+    in property <Retour> retour;
+    // Vrai : un succès part en alerte brève (Alerte) ; seules les erreurs restent ici.
+    in property <bool> erreurs-seules: false;
+    property <bool> montre: root.retour.message != "" && !(root.erreurs-seules && root.retour.ok);
+    text: root.montre ? root.retour.message : "";
+    color: root.retour.ok ? Theme.succes : root.retour.attente ? Theme.attente : Theme.erreur;
+    horizontal-alignment: Theme.debut;
+    wrap: word-wrap;
+    visible: root.montre;
+    height: root.montre ? self.preferred-height : 0px;
+}
+
+// Alerte brève (révision 2.34) : message de réussite affiché quelques secondes en
+// bas de la fenêtre ; une nouvelle alerte remplace la précédente.
+export global Alerte {
+    in-out property <string> texte;
+    in-out property <bool> visible;
+    in-out property <int> numero;
+    // Message venu du serveur sans geste de l'utilisateur : il reste affiché
+    // jusqu'à ce qu'on le ferme (essai F6d : l'annonce du retour du serveur
+    // disparaissait avant d'être lue).
+    in-out property <bool> durable;
+
+    public function montrer(texte: string) {
+        root.texte = texte;
+        root.visible = true;
+        root.durable = false;
+        root.numero += 1;
+    }
+
+    public function signaler(texte: string) {
+        root.texte = texte;
+        root.visible = true;
+        root.durable = true;
+        root.numero += 1;
+    }
+
+    // Retour d'une action : alerte s'il est réussi et porte un message.
+    public function retour(r: Retour) {
+        if (r.ok && r.message != "") {
+            root.montrer(r.message);
+        }
+    }
+
+    // Comme retour, puis rend le retour sans son message de réussite : la page
+    // n'affiche plus que les erreurs.
+    public function relayer(r: Retour) -> Retour {
+        if (r.ok && r.message != "") {
+            root.montrer(r.message);
+            return { ok: true, message: "" };
+        }
+        return r;
+    }
+}
+
+// Texture posée sur le cadre de la fenêtre : une tuile répétée, noire en mode clair,
+// blanche en mode sombre. Les tuiles viennent de scripts/grains.py du dépôt Kadenz.
+export component Grain inherits Image {
+    in property <int> motif: Theme.grain;
+    in property <int> quantite: Theme.quantite-grain;
+    visible: root.motif > 0;
+    source: root.motif == 2 ? @image-url("grains/sable.png") : root.motif == 3 ? @image-url("grains/denim.png")
+        : root.motif == 4 ? @image-url("grains/tweed.png") : @image-url("grains/grain.png");
+    horizontal-tiling: repeat;
+    vertical-tiling: repeat;
+    colorize: Theme.sombre ? #ffffff : #000000;
+    opacity: root.quantite == 0 ? 0.07 : root.quantite == 1 ? 0.11 : 0.17;
+}
+
+export component FenetreAlerte inherits Rectangle {
+    in property <length> largeur-fenetre;
+    in property <length> hauteur-fenetre;
+
+    width: min(ligne.preferred-width, root.largeur-fenetre - 48px);
+    height: 46px;
+    x: (root.largeur-fenetre - self.width) / 2;
+    // Assez haut pour laisser visible le bouton qu'on vient de cliquer en bas de page.
+    y: root.hauteur-fenetre - self.height - 64px + (Alerte.visible ? 0px : 12px);
+    animate y { duration: Affichage.duree-longue; easing: ease-out; }
+    opacity: Alerte.visible ? 1 : 0;
+    animate opacity { duration: Affichage.duree; }
+    visible: self.opacity > 0;
+    background: Theme.cadre;
+    border-width: 1px;
+    border-color: Theme.doux-presse;
+    border-radius: Theme.rayon-grand;
+
+    accessible-role: text;
+    accessible-label: Alerte.texte;
+
+    // Un clic referme l'alerte.
+    TouchArea {
+        clicked => {
+            Alerte.visible = false;
+        }
+    }
+
+    ligne := Rangee {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: center;
+
+        // Coche d'une réussite ; flèches d'un message du serveur, qui attend d'être fermé.
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: 18px;
+                height: 18px;
+                source: Alerte.durable ? @image-url("icones/actions/actualiser.svg") : @image-url("icones/actions/valider.svg");
+                colorize: Theme.accent;
+            }
+        }
+
+        Text {
+            text: Alerte.texte;
+            color: Theme.texte;
+            font-weight: 500;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Croix de fermeture sur toute alerte (essai F6d, essai 4).
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: 14px;
+                height: 14px;
+                source: @image-url("icones/actions/fermer.svg");
+                colorize: Theme.texte-secondaire;
+            }
+        }
+    }
+
+    // Trois secondes d'affichage ; une nouvelle alerte relance le compte. Un
+    // message du serveur attend d'être fermé : le minuteur s'arrête. Il est
+    // piloté ici seulement : restart() réarme un minuteur déjà démarré une
+    // fois même quand running est faux, si bien qu'un message durable se
+    // fermait au bout de trois secondes (essai F6d, essai 3) ; et il ne fait
+    // rien sur un minuteur jamais démarré, d'où running posé avant.
+    minuteur := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            Alerte.visible = false;
+            self.running = false;
+        }
+    }
+
+    property <int> numero: Alerte.numero;
+    changed numero => {
+        if (Alerte.durable) {
+            minuteur.running = false;
+        } else {
+            minuteur.running = true;
+            minuteur.restart();
+        }
+    }
+}
+
+// Libellé de section dans un panneau.
+export component Section inherits Text {
+    horizontal-alignment: Theme.debut;
+    font-family: Theme.police-titre;
+    font-size: 14px;
+    font-weight: 700;
+    color: Theme.texte;
+}
+
+export component Titre inherits Text {
+    min-height: 34px;
+    vertical-alignment: center;
+    vertical-stretch: 0;
+    horizontal-alignment: Theme.debut;
+    font-family: Theme.police-titre;
+    font-size: 20px;
+    font-weight: 700;
+    color: Theme.texte;
+}
+
+// Symbole de la marque, repris de Kadenz à titre provisoire.
+export component Symbole inherits Image {
+    source: @image-url("icones/kadenz-icone.svg");
+    image-rendering: smooth;
+}
+
+// Bouton aux couleurs de la marque, à la place du Button standard (dont l'accent suit
+// celui de Windows). Même interface : text, primary, enabled, clicked.
+// Principal : fond d'accent. Secondaire : fond doux, sans contour.
+// Clavier : Tab pour l'atteindre, Entrée ou Espace pour l'activer.
+export component Bouton inherits Rectangle {
+    in property <string> text;
+    // Icône devant le texte (18 px), facultative ; sans texte, le bouton est carré.
+    in property <image> icone;
+    in property <bool> primary: false;
+    // Bouton rouge des actions qui suppriment ou annulent.
+    in property <bool> danger: false;
+    // Ni fond ni contour au repos ; `nom` dit ce que fait un bouton sans texte.
+    in property <bool> discret: false;
+    in property <string> nom: root.text;
+    in property <bool> enabled: true;
+    callback clicked();
+    out property <bool> a-le-focus: clavier.has-focus;
+
+    // Donne le focus clavier au bouton (fenêtre de confirmation).
+    public function focaliser() {
+        clavier.focus();
+    }
+
+    property <length> place-icone: root.icone.width > 0 ? (root.text == "" ? 18px : 25px) : 0px;
+    property <length> large: min(etiquette.preferred-width, root.width - 16px - root.place-icone);
+    property <length> debut: (root.width - root.large - root.place-icone) / 2;
+    property <color> encre: !root.enabled ? (root.primary ? Theme.texte-sur-accent : Theme.texte-desactive)
+        : root.primary ? Theme.texte-sur-accent : root.danger ? Theme.erreur : Theme.texte;
+
+    min-width: root.text == "" ? 34px : max(72px, etiquette.preferred-width + root.place-icone + 24px);
+    preferred-width: max(72px, etiquette.preferred-width + root.place-icone + 28px);
+    min-height: 34px;
+    preferred-height: 34px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.rayon;
+    background: !root.enabled ? (root.primary ? Theme.desactive : root.discret ? Theme.surface.with-alpha(0) : Theme.fond-lateral)
+        : root.primary && root.danger ? (zone.pressed ? Theme.danger-presse : zone.has-hover ? Theme.danger-fonce : Theme.erreur)
+        : root.primary ? (zone.pressed ? Theme.accent-presse : zone.has-hover ? Theme.accent-fonce : Theme.accent)
+        : (zone.pressed ? Theme.doux-survol : zone.has-hover ? Theme.doux : root.discret ? Theme.surface.with-alpha(0) : Theme.champ);
+    border-width: root.primary || root.discret ? 0px : 1px;
+    border-color: Theme.contour;
+    animate background { duration: Affichage.duree; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.nom;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    // Anneau de focus, visible quand le bouton est atteint au clavier.
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.rayon + 3px;
+        border-width: 2px;
+        border-color: root.danger ? Theme.erreur : Theme.focus;
+        visible: clavier.has-focus;
+    }
+
+    if root.icone.width > 0: Image {
+        x: Theme.rtl ? root.width - root.debut - self.width : root.debut;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: root.encre;
+    }
+
+    etiquette := Text {
+        x: Theme.rtl ? root.debut : root.debut + root.place-icone;
+        width: root.large;
+        height: parent.height;
+        text: root.text;
+        font-size: 13px;
+        font-weight: 500;
+        color: root.encre;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Le TouchArea est à l'intérieur du FocusScope : un FocusScope placé au-dessus
+    // capterait le premier appui pour prendre le focus, et le clic serait perdu.
+    clavier := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(evenement) => {
+            if (evenement.text == Key.Return || evenement.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        zone := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// Demande de confirmation commune (révision 2.34) : une seule fenêtre, dessinée
+// par la fenêtre principale au-dessus de tout. Un écran appelle demander() et garde
+// sa propre demande en cours ; à la réponse, accepte est posé puis reponses avance :
+// l'écran qui a une demande en cours agit (ou non) puis l'oublie.
+export global Confirmation {
+    in-out property <bool> ouverte;
+    in-out property <string> message;
+    in-out property <string> bouton;
+    in-out property <bool> danger;
+    in-out property <bool> accepte;
+    in-out property <int> reponses;
+    // La question, puis ce qu'elle entraîne : le message coupé après son point
+    // d'interrogation (main.rs).
+    pure callback question(string) -> string;
+    pure callback suite(string) -> string;
+
+    public function demander(message: string, bouton: string, danger: bool) {
+        root.message = message;
+        root.bouton = bouton;
+        root.danger = danger;
+        root.ouverte = true;
+    }
+
+    public function repondre(accepte: bool) {
+        root.accepte = accepte;
+        root.ouverte = false;
+        root.reponses += 1;
+    }
+}
+
+// Fenêtre de confirmation : page voilée, question, conséquences, Revenir et le bouton d'action
+// (rouge pour une suppression ou une annulation). Échap revient ; Entrée active le
+// bouton qui a le focus, Revenir d'abord quand l'action est destructrice.
+export component FenetreConfirmation inherits Rectangle {
+    property <bool> ouverte: Confirmation.ouverte;
+    changed ouverte => {
+        if (self.ouverte) {
+            if (Confirmation.danger) {
+                revenir.focaliser();
+            } else {
+                confirmer.focaliser();
+            }
+        }
+    }
+
+    opacity: Confirmation.ouverte ? 1 : 0;
+    animate opacity { duration: Affichage.duree; }
+    visible: self.opacity > 0;
+    background: Theme.voile;
+    property <string> question: Confirmation.question(Confirmation.message);
+    property <string> suite: Confirmation.suite(Confirmation.message);
+
+    // Les clics ne doivent pas atteindre l'écran recouvert.
+    TouchArea { }
+
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Confirmation.repondre(false);
+                return accept;
+            }
+            // Tab reste dans la fenêtre : il passe d'un bouton à l'autre et
+            // n'atteint jamais l'écran recouvert.
+            if (e.text == Key.Tab || e.text == Key.Backtab) {
+                if (revenir.a-le-focus) {
+                    confirmer.focaliser();
+                } else {
+                    revenir.focaliser();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        carte := Rectangle {
+            width: min(460px, root.width - 48px);
+            height: contenu.preferred-height;
+            y: (root.height - self.height) / 2 + (Confirmation.ouverte ? 0px : 12px);
+            animate y { duration: Affichage.duree-longue; easing: ease-out; }
+            background: Theme.fond;
+            border-radius: Theme.rayon-grand;
+            border-width: 1px;
+            border-color: Theme.doux-presse;
+
+            contenu := VerticalLayout {
+                padding: 24px;
+                spacing: 8px;
+
+                Text {
+                    horizontal-alignment: Theme.debut;
+                    text: root.question != "" ? root.question : Confirmation.message;
+                    color: Theme.texte;
+                    font-family: Theme.police-titre;
+                    font-size: 17px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+
+                if root.suite != "": Text {
+                    horizontal-alignment: Theme.debut;
+                    text: root.suite;
+                    color: Theme.texte-secondaire;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    height: 12px;
+                }
+
+                // Boutons en fin de ligne ; la Rangee s'inverse de droite à gauche.
+                Rangee {
+                    alignment: end;
+                    spacing: 8px;
+
+                    revenir := Bouton {
+                        text: @tr("Revenir");
+                        clicked => {
+                            Confirmation.repondre(false);
+                        }
+                    }
+
+                    confirmer := Bouton {
+                        text: Confirmation.bouton;
+                        primary: true;
+                        danger: Confirmation.danger;
+                        clicked => {
+                            Confirmation.repondre(true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MessageErreur inherits Text {
+    horizontal-alignment: Theme.debut;
+    color: Theme.erreur;
+    wrap: word-wrap;
+}
+
+// Entrée du menu latéral : icône Kadenz (ui/icones/menu, traits droits) et libellé.
+export component ElementNavigation inherits Rectangle {
+    in property <string> libelle;
+    in property <image> icone;
+    in property <bool> actif;
+    // Entrée posée sur le cadre de la fenêtre : active, elle prend le blanc de la page.
+    in property <bool> sur-cadre: false;
+    callback clique();
+
+    height: 32px;
+    border-radius: Theme.rayon;
+    background: root.actif ? (root.sur-cadre ? Theme.surface : Theme.accent-survol)
+        : zone.pressed ? Theme.doux-presse
+        : zone.has-hover ? (root.sur-cadre ? Theme.doux-survol : Theme.doux) : transparent;
+    animate background { duration: Affichage.duree; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    // Icône et libellé partent du bord de début : à droite en arabe.
+    Image {
+        x: Theme.rtl ? parent.width - 10px - self.width : 10px;
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: root.actif ? Theme.accent : Theme.texte-secondaire;
+    }
+
+    Text {
+        x: Theme.rtl ? 8px : 38px;
+        width: parent.width - 46px;
+        horizontal-alignment: Theme.debut;
+        text: root.libelle;
+        color: root.actif || zone.has-hover ? Theme.texte : Theme.texte-secondaire;
+        animate color { duration: Affichage.duree; }
+        font-weight: root.actif ? 500 : 400;
+        vertical-alignment: center;
+        font-size: 14px;
+        overflow: elide;
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clique();
+        }
+    }
+}
+
+// Entrée d'une page, d'une fiche ou d'un panneau : le contenu apparaît en fondu et monte
+// de quelques pixels. Rien ne bouge quand les animations sont coupées.
+export component Apparition inherits Rectangle {
+    in property <length> depart: 8px;
+    property <bool> montre: false;
+
+    init => {
+        root.montre = true;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.montre ? 0px : root.depart;
+        width: root.width;
+        height: root.height;
+        opacity: root.montre ? 1 : 0;
+        animate y { duration: Affichage.duree-longue; easing: ease-out; }
+        animate opacity { duration: Affichage.duree; easing: ease-out; }
+
+        @children
+    }
+}
+
+// Entrée sur le côté : le contenu arrive en fondu et glisse depuis le bord où il se range.
+// `depuis-la-fin` : depuis le bord de fin (fiche à côté d'une liste).
+export component Glissement inherits Rectangle {
+    in property <bool> depuis-la-fin: false;
+    in property <length> depart: 16px;
+    property <bool> montre: false;
+
+    init => {
+        root.montre = true;
+    }
+
+    Rectangle {
+        x: root.montre ? 0px : root.depuis-la-fin != Theme.rtl ? root.depart : -root.depart;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        opacity: root.montre ? 1 : 0;
+        animate x { duration: Affichage.duree-longue; easing: ease-out; }
+        animate opacity { duration: Affichage.duree; easing: ease-out; }
+
+        @children
+    }
+}
+
+// Fond des écrans d'avant l'application : le même cadre à grain que l'application.
+export component FondCadre inherits Rectangle {
+    background: Theme.cadre;
+
+    Grain {
+        width: root.width;
+        height: root.height;
+    }
+
+    @children
+}
+
+// Feuille blanche posée sur le cadre.
+export component Feuille inherits Rectangle {
+    background: Theme.fond;
+    border-radius: Theme.rayon-grand;
+    border-width: Theme.sombre ? 1px : 0px;
+    border-color: Theme.bordure;
+    clip: true;
+
+    @children
+}
+
+// Case à cocher aux couleurs du thème : la case standard (style Fluent) garde son bleu
+// et ses gris, quels que soient le mode et la palette. Mêmes propriétés que CheckBox.
+export component Case inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    min-height: 24px;
+    horizontal-stretch: 0;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.basculer();
+    }
+    forward-focus: clavier;
+
+    function basculer() {
+        if (root.enabled) {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    clavier := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " ") {
+                root.basculer();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rangee {
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Theme.rayon-petit;
+                border-width: clavier.has-focus ? 2px : 1px;
+                border-color: !root.enabled ? Theme.bordure
+                    : clavier.has-focus ? Theme.focus
+                    : root.checked ? Theme.accent : Theme.bordure-champ;
+                background: !root.checked ? Theme.champ : root.enabled ? Theme.accent : Theme.desactive;
+                animate background, border-color { duration: Affichage.duree; }
+
+                if root.checked: Path {
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    commands: "M 1.5 6.5 L 4.5 9.5 L 10.5 2.5";
+                    stroke: root.enabled ? Theme.texte-sur-accent : Theme.texte-desactive;
+                    stroke-width: 2px;
+                }
+            }
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            vertical-alignment: center;
+            text: root.text;
+            color: root.enabled ? Theme.texte : Theme.texte-desactive;
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            clavier.focus();
+            root.basculer();
+        }
+    }
+}
+
+// Interrupteur : un réglage actif ou non. Mêmes propriétés que Case, sans texte ; le
+// bouton glisse d'un bord à l'autre.
+export component Interrupteur inherits Rectangle {
+    in property <string> libelle;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    width: 36px;
+    height: 20px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 10px;
+    background: root.checked ? (root.enabled ? Theme.accent : Theme.desactive) : zone.has-hover && root.enabled ? Theme.piste-survol : Theme.piste;
+    animate background { duration: Affichage.duree; easing: ease-out; }
+
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.libelle;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.basculer();
+    }
+    forward-focus: clavier;
+
+    function basculer() {
+        if (root.enabled) {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 13px;
+        border-width: 2px;
+        border-color: Theme.focus;
+        visible: clavier.has-focus && clavier.au-clavier;
+    }
+
+    Rectangle {
+        x: root.checked != Theme.rtl ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.checked && Theme.sombre ? Theme.texte-sur-accent : white;
+        animate x { duration: Affichage.duree; easing: ease-out; }
+    }
+
+    clavier := FocusScope {
+        property <bool> au-clavier;
+        enabled: root.enabled;
+        focus-gained(raison) => {
+            self.au-clavier = raison == FocusReason.tab-navigation;
+        }
+        key-pressed(e) => {
+            if (e.text == " ") {
+                root.basculer();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    zone := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.basculer();
+        }
+    }
+}
+
+// Interrupteur suivi de son texte, dans une barre d'outils ou une fiche. Mêmes propriétés
+// que Case.
+export component Bascule inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked <=> bouton.checked;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    min-height: 34px;
+    preferred-height: 34px;
+    min-width: mot.preferred-width + 44px;
+    preferred-width: mot.preferred-width + 44px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: bouton;
+
+    bouton := Interrupteur {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        libelle: root.text;
+        enabled: root.enabled;
+        toggled => {
+            root.toggled();
+        }
+    }
+
+    mot := Text {
+        x: Theme.rtl ? parent.width - 44px - self.width : 44px;
+        width: min(self.preferred-width, parent.width - 44px);
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.text;
+        color: root.enabled ? Theme.texte : Theme.texte-desactive;
+        overflow: elide;
+    }
+
+    TouchArea {
+        x: mot.x;
+        width: mot.width;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+// Fiche à côté d'une liste : elle glisse depuis le bord quand `ouverte` passe à vrai, et se
+// referme de même. Son contenu reste en place, pour garder la saisie.
+export component FicheLaterale inherits Rectangle {
+    in property <bool> ouverte;
+    in property <string> titre;
+    in property <length> largeur: 340px;
+    callback fermer();
+
+    property <length> place: root.ouverte ? root.largeur + 16px : 0px;
+    animate place { duration: Affichage.duree-longue; easing: ease-out; }
+    width: root.place;
+    horizontal-stretch: 0;
+    vertical-stretch: 1;
+    clip: true;
+    visible: root.place > 0px;
+
+    Rectangle {
+        x: Theme.rtl ? root.place - self.width - 16px : 16px;
+        y: 0px;
+        width: root.largeur;
+        height: parent.height;
+        background: Theme.surface;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.bordure;
+        clip: true;
+
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 10px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                height: 34px;
+                spacing: 6px;
+
+                if Theme.rtl: Bouton {
+                    width: 34px;
+                    discret: true;
+                    icone: @image-url("icones/actions/fermer.svg");
+                    nom: @tr("Fermer");
+                    clicked => {
+                        root.fermer();
+                    }
+                }
+
+                Section {
+                    vertical-alignment: center;
+                    text: root.titre;
+                    overflow: elide;
+                }
+
+                if !Theme.rtl: Bouton {
+                    width: 34px;
+                    discret: true;
+                    icone: @image-url("icones/actions/fermer.svg");
+                    nom: @tr("Fermer");
+                    clicked => {
+                        root.fermer();
+                    }
+                }
+            }
+
+            @children
+        }
+    }
+}
+
+// Choix parmi quelques réponses côte à côte, sur une piste : l'onglet choisi prend le blanc
+// de la page. `etire` : les cases se partagent toute la largeur.
+export component Segments inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    in property <bool> etire: false;
+    callback selected(int);
+
+    function choisir(rang: int) {
+        if (root.enabled && rang >= 0 && rang < root.model.length && rang != root.current-index) {
+            root.current-index = rang;
+            root.selected(rang);
+        }
+    }
+
+    height: 34px;
+    horizontal-stretch: root.etire ? 1 : 0;
+    vertical-stretch: 0;
+    border-radius: 9px;
+    background: Theme.doux;
+    forward-focus: clavier;
+
+    Rectangle {
+        border-radius: 9px;
+        border-width: 2px;
+        border-color: Theme.focus;
+        visible: clavier.has-focus && clavier.au-clavier;
+    }
+
+    clavier := FocusScope {
+        property <bool> au-clavier;
+        enabled: root.enabled;
+        focus-gained(raison) => {
+            self.au-clavier = raison == FocusReason.tab-navigation;
+        }
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) {
+                root.choisir(root.current-index + (Theme.rtl ? 1 : -1));
+                return accept;
+            }
+            if (e.text == Key.RightArrow) {
+                root.choisir(root.current-index + (Theme.rtl ? -1 : 1));
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rangee {
+        padding: 3px;
+        spacing: 2px;
+
+        for texte[r] in root.model: Rectangle {
+            property <bool> actif: r == root.current-index;
+            horizontal-stretch: 1;
+            min-width: root.etire ? 0px : mot.preferred-width + 24px;
+            preferred-width: mot.preferred-width + 24px;
+            height: 28px;
+            border-radius: 7px;
+            background: self.actif ? Theme.posee : Theme.posee.with-alpha(0);
+            animate background { duration: Affichage.duree; easing: ease-out; }
+            accessible-role: tab;
+            accessible-label: texte;
+            accessible-checkable: true;
+            accessible-checked: self.actif;
+            accessible-action-default => {
+                root.choisir(r);
+            }
+
+            mot := Text {
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: texte;
+                font-weight: parent.actif ? 500 : 400;
+                color: !root.enabled ? Theme.texte-desactive : parent.actif || touche.has-hover ? Theme.texte : Theme.texte-secondaire;
+                animate color { duration: Affichage.duree; }
+                overflow: elide;
+            }
+
+            touche := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.choisir(r);
+                }
+            }
+        }
+    }
+}
+
+// Panneau sur fond très clair : totaux, règlement, informations à côté d'une fiche.
+export component Panneau inherits Rectangle {
+    in property <string> titre;
+    background: Theme.surface;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.bordure;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        if root.titre != "": Section {
+            text: root.titre;
+        }
+
+        @children
+    }
+}
+
+// Ligne d'un panneau : libellé et valeur sur les deux bords.
+export component Paire inherits Rangee {
+    in property <string> libelle;
+    in property <string> valeur;
+    in property <bool> fort;
+    in property <color> couleur: Theme.texte;
+    spacing: 12px;
+    vertical-stretch: 0;
+
+    Text {
+        horizontal-stretch: 1;
+        horizontal-alignment: Theme.debut;
+        vertical-alignment: center;
+        text: root.libelle;
+        color: root.fort ? Theme.texte : Theme.texte-secondaire;
+        font-size: root.fort ? 15px : 13px;
+        font-weight: root.fort ? 700 : 400;
+        overflow: elide;
+    }
+
+    Text {
+        horizontal-alignment: Theme.fin;
+        vertical-alignment: center;
+        text: root.valeur;
+        color: root.couleur;
+        font-size: root.fort ? 17px : 13px;
+        font-weight: root.fort ? 700 : 500;
+    }
+}
+
+// Entrée d'un menu d'actions : icône et libellé.
+export component EntreeAction inherits Rectangle {
+    in property <string> text;
+    in property <image> icone;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 34px;
+    min-width: libelle-action.preferred-width + 54px;
+    border-radius: Theme.rayon-petit;
+    background: zone.pressed ? Theme.doux-survol : zone.has-hover ? Theme.doux : transparent;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Image {
+        x: Theme.rtl ? parent.width - 28px : 10px;
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: !root.enabled ? Theme.texte-desactive : root.danger ? Theme.erreur : Theme.texte-secondaire;
+    }
+
+    libelle-action := Text {
+        x: Theme.rtl ? 10px : 38px;
+        width: parent.width - 48px;
+        height: parent.height;
+        horizontal-alignment: Theme.debut;
+        vertical-alignment: center;
+        text: root.text;
+        color: !root.enabled ? Theme.texte-desactive : root.danger ? Theme.erreur : Theme.texte;
+        overflow: elide;
+    }
+
+    zone := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Filet entre deux groupes d'un menu.
+export component SeparateurMenu inherits Rectangle {
+    height: 9px;
+
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+}
+
+// Onglets d'une page, calés au début. L'écran montre la partie choisie.
+export component Onglets inherits Rangee {
+    in property <[string]> titres;
+    in-out property <int> courant: 0;
+    alignment: start;
+    vertical-stretch: 0;
+
+    Segments {
+        model: root.titres;
+        current-index <=> root.courant;
+    }
+}
+
+// Avancement connu, de 0 à 1.
+export component Jauge inherits Rectangle {
+    in property <float> part;
+    height: 6px;
+    vertical-stretch: 0;
+    border-radius: 3px;
+    background: Theme.doux;
+
+    Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        width: max(6px, parent.width * clamp(root.part, 0, 1));
+        border-radius: 3px;
+        background: Theme.accent;
+        animate width { duration: Affichage.duree; easing: ease-out; }
+    }
+}
+
+// Travail en cours sans durée connue : un trait qui va et vient, immobile si les
+// animations sont coupées.
+export component TraitAttente inherits HorizontalLayout {
+    alignment: center;
+
+    Rectangle {
+        width: 168px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.doux-presse;
+
+        Rectangle {
+            property <float> place: Affichage.duree > 0ms ? 0.5 - 0.5 * cos(mod(animation-tick(), 1800ms) / 1800ms * 360deg) : 0.5;
+            x: (parent.width - self.width) * self.place;
+            width: 56px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.accent;
+        }
+    }
+}

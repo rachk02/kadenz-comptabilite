@@ -1,0 +1,129 @@
+// Barre de la fenêtre, à la place de celle de Windows (barre_fenetre.rs) : boutons
+// Réduire, Agrandir et Fermer, et bande qui sert à déplacer la fenêtre.
+
+import { Affichage, Theme } from "composants.slint";
+
+export global BarreFenetreApi {
+    // Faux là où la fenêtre garde sa barre d'origine (hors de Windows).
+    in property <bool> active: false;
+    in property <bool> agrandie;
+    // Survol du bouton Agrandir, tenu par Windows pour proposer ses dispositions.
+    in property <bool> survol-agrandir;
+    // Hauteur de la bande et largeur prise par les boutons, du côté droit (gauche de droite à gauche).
+    out property <length> hauteur: root.active ? 40px : 0px;
+    out property <length> largeur-boutons: root.active ? 142px : 0px;
+
+    callback reduire();
+    callback agrandir();
+    callback fermer();
+    // Appui sur la bande : la fenêtre suit la souris ; deux appuis l'agrandissent.
+    callback saisir();
+    // Clic droit sur la bande : menu de la fenêtre.
+    callback menu();
+    // Boutons à gauche : langue qui se lit de droite à gauche.
+    callback a-gauche(bool);
+}
+
+// Bande à poser derrière le contenu du haut de la fenêtre : ce qui se clique garde ses clics.
+export component BandeFenetre inherits TouchArea {
+    height: BarreFenetreApi.hauteur;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+            BarreFenetreApi.saisir();
+        }
+        if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+            BarreFenetreApi.menu();
+        }
+    }
+}
+
+component BoutonFenetre inherits Rectangle {
+    in property <image> icone;
+    in property <string> libelle;
+    in property <bool> fermeture;
+    // Bouton posé sur un panneau sombre de la marque.
+    in property <bool> sur-sombre;
+    in property <bool> survol-force;
+    property <bool> survol: zone.has-hover || root.survol-force;
+    callback clique();
+
+    width: 40px;
+    height: 28px;
+    border-radius: 7px;
+    background: root.fermeture ? (zone.pressed ? #c50f1f : root.survol ? #e81123 : #e8112300)
+        : root.sur-sombre || Theme.sombre ? (zone.pressed ? #ffffff2b : root.survol ? #ffffff1c : #ffffff00)
+        : zone.pressed ? #00000021 : root.survol ? #00000014 : #00000000;
+    animate background {
+        duration: Affichage.duree;
+        easing: ease-out;
+    }
+
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    Image {
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: (root.fermeture && root.survol) || root.sur-sombre ? #ffffff : Theme.texte;
+    }
+
+    zone := TouchArea {
+        clicked => {
+            root.clique();
+        }
+    }
+}
+
+export component BoutonsFenetre inherits Rectangle {
+    in property <bool> sur-sombre;
+    property <bool> a-gauche: Theme.rtl;
+
+    width: BarreFenetreApi.largeur-boutons;
+    height: BarreFenetreApi.hauteur;
+
+    changed a-gauche => {
+        BarreFenetreApi.a-gauche(root.a-gauche);
+    }
+    init => {
+        BarreFenetreApi.a-gauche(root.a-gauche);
+    }
+
+    BoutonFenetre {
+        x: root.a-gauche ? 90px : root.width - 130px;
+        y: 6px;
+        icone: @image-url("icones/fenetre/reduire.svg");
+        libelle: @tr("Réduire");
+        sur-sombre: root.sur-sombre;
+        clique => {
+            BarreFenetreApi.reduire();
+        }
+    }
+
+    BoutonFenetre {
+        x: root.a-gauche ? 48px : root.width - 88px;
+        y: 6px;
+        icone: BarreFenetreApi.agrandie ? @image-url("icones/fenetre/restaurer.svg") : @image-url("icones/fenetre/agrandir.svg");
+        libelle: BarreFenetreApi.agrandie ? @tr("Rétablir la taille") : @tr("Agrandir");
+        sur-sombre: root.sur-sombre;
+        survol-force: BarreFenetreApi.survol-agrandir;
+        clique => {
+            BarreFenetreApi.agrandir();
+        }
+    }
+
+    BoutonFenetre {
+        x: root.a-gauche ? 6px : root.width - 46px;
+        y: 6px;
+        icone: @image-url("icones/fenetre/fermer.svg");
+        libelle: @tr("Fermer");
+        fermeture: true;
+        sur-sombre: root.sur-sombre;
+        clique => {
+            BarreFenetreApi.fermer();
+        }
+    }
+}

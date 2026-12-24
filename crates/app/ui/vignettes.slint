@@ -1,0 +1,183 @@
+// Choix illustrés des Paramètres et du premier lancement : une petite maquette de la
+// fenêtre, un contour et une coche.
+import { Affichage, Theme } from "composants.slint";
+
+// Choix illustré, comme dans Yorg : une petite maquette, un contour et une coche quand il
+// est choisi, son nom dessous. La maquette est l'enfant.
+export component Vignette inherits Rectangle {
+    in property <string> nom;
+    in property <bool> choisie;
+    callback clique();
+
+    width: 124px;
+    height: 108px;
+    forward-focus: clavier;
+
+    accessible-role: button;
+    accessible-label: root.nom;
+    accessible-checkable: true;
+    accessible-checked: root.choisie;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    Rectangle {
+        y: 0px;
+        height: 78px;
+
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            border-radius: 6px;
+            clip: true;
+
+            @children
+        }
+
+        Rectangle {
+            border-radius: 10px;
+            border-width: root.choisie || clavier.has-focus ? 2px : 1px;
+            border-color: root.choisie || clavier.has-focus ? Theme.accent : zone.has-hover ? Theme.bordure-champ : Theme.contour;
+            animate border-color { duration: Affichage.duree; }
+        }
+    }
+
+    HorizontalLayout {
+        y: 84px;
+        height: 20px;
+        alignment: center;
+        spacing: 4px;
+
+        if root.choisie: VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: 16px;
+                height: 16px;
+                source: @image-url("icones/actions/valider.svg");
+                colorize: Theme.texte;
+            }
+        }
+
+        Text {
+            vertical-alignment: center;
+            text: root.nom;
+            font-size: 12px;
+            font-weight: root.choisie ? 500 : 400;
+            color: root.choisie ? Theme.texte : Theme.texte-secondaire;
+        }
+    }
+
+    clavier := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.clique();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clique();
+        }
+    }
+}
+
+// Deux traits de texte d'une maquette.
+export component Traits inherits Rectangle {
+    in property <color> encre;
+    width: 40px;
+    height: 12px;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 40px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.encre;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 8px;
+        width: 26px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.encre;
+    }
+}
+
+// Maquette de la fenêtre : menu en haut ou sur le côté.
+export component MaquetteNavigation inherits Rectangle {
+    in property <bool> barre;
+    background: Theme.cadre;
+
+    if root.barre: Traits {
+        x: Theme.rtl ? parent.width - 28px : 8px;
+        y: 12px;
+        width: 20px;
+        encre: Theme.piste;
+    }
+
+    if !root.barre: Rectangle {
+        x: 8px;
+        y: 6px;
+        width: 54px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.piste;
+    }
+
+    Rectangle {
+        x: root.barre && !Theme.rtl ? 36px : 4px;
+        y: root.barre ? 4px : 16px;
+        width: parent.width - (root.barre ? 40px : 8px);
+        height: parent.height - self.y - 4px;
+        border-radius: 4px;
+        background: Theme.fond;
+
+        Traits {
+            x: Theme.rtl ? parent.width - self.width - 8px : 8px;
+            y: 9px;
+            encre: Theme.piste;
+        }
+    }
+}
+
+// Moitié d'une maquette de mode : cadre, page et texte aux couleurs fixes du mode.
+export component MaquetteMode inherits Rectangle {
+    in property <bool> sombre;
+    in property <int> palette: Theme.palette;
+    in property <length> decale: 0px;
+    background: root.sombre ? Theme.cadre-sombre(Theme.couleur) : Theme.cadre-clair(Theme.couleur);
+    clip: true;
+
+    Rectangle {
+        x: 30px - root.decale;
+        y: 6px;
+        width: 82px;
+        height: parent.height - 10px;
+        border-radius: 4px;
+        background: root.sombre ? Theme.fond-de(root.palette) : Theme.fond-clair;
+
+        Traits {
+            x: 8px;
+            y: 9px;
+            encre: root.sombre ? Theme.accent-de(root.palette) : Theme.accent-clair;
+        }
+    }
+
+    Traits {
+        x: 7px - root.decale;
+        y: 12px;
+        width: 16px;
+        encre: root.sombre ? #ffffff2e : #0000001f;
+        clip: true;
+    }
+}
