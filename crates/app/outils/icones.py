@@ -7,7 +7,9 @@ reste de l'icone suit par interpolation. Une icone de menu a aussi sa version ac
 meme trace, dont les formes fermees sont legerement remplies.
 
 Copie de scripts/icones.py de Kadenz (docs/origine-kadenz.md) : liste reduite aux icones
-de cette application, et licence prise dans package/LICENSE.md.
+de cette application, et licence prise dans package/LICENSE.md. Les icones des rubriques
+communes avec Kadenz (tableau-de-bord, parametres, tiers, etat/relie) sont ses fichiers,
+copies tels quels : elles ne sont pas produites ici.
 
 Usage, depuis la racine du depot : python crates/app/outils/icones.py
 """
@@ -17,11 +19,9 @@ ARCHIVE = "https://registry.npmjs.org/@hugeicons/core-free-icons/-/core-free-ico
 SORTIE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "icones") + "/"
 ICONES = dict(l.split("=") for l in """actions/barre=SidebarLeft actions/precedent=ArrowLeft02 actions/suivant=ArrowRight02
 actions/valider=Tick02 actions/bas=ArrowDown01 actions/fermer=Cancel01 actions/actualiser=Refresh
-menu/tableau-de-bord=DashboardSquare01 menu/saisir-ecriture=PencilEdit02 menu/brouillard=NoteEdit menu/modeles=Copy01
-menu/journaux=Book02 menu/grand-livre=BookOpen01 menu/balance=BalanceScale menu/clients=ContactBook menu/fournisseurs=Store01
-menu/lettrage=Link01 menu/rapprochement=Bank menu/periodes=CalendarLock01 menu/inventaire=ClipboardCheck menu/exercice=Calendar03
-menu/bilan=LayoutTable01 menu/resultat=ChartHistogram menu/flux-tresorerie=Exchange01 menu/notes-annexes=File02 menu/tva=Percent
-menu/plan-comptes=HierarchySquare01 menu/parametres=Settings01 menu/navigation=SidebarLeft menu/a-propos=InformationCircle""".split())
+menu/saisir-ecriture=PencilEdit02 menu/brouillard=NoteEdit menu/journaux=Book02 menu/grand-livre=BookOpen01
+menu/balance=BalanceScale menu/plan-comptes=HierarchySquare01 menu/lettrage=Link01 menu/banque=Bank menu/cloture=CalendarLock01
+menu/etats-financiers=LayoutTable01 menu/tva=Percent menu/navigation=SidebarLeft menu/a-propos=InformationCircle""".split())
 K = 18 / 24
 
 def chemin(d):

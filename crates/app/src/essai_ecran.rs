@@ -6,9 +6,15 @@
 //! ligne, au fur et à mesure qu'elles y sont ajoutées, et range ses images PNG.
 //! Actions : `taille L H`, `attendre MS`, `survol X Y`, `clic X Y`, `double X Y`,
 //! `appui X Y`, `relache X Y`, `molette X Y DY`, `texte ...`, `touche NOM`,
-//! `ctrl LETTRE`, `image NOM`, `fin`.
+//! `ctrl LETTRE`, `image NOM`, `rafale NOM ACTION ...`, `fin`.
+//!
+//! `rafale` joue l'action puis prend six images, vers 0, 40, 80, 120, 160 et 240 ms ;
+//! `images.txt` note l'heure réelle de chacune. Tout dessin de plus de 33 ms est noté
+//! dans `lentes.txt`, avec le geste en cours.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +51,42 @@ struct Pilote {
     depart: Instant,
     boucle: Boucle,
     dossier: PathBuf,
+    /// Dernier ordre lu, pour situer un dessin lent.
+    geste: RefCell<String>,
+}
+
+/// Instants des images d'une rafale, en millisecondes après le geste.
+const RAFALE: [u64; 6] = [0, 40, 80, 120, 160, 240];
+
+/// Au-delà, un dessin est signalé (06-COMPORTEMENT.md, partie 2).
+const DESSIN_LENT: Duration = Duration::from_millis(33);
+
+/// Pendant un essai : pied du menu fictif et, avec `COMPTA_ESSAI_PAGE`, page de
+/// départ (nom de la page dans navigation.slint).
+pub(crate) fn preparer(fenetre: &crate::FenetrePrincipale) {
+    use crate::Page;
+    use slint::ComponentHandle;
+
+    let pied = fenetre.global::<crate::Pied>();
+    pied.set_utilisateur("Utilisateur d'essai (Administrateur)".into());
+    pied.set_etat_donnees("Données enregistrées".into());
+    let page = match std::env::var("COMPTA_ESSAI_PAGE").as_deref() {
+        Ok("saisir-ecriture") => Page::SaisirEcriture,
+        Ok("brouillard") => Page::Brouillard,
+        Ok("journaux") => Page::Journaux,
+        Ok("grand-livre") => Page::GrandLivre,
+        Ok("balance") => Page::Balance,
+        Ok("plan-comptes") => Page::PlanComptes,
+        Ok("tiers") => Page::Tiers,
+        Ok("lettrage") => Page::Lettrage,
+        Ok("banque") => Page::Banque,
+        Ok("cloture") => Page::Cloture,
+        Ok("etats-financiers") => Page::EtatsFinanciers,
+        Ok("tva") => Page::Tva,
+        Ok("parametres") => Page::Parametres,
+        _ => Page::TableauDeBord,
+    };
+    fenetre.set_page(page);
 }
 
 /// Installe le pilote si `COMPTA_ESSAI_PILOTE` est posé ; vrai s'il l'est.
@@ -59,6 +101,7 @@ pub(crate) fn installer() -> bool {
         depart: Instant::now(),
         boucle: Boucle::default(),
         dossier,
+        geste: RefCell::default(),
     }))
     .is_ok()
 }
@@ -109,10 +152,64 @@ impl Pilote {
         let taille = self.fenetre.size();
         let mut image =
             vec![slint::Rgb8Pixel::default(); taille.width as usize * taille.height as usize];
-        self.fenetre.draw_if_needed(|rendu| {
+        let debut = Instant::now();
+        let dessinee = self.fenetre.draw_if_needed(|rendu| {
             rendu.render(&mut image, taille.width as usize);
         });
+        let duree = debut.elapsed();
+        if dessinee && duree > DESSIN_LENT {
+            self.noter(
+                "lentes.txt",
+                &format!("{} ms : {}", duree.as_millis(), self.geste.borrow()),
+            );
+        }
         image
+    }
+
+    fn noter(&self, fichier: &str, ligne: &str) {
+        let ouverture = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dossier.join(fichier));
+        if let Ok(mut f) = ouverture {
+            let _ = writeln!(f, "{ligne}");
+        }
+    }
+
+    /// Image entière de l'instant, animations avancées.
+    fn saisir_image(&self) -> (PhysicalSize, Vec<slint::Rgb8Pixel>) {
+        slint::platform::update_timers_and_animations();
+        self.fenetre.request_redraw();
+        (self.fenetre.size(), self.dessiner())
+    }
+
+    fn enregistrer(&self, nom: &str, taille: PhysicalSize, image: &[slint::Rgb8Pixel]) {
+        let chemin = self.dossier.join(nom).with_extension("png");
+        if let Err(e) = ecrire_png(&chemin, taille, image) {
+            crate::donnees::consigner_erreur(&format!("Image d'essai : {e}"));
+        }
+    }
+
+    /// Joue l'action puis prend les images de la rafale, écrites après coup pour ne
+    /// pas décaler les instants.
+    fn rafale(&self, nom: &str, action: &str) {
+        self.executer(action);
+        let depart = Instant::now();
+        let mut images = Vec::new();
+        for instant in RAFALE {
+            while depart.elapsed() < Duration::from_millis(instant) {
+                slint::platform::update_timers_and_animations();
+                self.dessiner();
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            let reel = depart.elapsed().as_millis();
+            images.push((instant, reel, self.saisir_image()));
+        }
+        for (instant, reel, (taille, image)) in images {
+            let fichier = format!("{nom}-{instant:03}");
+            self.noter("images.txt", &format!("{fichier} {reel} ms"));
+            self.enregistrer(&fichier, taille, &image);
+        }
     }
 
     fn evenement(&self, e: WindowEvent) {
@@ -129,6 +226,9 @@ impl Pilote {
     /// Exécute une action ; rend le délai avant la suivante.
     fn executer(&self, ligne: &str) -> Duration {
         let (action, reste) = ligne.split_once(' ').unwrap_or((ligne, ""));
+        if action != "attendre" {
+            *self.geste.borrow_mut() = ligne.to_string();
+        }
         let n: Vec<f32> = reste
             .split_whitespace()
             .filter_map(|v| v.parse().ok())
@@ -199,13 +299,12 @@ impl Pilote {
                 self.touche(touche.into());
             }
             "image" => {
-                self.fenetre.request_redraw();
-                let taille = self.fenetre.size();
-                let image = self.dessiner();
-                let chemin = self.dossier.join(reste).with_extension("png");
-                if let Err(e) = ecrire_png(&chemin, taille, &image) {
-                    crate::donnees::consigner_erreur(&format!("Image d'essai : {e}"));
-                }
+                let (taille, image) = self.saisir_image();
+                self.enregistrer(reste, taille, &image);
+            }
+            "rafale" => {
+                let (nom, suite) = reste.split_once(' ').unwrap_or((reste, ""));
+                self.rafale(nom, suite);
             }
             "fin" => self.boucle.arret.store(true, Ordering::SeqCst),
             _ => {}

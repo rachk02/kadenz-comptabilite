@@ -75,7 +75,7 @@ component PastilleCouleur inherits Rectangle {
         // Le cadre tout autour, le bouton principal au milieu.
         background: Theme.sombre ? Theme.cadre-sombre(root.rang) : Theme.cadre-clair(root.rang);
         border-width: 1px;
-        border-color: Theme.sombre ? #ffffff24 : #00000018;
+        border-color: Theme.filet-pastille;
 
         Rectangle {
             width: 20px;
@@ -97,7 +97,7 @@ component PastilleCouleur inherits Rectangle {
         width: parent.width;
         horizontal-alignment: center;
         text: root.nom;
-        font-size: 12px;
+        font-size: Theme.taille-petite;
         color: root.choisie ? Theme.texte : Theme.texte-secondaire;
         overflow: elide;
     }
@@ -324,7 +324,7 @@ component PageAPropos inherits CorpsReglage {
                 horizontal-alignment: Theme.debut;
                 text: Produit.nom;
                 font-family: Theme.police-titre;
-                font-size: 20px;
+                font-size: Theme.taille-titre;
                 font-weight: 700;
                 color: Theme.texte;
                 wrap: word-wrap;
@@ -333,7 +333,7 @@ component PageAPropos inherits CorpsReglage {
             Text {
                 horizontal-alignment: Theme.debut;
                 text: @tr("Version {}", root.version-logiciel);
-                font-size: 12px;
+                font-size: Theme.taille-petite;
                 color: Theme.texte-secondaire;
             }
         }

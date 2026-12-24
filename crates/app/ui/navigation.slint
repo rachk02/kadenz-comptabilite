@@ -12,23 +12,16 @@ export enum Page {
     tableau-de-bord,
     saisir-ecriture,
     brouillard,
-    modeles,
     journaux,
     grand-livre,
     balance,
-    clients,
-    fournisseurs,
-    lettrage,
-    rapprochement,
-    periodes,
-    inventaire,
-    exercice,
-    bilan,
-    resultat,
-    flux-tresorerie,
-    notes-annexes,
-    tva,
     plan-comptes,
+    tiers,
+    lettrage,
+    banque,
+    cloture,
+    etats-financiers,
+    tva,
     parametres,
 }
 
@@ -40,12 +33,10 @@ export struct GroupeMenu {
 // Rubriques du menu, rangées par groupe.
 export global Menu {
     out property <[GroupeMenu]> groupes: [
-        { libelle: @tr("Saisie"), pages: [Page.saisir-ecriture, Page.brouillard, Page.modeles] },
-        { libelle: @tr("Livres"), pages: [Page.journaux, Page.grand-livre, Page.balance] },
-        { libelle: @tr("Tiers"), pages: [Page.clients, Page.fournisseurs, Page.lettrage] },
-        { libelle: @tr("Banque"), pages: [Page.rapprochement] },
-        { libelle: @tr("Clôture"), pages: [Page.periodes, Page.inventaire, Page.exercice] },
-        { libelle: @tr("États"), pages: [Page.bilan, Page.resultat, Page.flux-tresorerie, Page.notes-annexes, Page.tva] },
+        { libelle: @tr("Saisie"), pages: [Page.saisir-ecriture, Page.brouillard] },
+        { libelle: @tr("Livres"), pages: [Page.journaux, Page.grand-livre, Page.balance, Page.plan-comptes] },
+        { libelle: @tr("Suivi"), pages: [Page.tiers, Page.lettrage, Page.banque] },
+        { libelle: @tr("Fin de période"), pages: [Page.cloture, Page.etats-financiers, Page.tva] },
     ];
 }
 
@@ -55,23 +46,16 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @tr("Tableau de bord"); }
         if (p == Page.saisir-ecriture) { return @tr("Saisir une écriture"); }
         if (p == Page.brouillard) { return @tr("Brouillard"); }
-        if (p == Page.modeles) { return @tr("Modèles"); }
         if (p == Page.journaux) { return @tr("Journaux"); }
         if (p == Page.grand-livre) { return @tr("Grand-livre"); }
         if (p == Page.balance) { return @tr("Balance"); }
-        if (p == Page.clients) { return @tr("Clients"); }
-        if (p == Page.fournisseurs) { return @tr("Fournisseurs"); }
-        if (p == Page.lettrage) { return @tr("Lettrage"); }
-        if (p == Page.rapprochement) { return @tr("Rapprochement"); }
-        if (p == Page.periodes) { return @tr("Périodes"); }
-        if (p == Page.inventaire) { return @tr("Inventaire"); }
-        if (p == Page.exercice) { return @tr("Exercice"); }
-        if (p == Page.bilan) { return @tr("Bilan"); }
-        if (p == Page.resultat) { return @tr("Compte de résultat"); }
-        if (p == Page.flux-tresorerie) { return @tr("Flux de trésorerie"); }
-        if (p == Page.notes-annexes) { return @tr("Notes annexes"); }
-        if (p == Page.tva) { return @tr("TVA"); }
         if (p == Page.plan-comptes) { return @tr("Plan de comptes"); }
+        if (p == Page.tiers) { return @tr("Tiers"); }
+        if (p == Page.lettrage) { return @tr("Lettrage"); }
+        if (p == Page.banque) { return @tr("Banque"); }
+        if (p == Page.cloture) { return @tr("Clôture"); }
+        if (p == Page.etats-financiers) { return @tr("États financiers"); }
+        if (p == Page.tva) { return @tr("TVA"); }
         return @tr("Paramètres");
     }
 
@@ -79,23 +63,16 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord.svg"); }
         if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture.svg"); }
         if (p == Page.brouillard) { return @image-url("icones/menu/brouillard.svg"); }
-        if (p == Page.modeles) { return @image-url("icones/menu/modeles.svg"); }
         if (p == Page.journaux) { return @image-url("icones/menu/journaux.svg"); }
         if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre.svg"); }
         if (p == Page.balance) { return @image-url("icones/menu/balance.svg"); }
-        if (p == Page.clients) { return @image-url("icones/menu/clients.svg"); }
-        if (p == Page.fournisseurs) { return @image-url("icones/menu/fournisseurs.svg"); }
-        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage.svg"); }
-        if (p == Page.rapprochement) { return @image-url("icones/menu/rapprochement.svg"); }
-        if (p == Page.periodes) { return @image-url("icones/menu/periodes.svg"); }
-        if (p == Page.inventaire) { return @image-url("icones/menu/inventaire.svg"); }
-        if (p == Page.exercice) { return @image-url("icones/menu/exercice.svg"); }
-        if (p == Page.bilan) { return @image-url("icones/menu/bilan.svg"); }
-        if (p == Page.resultat) { return @image-url("icones/menu/resultat.svg"); }
-        if (p == Page.flux-tresorerie) { return @image-url("icones/menu/flux-tresorerie.svg"); }
-        if (p == Page.notes-annexes) { return @image-url("icones/menu/notes-annexes.svg"); }
-        if (p == Page.tva) { return @image-url("icones/menu/tva.svg"); }
         if (p == Page.plan-comptes) { return @image-url("icones/menu/plan-comptes.svg"); }
+        if (p == Page.tiers) { return @image-url("icones/menu/tiers.svg"); }
+        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage.svg"); }
+        if (p == Page.banque) { return @image-url("icones/menu/banque.svg"); }
+        if (p == Page.cloture) { return @image-url("icones/menu/cloture.svg"); }
+        if (p == Page.etats-financiers) { return @image-url("icones/menu/etats-financiers.svg"); }
+        if (p == Page.tva) { return @image-url("icones/menu/tva.svg"); }
         return @image-url("icones/menu/parametres.svg");
     }
 
@@ -104,36 +81,43 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord-actif.svg"); }
         if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture-actif.svg"); }
         if (p == Page.brouillard) { return @image-url("icones/menu/brouillard-actif.svg"); }
-        if (p == Page.modeles) { return @image-url("icones/menu/modeles-actif.svg"); }
         if (p == Page.journaux) { return @image-url("icones/menu/journaux-actif.svg"); }
         if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre-actif.svg"); }
         if (p == Page.balance) { return @image-url("icones/menu/balance-actif.svg"); }
-        if (p == Page.clients) { return @image-url("icones/menu/clients-actif.svg"); }
-        if (p == Page.fournisseurs) { return @image-url("icones/menu/fournisseurs-actif.svg"); }
-        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage-actif.svg"); }
-        if (p == Page.rapprochement) { return @image-url("icones/menu/rapprochement-actif.svg"); }
-        if (p == Page.periodes) { return @image-url("icones/menu/periodes-actif.svg"); }
-        if (p == Page.inventaire) { return @image-url("icones/menu/inventaire-actif.svg"); }
-        if (p == Page.exercice) { return @image-url("icones/menu/exercice-actif.svg"); }
-        if (p == Page.bilan) { return @image-url("icones/menu/bilan-actif.svg"); }
-        if (p == Page.resultat) { return @image-url("icones/menu/resultat-actif.svg"); }
-        if (p == Page.flux-tresorerie) { return @image-url("icones/menu/flux-tresorerie-actif.svg"); }
-        if (p == Page.notes-annexes) { return @image-url("icones/menu/notes-annexes-actif.svg"); }
-        if (p == Page.tva) { return @image-url("icones/menu/tva-actif.svg"); }
         if (p == Page.plan-comptes) { return @image-url("icones/menu/plan-comptes-actif.svg"); }
+        if (p == Page.tiers) { return @image-url("icones/menu/tiers-actif.svg"); }
+        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage-actif.svg"); }
+        if (p == Page.banque) { return @image-url("icones/menu/banque-actif.svg"); }
+        if (p == Page.cloture) { return @image-url("icones/menu/cloture-actif.svg"); }
+        if (p == Page.etats-financiers) { return @image-url("icones/menu/etats-financiers-actif.svg"); }
+        if (p == Page.tva) { return @image-url("icones/menu/tva-actif.svg"); }
         return @image-url("icones/menu/parametres-actif.svg");
+    }
+
+    // Onglets dans la page ; vide pour une page sans onglet.
+    public pure function onglets(p: Page) -> [string] {
+        if (p == Page.saisir-ecriture) { return [@tr("Écriture"), @tr("Modèles")]; }
+        if (p == Page.tiers) { return [@tr("Clients"), @tr("Fournisseurs")]; }
+        if (p == Page.cloture) { return [@tr("Périodes"), @tr("Inventaire"), @tr("Exercice")]; }
+        if (p == Page.etats-financiers) { return [@tr("Bilan"), @tr("Compte de résultat"), @tr("Flux de trésorerie"), @tr("Notes annexes")]; }
+        return [];
     }
 
     // Rang du groupe d'une page dans Menu.groupes ; -1 hors groupe.
     public pure function groupe(p: Page) -> int {
-        if (p == Page.saisir-ecriture || p == Page.brouillard || p == Page.modeles) { return 0; }
-        if (p == Page.journaux || p == Page.grand-livre || p == Page.balance) { return 1; }
-        if (p == Page.clients || p == Page.fournisseurs || p == Page.lettrage) { return 2; }
-        if (p == Page.rapprochement) { return 3; }
-        if (p == Page.periodes || p == Page.inventaire || p == Page.exercice) { return 4; }
-        if (p == Page.bilan || p == Page.resultat || p == Page.flux-tresorerie || p == Page.notes-annexes || p == Page.tva) { return 5; }
+        if (p == Page.saisir-ecriture || p == Page.brouillard) { return 0; }
+        if (p == Page.journaux || p == Page.grand-livre || p == Page.balance || p == Page.plan-comptes) { return 1; }
+        if (p == Page.tiers || p == Page.lettrage || p == Page.banque) { return 2; }
+        if (p == Page.cloture || p == Page.etats-financiers || p == Page.tva) { return 3; }
         return -1;
     }
+}
+
+// Pied du menu, comme dans Kadenz : nom de l'utilisateur et état des données. Une
+// ligne vide ne s'affiche pas : ni comptes ni données comptables à ce jour.
+export global Pied {
+    in property <string> utilisateur;
+    in property <string> etat-donnees;
 }
 
 // Infobulle commune, dessinée au-dessus de tout par la fenêtre (InfobulleFenetre).
@@ -162,7 +146,7 @@ export component InfobulleFenetre inherits Rectangle {
     etiquette := Text {
         text: Infobulle.texte;
         color: Theme.texte;
-        font-size: 12px;
+        font-size: Theme.taille-petite;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -241,7 +225,7 @@ component Legende inherits VerticalLayout {
     Text {
         horizontal-alignment: Theme.debut;
         text: root.text;
-        font-size: 12px;
+        font-size: Theme.taille-petite;
         font-weight: 500;
         color: Theme.texte-secondaire;
     }
@@ -288,18 +272,6 @@ component ListeMenu inherits VerticalLayout {
             }
         }
     }
-
-    Rectangle {
-        height: 12px;
-    }
-
-    EntreeMenu {
-        cible: Page.plan-comptes;
-        page: root.page;
-        clique => {
-            root.choisi(Page.plan-comptes);
-        }
-    }
 }
 
 // Contenu de la barre latérale, épinglée ou flottante : marque et bouton de repli en
@@ -341,7 +313,7 @@ export component ContenuBarre inherits VerticalLayout {
             vertical-alignment: center;
             text: root.nom;
             font-family: Theme.police-titre;
-            font-size: 14px;
+            font-size: Theme.taille-nom;
             font-weight: 700;
             color: Theme.texte;
             overflow: elide;
@@ -351,17 +323,24 @@ export component ContenuBarre inherits VerticalLayout {
     // Fenêtre basse : le menu défile, et sa barre de défilement, très fine, passe
     // inaperçue. Tant que des entrées restent cachées en bas, un fondu et une flèche
     // le signalent ; un clic sur la flèche descend d'une page.
-    Rectangle {
+    zone-menu := Rectangle {
         vertical-stretch: 1;
 
+        // La zone qui défile déborde dans la marge droite de la barre latérale : sa
+        // barre de défilement reste hors de la pastille de l'entrée choisie.
         // Hauteur du contenu donnée d'après la hauteur voulue du menu, sans compter
         // sur celle que Slint déduit : la flèche et le défilement s'y fient.
         defile := ScrollView {
-            width: 100%;
+            x: 0px;
+            width: parent.width + 10px;
             height: 100%;
+            content-width: self.visible-width;
             content-height: max(self.visible-height, menu.preferred-height);
 
             menu := ListeMenu {
+                x: 0px;
+                // Menu trop haut : la barre survolée prend 14 px, les entrées en cèdent 4.
+                width: zone-menu.width - (self.preferred-height > defile.visible-height ? 4px : 0px);
                 page: root.page;
                 choisi(p) => {
                     root.choisi(p);
@@ -415,6 +394,46 @@ export component ContenuBarre inherits VerticalLayout {
             root.choisi(Page.parametres);
         }
     }
+
+    if Pied.utilisateur != "": HorizontalLayout {
+        padding-top: 4px;
+        padding-left: 10px;
+        padding-right: 10px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            vertical-alignment: center;
+            text: Pied.utilisateur;
+            font-size: Theme.taille-petite;
+            color: Theme.texte;
+            overflow: elide;
+        }
+    }
+
+    if Pied.etat-donnees != "": HorizontalLayout {
+        height: 34px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        PileCentree {
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icones/etat/relie.svg");
+                colorize: Theme.texte-secondaire;
+            }
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            vertical-alignment: center;
+            text: Pied.etat-donnees;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            overflow: elide;
+        }
+    }
 }
 
 // Panneau flottant de la barre repliée : détaché du bord, avec ombre.
@@ -438,7 +457,7 @@ export component PanneauFlottant inherits Rectangle {
     border-color: Theme.bordure;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
-    drop-shadow-color: #0f172a38;
+    drop-shadow-color: Theme.ombre-panneau;
 
     // En retrait des coins arrondis.
     Grain {
@@ -479,7 +498,7 @@ component GroupeBandeau inherits Rectangle {
         text: root.libelle;
         color: root.actif || zone.has-hover ? Theme.texte : Theme.texte-secondaire;
         font-weight: root.actif ? 500 : 400;
-        font-size: 14px;
+        font-size: Theme.taille-menu;
         vertical-alignment: center;
     }
 
@@ -521,7 +540,7 @@ component GroupeBandeau inherits Rectangle {
             border-color: Theme.bordure;
             drop-shadow-blur: 18px;
             drop-shadow-offset-y: 4px;
-            drop-shadow-color: #0f172a30;
+            drop-shadow-color: Theme.ombre-liste;
 
             contenu-groupe := VerticalLayout {
                 padding: 6px;
@@ -541,7 +560,7 @@ component GroupeBandeau inherits Rectangle {
     }
 }
 
-// Entrée directe du bandeau (Tableau de bord, Plan de comptes, Paramètres). Fenêtre
+// Entrée directe du bandeau (Tableau de bord, Paramètres). Fenêtre
 // étroite : l'icône seule, le libellé en infobulle.
 component EntreeBandeau inherits Rectangle {
     in property <Page> cible;
@@ -577,7 +596,7 @@ component EntreeBandeau inherits Rectangle {
         text: root.libelle;
         color: root.actif || zone.has-hover ? Theme.texte : Theme.texte-secondaire;
         font-weight: root.actif ? 500 : 400;
-        font-size: 14px;
+        font-size: Theme.taille-menu;
         vertical-alignment: center;
     }
 
@@ -643,7 +662,7 @@ export component BandeauHaut inherits Rectangle {
                 vertical-alignment: center;
                 text: root.nom;
                 font-family: Theme.police-titre;
-                font-size: 15px;
+                font-size: Theme.taille-nom;
                 font-weight: 700;
                 color: Theme.texte;
             }
@@ -668,15 +687,6 @@ export component BandeauHaut inherits Rectangle {
                 page: root.page;
                 choisi(p) => {
                     root.choisi(p);
-                }
-            }
-
-            EntreeBandeau {
-                cible: Page.plan-comptes;
-                page: root.page;
-                compacte: root.serre;
-                clique => {
-                    root.choisi(Page.plan-comptes);
                 }
             }
         }
