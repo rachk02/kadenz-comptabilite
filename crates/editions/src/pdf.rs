@@ -35,6 +35,8 @@ const MIN_ELASTIQUE: f32 = 110.0;
 /// Au-delà, une colonne de texte (pièce, journal) passe à la ligne.
 const MAX_TEXTE: f32 = 90.0;
 const H_PIED: f32 = 30.0;
+/// Caractères du rappel de compte dans un report.
+const MAX_REPORT: usize = 100;
 
 /// Un tracé d'une page.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,21 +64,21 @@ pub enum Trace {
 }
 
 /// Montant sans symbole : l'unité est dite en tête de page.
-fn montant(edition: &Edition, m: i64, genre: Genre) -> String {
-    let m_absolu = m.unsigned_abs();
+fn montant(m: i128, genre: Genre) -> String {
     let signe = match genre {
         Genre::Solde => "",
         _ if m < 0 => "-",
         _ => "",
     };
-    // `Monnaie::ecrire` écrit « chiffres, espace insécable, symbole ».
-    let ecrit = edition.monnaie.ecrire(compta_domaine::Montant::new(
-        i64::try_from(m_absolu).unwrap_or(i64::MAX),
-    ));
-    let chiffres = ecrit
-        .strip_suffix(edition.monnaie.symbole())
-        .unwrap_or(&ecrit)
-        .trim_end_matches('\u{a0}');
+    // Comme `Monnaie::ecrire` : milliers séparés par une espace insécable.
+    let brut = m.unsigned_abs().to_string();
+    let mut chiffres = String::new();
+    for (i, c) in brut.chars().enumerate() {
+        if i > 0 && (brut.len() - i).is_multiple_of(3) {
+            chiffres.push('\u{a0}');
+        }
+        chiffres.push(c);
+    }
     let suffixe = match genre {
         Genre::Solde if m > 0 => "\u{a0}D",
         Genre::Solde if m < 0 => "\u{a0}C",
@@ -85,12 +87,12 @@ fn montant(edition: &Edition, m: i64, genre: Genre) -> String {
     format!("{signe}{chiffres}{suffixe}")
 }
 
-fn cellule(edition: &Edition, v: &Valeur, genre: Genre) -> String {
+fn cellule(v: &Valeur, genre: Genre) -> String {
     match v {
         Valeur::Vide => String::new(),
         Valeur::Texte(t) => t.clone(),
         Valeur::Date(d) => date(*d),
-        Valeur::Montant(m) => montant(edition, *m, genre),
+        Valeur::Montant(m) => montant(*m, genre),
     }
 }
 
@@ -175,7 +177,7 @@ impl<'a> MiseEnPage<'a> {
     /// tant que les montants ne laissent pas la place.
     fn placer_colonnes(&mut self) {
         let utile = self.largeur - 2.0 * MARGE;
-        let (p, livre, edition) = (self.polices, self.livre, self.edition);
+        let (p, livre) = (self.polices, self.livre);
         let mut largeurs = vec![0.0_f32; livre.colonnes.len()];
         for taille in TAILLES {
             self.taille = taille;
@@ -203,7 +205,7 @@ impl<'a> MiseEnPage<'a> {
                 if let Corps::Detail(cellules) = &r.corps {
                     for (i, v) in cellules.iter().enumerate() {
                         if livre.colonnes[i].pdf {
-                            mesurer(i, &p.texte, &cellule(edition, v, livre.colonnes[i].genre));
+                            mesurer(i, &p.texte, &cellule(v, livre.colonnes[i].genre));
                         }
                     }
                 }
@@ -213,7 +215,7 @@ impl<'a> MiseEnPage<'a> {
                 };
                 for t in total.into_iter().chain(&r.report) {
                     for (i, v) in &t.montants {
-                        mesurer(*i, &p.gras, &montant(edition, *v, livre.colonnes[*i].genre));
+                        mesurer(*i, &p.gras, &montant(*v, livre.colonnes[*i].genre));
                     }
                 }
             }
@@ -333,14 +335,24 @@ impl<'a> MiseEnPage<'a> {
         );
         let numero = format!("Édition n° {} du {}", e.numero, date(e.date));
         bloc(&p.texte, false, 8.0, true, x, l, true, &mut yd, &numero);
-        bloc(&p.gras, true, 9.0, false, x, l, true, &mut yd, e.etat());
+        bloc(
+            &p.gras,
+            true,
+            9.0,
+            false,
+            x,
+            l,
+            true,
+            &mut yd,
+            e.etat(self.livre.debut),
+        );
         y = y.max(yd) + 6.0;
         let periode = format!(
             "Exercice {} (du {} au {}) · période du {} au {} · montants en {}",
             e.exercice.code(),
             date(e.exercice.debut()),
             date(e.exercice.fin()),
-            date(e.debut),
+            date(self.livre.debut),
             date(e.fin),
             e.monnaie.symbole(),
         );
@@ -440,7 +452,7 @@ impl<'a> MiseEnPage<'a> {
             largeur: self.colonnes[*i].1,
             a_droite: true,
             gras: true,
-            lignes: vec![montant(self.edition, *v, self.livre.colonnes[*i].genre)],
+            lignes: vec![montant(*v, self.livre.colonnes[*i].genre)],
         }));
         blocs
     }
@@ -467,7 +479,7 @@ impl<'a> MiseEnPage<'a> {
                 .zip(&self.colonnes)
                 .filter(|((_, c), _)| c.pdf)
                 .map(|((v, c), &(x, largeur))| {
-                    let texte = cellule(self.edition, v, c.genre);
+                    let texte = cellule(v, c.genre);
                     let a_droite = matches!(c.genre, Genre::Montant | Genre::Solde);
                     // Un montant ne se coupe jamais : sa colonne est à sa taille.
                     let lignes = if a_droite {
@@ -489,11 +501,18 @@ impl<'a> MiseEnPage<'a> {
         }
     }
 
+    /// Le report rappelle le compte en abrégé : son intitulé entier est à son
+    /// titre, et un report ne doit pas remplir la page.
     fn libelle_report(report: &Total) -> String {
         if report.libelle.is_empty() {
-            "Report".into()
+            return "Report".into();
+        }
+        let libelle = &report.libelle;
+        if libelle.chars().count() <= MAX_REPORT {
+            format!("Report, {libelle}")
         } else {
-            format!("Report, {}", report.libelle)
+            let debut: String = libelle.chars().take(MAX_REPORT).collect();
+            format!("Report, {debut}… (suite)")
         }
     }
 
@@ -680,6 +699,7 @@ fn tracer(s: &mut Surface, polices: &Polices, trace: &Trace) {
             let police = if *gras { &polices.gras } else { &polices.texte };
             s.set_stroke(None);
             s.set_fill(Some(remplissage(if *gris { SECONDAIRE } else { ENCRE })));
+            let police = police.pour(texte);
             let (glyphes, _) = police.faconner(texte);
             s.draw_glyphs(
                 Point::from_xy(*x, *base),
@@ -734,6 +754,13 @@ pub fn pdf(livre: &Livre, edition: &Edition, polices: &Polices) -> Result<Vec<u8
         let mut page = document.start_page_with(reglages);
         let mut surface = page.surface();
         for trace in m.page(k) {
+            if let Trace::Texte { gras, texte, .. } = &trace {
+                let police = if *gras { &polices.gras } else { &polices.texte };
+                let absents = police.sans_dessin(texte);
+                if !absents.is_empty() {
+                    return Err(Erreur::Caracteres(absents));
+                }
+            }
             tracer(&mut surface, polices, &trace);
         }
         surface.finish();

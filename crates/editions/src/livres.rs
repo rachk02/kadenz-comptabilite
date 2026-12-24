@@ -24,17 +24,21 @@ fn texte(t: impl Into<String>) -> Valeur {
 /// Montant d'un côté d'une ligne : vide de l'autre.
 fn cote(sens: Sens, voulu: Sens, montant: Montant) -> Valeur {
     if sens == voulu {
-        Valeur::Montant(montant.unites())
+        Valeur::Montant(montant.unites().into())
     } else {
         Valeur::Vide
     }
 }
 
-fn total(libelle: impl Into<String>, montants: &[(usize, Montant)]) -> Total {
+fn total(libelle: impl Into<String>, montants: &[(usize, i128)]) -> Total {
     Total {
         libelle: libelle.into(),
-        montants: montants.iter().map(|(c, m)| (*c, m.unites())).collect(),
+        montants: montants.to_vec(),
     }
+}
+
+fn large(montant: Montant) -> i128 {
+    montant.unites().into()
 }
 
 fn controler_date(e: &Edition, d: NaiveDate) -> Result<(), Erreur> {
@@ -79,7 +83,7 @@ pub fn livre_journal<'a>(
     ];
     const DEBIT: usize = 11;
     const CREDIT: usize = 12;
-    let (mut debit, mut credit) = (Montant::ZERO, Montant::ZERO);
+    let (mut debit, mut credit) = (0_i128, 0_i128);
     let mut rangees = Vec::new();
     for e in &ecritures {
         let d = e.donnees();
@@ -120,8 +124,8 @@ pub fn livre_journal<'a>(
             };
             let avant = report(suite, debit, credit);
             match l.sens {
-                Sens::Debit => debit = debit.plus(l.montant)?,
-                Sens::Credit => credit = credit.plus(l.montant)?,
+                Sens::Debit => debit += large(l.montant),
+                Sens::Credit => credit += large(l.montant),
             }
             rangees.push(Rangee {
                 corps: Corps::Detail(vec![
@@ -148,12 +152,13 @@ pub fn livre_journal<'a>(
     rangees.push(Rangee {
         corps: Corps::Total(total(
             "Total du journal",
-            &[(DEBIT, totaux.debit), (CREDIT, totaux.credit)],
+            &[(DEBIT, large(totaux.debit)), (CREDIT, large(totaux.credit))],
         )),
         report: Some(total("", &[(DEBIT, debit), (CREDIT, credit)])),
     });
     Ok(Livre {
         titre: titre.into(),
+        debut: edition.debut,
         paysage: false,
         colonnes,
         rangees,
@@ -186,8 +191,7 @@ pub fn grand_livre(
     const SOLDE: usize = 10;
     let numeros: BTreeSet<&NumeroCompte> = ouverture.0.keys().chain(comptes.keys()).collect();
     let vide = CompteGrandLivre::default();
-    let (mut total_debit, mut total_credit, mut total_solde) =
-        (Montant::ZERO, Montant::ZERO, Montant::ZERO);
+    let (mut total_debit, mut total_credit, mut total_solde) = (0_i128, 0_i128, 0_i128);
     let mut rangees = Vec::new();
     for numero in numeros {
         let compte = comptes.get(numero).unwrap_or(&vide);
@@ -195,7 +199,7 @@ pub fn grand_livre(
         let intitule = edition.intitule(numero);
         let nom = format!("{} {intitule}", numero.as_str());
         let nom = nom.trim_end();
-        let ligne = |date_e, date_v, journal: Valeur, n, piece, libelle, d, c, solde: Montant| {
+        let ligne = |date_e, date_v, journal: Valeur, n, piece, libelle, d, c, solde: i128| {
             Corps::Detail(vec![
                 texte(numero.as_str()),
                 texte(intitule),
@@ -207,7 +211,7 @@ pub fn grand_livre(
                 libelle,
                 d,
                 c,
-                Valeur::Montant(solde.unites()),
+                Valeur::Montant(solde),
             ])
         };
         rangees.push(Rangee {
@@ -224,11 +228,11 @@ pub fn grand_livre(
                 texte("Solde à l'ouverture de la période"),
                 Valeur::Vide,
                 Valeur::Vide,
-                initial,
+                large(initial),
             ),
             report: None,
         });
-        let (mut debit, mut credit, mut solde) = (Montant::ZERO, Montant::ZERO, initial);
+        let (mut debit, mut credit, mut solde) = (0_i128, 0_i128, large(initial));
         let suite = format!("compte {nom} (suite)");
         let report = |debit, credit, solde| {
             Some(total(
@@ -244,12 +248,12 @@ pub fn grand_livre(
             let avant = report(debit, credit, solde);
             match m.sens {
                 Sens::Debit => {
-                    debit = debit.plus(m.montant)?;
-                    solde = solde.plus(m.montant)?;
+                    debit += large(m.montant);
+                    solde += large(m.montant);
                 }
                 Sens::Credit => {
-                    credit = credit.plus(m.montant)?;
-                    solde = solde.moins(m.montant)?;
+                    credit += large(m.montant);
+                    solde -= large(m.montant);
                 }
             }
             rangees.push(Rangee {
@@ -271,16 +275,16 @@ pub fn grand_livre(
             corps: Corps::Total(total(
                 format!("Total du compte {}", numero.as_str()),
                 &[
-                    (DEBIT, compte.cumuls.debit),
-                    (CREDIT, compte.cumuls.credit),
+                    (DEBIT, large(compte.cumuls.debit)),
+                    (CREDIT, large(compte.cumuls.credit)),
                     (SOLDE, solde),
                 ],
             )),
             report: report(debit, credit, solde),
         });
-        total_debit = total_debit.plus(compte.cumuls.debit)?;
-        total_credit = total_credit.plus(compte.cumuls.credit)?;
-        total_solde = total_solde.plus(solde)?;
+        total_debit += large(compte.cumuls.debit);
+        total_credit += large(compte.cumuls.credit);
+        total_solde += solde;
     }
     rangee_vide(&mut rangees, "Aucun compte sur la période.");
     rangees.push(Rangee {
@@ -296,6 +300,7 @@ pub fn grand_livre(
     });
     Ok(Livre {
         titre: "Grand-livre".into(),
+        debut: edition.debut,
         paysage: true,
         colonnes,
         rangees,
@@ -303,17 +308,18 @@ pub fn grand_livre(
 }
 
 /// Débiteur et créditeur d'un solde signé, l'autre côté laissé vide.
-fn cotes(solde: Montant) -> Result<[Valeur; 2], Erreur> {
-    Ok(match solde.unites() {
+fn cotes(solde: Montant) -> [Valeur; 2] {
+    match solde.unites() {
         0 => [Valeur::Vide, Valeur::Vide],
-        s if s > 0 => [Valeur::Montant(s), Valeur::Vide],
-        _ => [Valeur::Vide, Valeur::Montant(solde.oppose()?.unites())],
-    })
+        s if s > 0 => [Valeur::Montant(s.into()), Valeur::Vide],
+        s => [Valeur::Vide, Valeur::Montant(-i128::from(s))],
+    }
 }
 
 /// Balance générale, ou balance des comptes de tiers selon `titre` et la balance
-/// donnée ([`BalanceGenerale::des_comptes_de_tiers`]). L'appelant répond de ses
-/// cumuls sur la période de l'édition.
+/// donnée ([`BalanceGenerale::des_comptes_de_tiers`]). Ses cumuls partent de
+/// l'ouverture de l'exercice : la période imprimée aussi, jusqu'à la fin de
+/// l'édition.
 pub fn balance(edition: &Edition, titre: &str, balance: &BalanceGenerale) -> Result<Livre, Erreur> {
     edition.controler()?;
     let colonnes = vec![
@@ -326,24 +332,24 @@ pub fn balance(edition: &Edition, titre: &str, balance: &BalanceGenerale) -> Res
         colonne("Solde débiteur", Genre::Montant, true, 0.0),
         colonne("Solde créditeur", Genre::Montant, true, 0.0),
     ];
-    let montants = |m: [Montant; 6]| -> Vec<(usize, Montant)> { (2..8).zip(m).collect() };
-    let mut cumul = [Montant::ZERO; 6];
+    let montants = |m: [i128; 6]| -> Vec<(usize, i128)> { (2..8).zip(m).collect() };
+    let mut cumul = [0_i128; 6];
     let mut rangees = Vec::new();
     for (numero, l) in &balance.0 {
-        let [od, oc] = cotes(l.ouverture)?;
-        let [sd, sc] = cotes(l.solde)?;
+        let [od, oc] = cotes(l.ouverture);
+        let [sd, sc] = cotes(l.solde);
         let valeurs = [
             od,
             oc,
-            Valeur::Montant(l.mouvements.debit.unites()),
-            Valeur::Montant(l.mouvements.credit.unites()),
+            Valeur::Montant(large(l.mouvements.debit)),
+            Valeur::Montant(large(l.mouvements.credit)),
             sd,
             sc,
         ];
         let report = Some(total("", &montants(cumul)));
         for (c, v) in cumul.iter_mut().zip(&valeurs) {
             if let Valeur::Montant(m) = v {
-                *c = c.plus(Montant::new(*m))?;
+                *c += m;
             }
         }
         let mut cellules = vec![texte(numero.as_str()), texte(edition.intitule(numero))];
@@ -359,18 +365,19 @@ pub fn balance(edition: &Edition, titre: &str, balance: &BalanceGenerale) -> Res
         corps: Corps::Total(total(
             "Totaux",
             &montants([
-                t.ouverture.debit,
-                t.ouverture.credit,
-                t.mouvements.debit,
-                t.mouvements.credit,
-                t.soldes.debit,
-                t.soldes.credit,
+                large(t.ouverture.debit),
+                large(t.ouverture.credit),
+                large(t.mouvements.debit),
+                large(t.mouvements.credit),
+                large(t.soldes.debit),
+                large(t.soldes.credit),
             ]),
         )),
         report: Some(total("", &montants(cumul))),
     });
     Ok(Livre {
         titre: titre.into(),
+        debut: edition.exercice.debut(),
         paysage: true,
         colonnes,
         rangees,

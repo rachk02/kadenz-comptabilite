@@ -8,8 +8,28 @@ use rust_xlsxwriter::{
 use crate::{Corps, Edition, Erreur, Genre, Livre, MENTION_COMPTABLE, Valeur, empreinte, mentions};
 
 /// Au-delà, Excel n'est plus exact : le montant est écrit en texte.
-const EXACT: u64 = 999_999_999_999_999;
+/// Plus long texte d'une cellule Excel.
+const MAX_CELLULE: usize = 32_767;
+const EXACT: u128 = 999_999_999_999_999;
 const MAX_TEXTE: usize = 60;
+
+/// Un texte trop long pour une cellule est tronqué et le dit.
+fn borner(t: &str) -> std::borrow::Cow<'_, str> {
+    if t.encode_utf16().count() <= MAX_CELLULE {
+        return t.into();
+    }
+    let avis = " [texte tronqué : entier dans le PDF et le CSV]";
+    let mut reste = MAX_CELLULE - avis.encode_utf16().count();
+    let debut: String = t
+        .chars()
+        .take_while(|c| {
+            let tient = c.len_utf16() <= reste;
+            reste = reste.saturating_sub(c.len_utf16());
+            tient
+        })
+        .collect();
+    (debut + avis).into()
+}
 
 struct Formats {
     titre: Format,
@@ -59,7 +79,7 @@ fn ecrire(
     match v {
         Valeur::Vide => {}
         Valeur::Texte(t) => {
-            f.write_string_with_format(ligne, col, t, texte)?;
+            f.write_string_with_format(ligne, col, borner(t), texte)?;
         }
         // Excel ne connaît que les nombres à virgule : la conversion est exacte
         // jusqu'à quinze chiffres.
@@ -122,7 +142,7 @@ fn remplir(f: &mut Worksheet, livre: &Livre, edition: &Edition) -> Result<(), Xl
         .collect();
     let mut ligne = 0;
     f.write_string_with_format(ligne, 0, &livre.titre, &formats.titre)?;
-    let mut tete = mentions(edition);
+    let mut tete = mentions(livre, edition);
     tete.push((
         "Empreinte de l'édition",
         Valeur::Texte(empreinte(livre, edition).to_string()),

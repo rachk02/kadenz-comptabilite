@@ -31,7 +31,7 @@ fn livres(jeu: &Jeu, edition: &Edition, ouverture: &Balance) -> [Livre; 3] {
 }
 
 /// Montants du dernier total d'un livre.
-fn dernier_total(livre: &Livre) -> Vec<i64> {
+fn dernier_total(livre: &Livre) -> Vec<i128> {
     match &livre.rangees.last().unwrap().corps {
         Corps::Total(t) => t.montants.iter().map(|(_, m)| *m).collect(),
         autre => panic!("total attendu : {autre:?}"),
@@ -75,9 +75,10 @@ fn les_totaux_des_trois_livres_concordent() {
     for (jeu, ouverture, attendu) in jeux() {
         let edition = jeu.edition();
         let [journal, grand, balance] = livres(&jeu, &edition, &ouverture);
+        let attendu = i128::from(attendu);
         assert_eq!(dernier_total(&journal), [attendu, attendu]);
         assert_eq!(dernier_total(&grand), [attendu, attendu, 0]);
-        let ouvert = ouverture.totaux().unwrap().debit.unites();
+        let ouvert = i128::from(ouverture.totaux().unwrap().debit.unites());
         let soldes = dernier_total(&balance);
         assert_eq!(soldes[..4], [ouvert, ouvert, attendu, attendu]);
         assert_eq!(soldes[4], soldes[5]);
@@ -171,8 +172,10 @@ fn compacter(t: &str) -> String {
 }
 
 /// Chiffres d'un montant tels qu'imprimés, sans signe ni unité.
-fn chiffres(edition: &Edition, m: i64) -> String {
-    let ecrit = edition.monnaie.ecrire(Montant::new(m.abs()));
+fn chiffres(edition: &Edition, m: i128) -> String {
+    let ecrit = edition
+        .monnaie
+        .ecrire(Montant::new(i64::try_from(m.abs()).unwrap()));
     ecrit
         .trim_end_matches("F CFA")
         .trim_end_matches('\u{a0}')
@@ -443,4 +446,39 @@ fn le_report_compte_la_ligne_coupee_entre_deux_pages() {
         .collect();
     let rang = textes.iter().position(|t| t == "À reporter").unwrap();
     assert_eq!(textes[rang + 1], "5", "le débit déjà imprimé est reporté");
+}
+
+#[test]
+fn pdf_refuse_ce_qu_aucune_police_ne_dessine() {
+    let mut jeu = Jeu::nouveau();
+    jeu.vente(jour(2027, 1, 5), "FA-001", "Vente 漢", 100);
+    let edition = jeu.edition();
+    let [journal, ..] = livres(&jeu, &edition, &Balance::default());
+    assert_eq!(
+        pdf(&journal, &edition, &Polices::embarquees()).unwrap_err(),
+        Erreur::Caracteres("漢".into())
+    );
+    assert!(xlsx(&journal, &edition).is_ok());
+}
+
+#[test]
+fn la_balance_dit_des_cumuls_depuis_l_ouverture() {
+    let (jeu, ouverture, _) = jeux().remove(0);
+    let mut edition = jeu.edition();
+    let clos = compta_domaine::Exercice::reprendre(
+        jeu.exercice.code().clone(),
+        jeu.exercice.debut(),
+        jeu.exercice.fin(),
+        3,
+    )
+    .unwrap();
+    edition.exercice = &clos;
+    edition.debut = jour(2027, 3, 1);
+    edition.fin = jour(2027, 3, 31);
+    let generale =
+        BalanceGenerale::nouvelle(&ouverture, &Balance::de(&jeu.ecritures).unwrap()).unwrap();
+    let livre = balance(&edition, "Balance générale", &generale).unwrap();
+    assert_eq!(livre.debut, jour(2027, 1, 1));
+    let texte = String::from_utf8(csv(&livre, &edition).unwrap()).unwrap();
+    assert!(texte.contains("Période du;01/01/2027\r\nAu;31/03/2027\r\nÉtat;Définitive"));
 }

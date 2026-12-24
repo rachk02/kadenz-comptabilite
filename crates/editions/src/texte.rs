@@ -9,6 +9,9 @@ pub struct Police {
     pub(crate) font: Font,
     face: rustybuzz::Face<'static>,
     unites_par_em: f32,
+    /// Inter complète (licence OFL, `polices/`) : prend la ligne entière quand
+    /// la police principale n'en a pas tous les caractères (mooré, dioula...).
+    secours: Option<Box<Police>>,
 }
 
 impl Police {
@@ -20,7 +23,37 @@ impl Police {
             font,
             face,
             unites_par_em,
+            secours: None,
         }
+    }
+
+    fn avec_secours(donnees: &'static [u8]) -> Police {
+        let secours = Police::depuis_octets(include_bytes!("../polices/Inter-Regular.ttf"));
+        Police {
+            secours: Some(Box::new(secours)),
+            ..Police::depuis_octets(donnees)
+        }
+    }
+
+    fn a(&self, c: char) -> bool {
+        self.face.glyph_index(c).is_some()
+    }
+
+    /// Police qui dessine cette ligne.
+    pub(crate) fn pour(&self, texte: &str) -> &Police {
+        match &self.secours {
+            Some(s) if !texte.chars().all(|c| self.a(c)) && texte.chars().all(|c| s.a(c)) => s,
+            _ => self,
+        }
+    }
+
+    /// Caractères de la ligne qu'elle ne peut pas dessiner, sans doublon.
+    pub(crate) fn sans_dessin(&self, texte: &str) -> String {
+        let police = self.pour(texte);
+        let mut absents: Vec<char> = texte.chars().filter(|c| !police.a(*c)).collect();
+        absents.sort_unstable();
+        absents.dedup();
+        absents.into_iter().collect()
     }
 
     /// Glyphes d'une ligne (gauche à droite) et sa chasse en em.
@@ -58,12 +91,12 @@ impl Police {
 
     /// Largeur d'un texte sur une ligne, en points.
     pub fn largeur(&self, texte: &str, taille: f32) -> f32 {
-        self.faconner(texte).1 * taille
+        self.pour(texte).faconner(texte).1 * taille
     }
 
-    /// La police contient-elle un glyphe pour ce caractère ?
+    /// Ce caractère a-t-il un dessin, ici ou dans la police de secours ?
     pub fn couvre(&self, c: char) -> bool {
-        self.face.glyph_index(c).is_some()
+        self.a(c) || self.secours.as_ref().is_some_and(|s| s.a(c))
     }
 
     /// Coupe un texte en lignes d'au plus `largeur_max` points, entre deux mots ;
@@ -124,8 +157,8 @@ pub struct Polices {
 impl Polices {
     pub fn embarquees() -> Polices {
         Polices {
-            texte: Police::depuis_octets(include_bytes!(concat!(env!("OUT_DIR"), "/texte.police"))),
-            gras: Police::depuis_octets(include_bytes!(concat!(env!("OUT_DIR"), "/gras.police"))),
+            texte: Police::avec_secours(include_bytes!(concat!(env!("OUT_DIR"), "/texte.police"))),
+            gras: Police::avec_secours(include_bytes!(concat!(env!("OUT_DIR"), "/gras.police"))),
         }
     }
 }

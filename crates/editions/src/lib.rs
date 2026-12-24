@@ -54,14 +54,18 @@ impl Edition<'_> {
     /// Définitive seulement si toutes les périodes mensuelles touchées sont
     /// closes.
     pub fn provisoire(&self) -> bool {
+        self.provisoire_depuis(self.debut)
+    }
+
+    fn provisoire_depuis(&self, debut: NaiveDate) -> bool {
         self.exercice
             .periodes()
             .iter()
-            .any(|p| !p.close && p.debut <= self.fin && p.fin >= self.debut)
+            .any(|p| !p.close && p.debut <= self.fin && p.fin >= debut)
     }
 
-    fn etat(&self) -> &'static str {
-        if self.provisoire() {
+    fn etat(&self, debut: NaiveDate) -> &'static str {
+        if self.provisoire_depuis(debut) {
             "Provisoire"
         } else {
             "Définitive"
@@ -88,7 +92,7 @@ pub enum Valeur {
     Vide,
     Texte(String),
     Date(NaiveDate),
-    Montant(i64),
+    Montant(i128),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +118,7 @@ pub struct Colonne {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Total {
     pub libelle: String,
-    pub montants: Vec<(usize, i64)>,
+    pub montants: Vec<(usize, i128)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,6 +141,9 @@ pub struct Rangee {
 #[derive(Debug, Clone)]
 pub struct Livre {
     pub titre: String,
+    /// Début de la période imprimée : celui de l'édition, ou celui de
+    /// l'exercice pour une balance, dont les cumuls partent de l'ouverture.
+    pub debut: NaiveDate,
     pub paysage: bool,
     pub colonnes: Vec<Colonne>,
     pub rangees: Vec<Rangee>,
@@ -149,6 +156,8 @@ pub enum Erreur {
     /// Une écriture donnée n'est pas de l'exercice ou de la période.
     HorsPeriode(NaiveDate),
     Domaine(compta_domaine::Erreur),
+    /// Caractères qu'aucune police embarquée ne dessine : le PDF est refusé.
+    Caracteres(String),
     Fichier(String),
 }
 
@@ -162,6 +171,11 @@ impl fmt::Display for Erreur {
                 date(*d)
             ),
             Erreur::Domaine(e) => e.fmt(f),
+            Erreur::Caracteres(c) => write!(
+                f,
+                "Le PDF ne peut pas imprimer ces caractères : {c}. Remplacez-les, ou exportez \
+                 en Excel ou CSV."
+            ),
             Erreur::Fichier(e) => write!(f, "Le fichier n'a pas pu être produit : {e}."),
         }
     }
@@ -180,7 +194,7 @@ pub(crate) fn date(d: NaiveDate) -> String {
 }
 
 /// Mentions de tête d'Excel et CSV, et contenu de l'empreinte.
-pub(crate) fn mentions(e: &Edition) -> Vec<(&'static str, Valeur)> {
+pub(crate) fn mentions(livre: &Livre, e: &Edition) -> Vec<(&'static str, Valeur)> {
     let texte = |t: &str| Valeur::Texte(t.to_owned());
     vec![
         ("Dossier", texte(&e.dossier.raison_sociale)),
@@ -192,9 +206,9 @@ pub(crate) fn mentions(e: &Edition) -> Vec<(&'static str, Valeur)> {
         ("Exercice", Valeur::Texte(e.exercice.code().to_string())),
         ("Début d'exercice", Valeur::Date(e.exercice.debut())),
         ("Fin d'exercice", Valeur::Date(e.exercice.fin())),
-        ("Période du", Valeur::Date(e.debut)),
+        ("Période du", Valeur::Date(livre.debut)),
         ("Au", Valeur::Date(e.fin)),
-        ("État", texte(e.etat())),
+        ("État", texte(e.etat(livre.debut))),
         ("Monnaie", texte(e.monnaie.symbole())),
     ]
 }

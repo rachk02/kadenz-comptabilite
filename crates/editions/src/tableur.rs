@@ -12,7 +12,9 @@ use crate::{Corps, Edition, Erreur, Livre, MENTION_COMPTABLE, Valeur, date, empr
 fn champ(v: &Valeur) -> String {
     match v {
         Valeur::Vide => String::new(),
-        Valeur::Texte(t) if t.starts_with(['=', '+', '-', '@', '\t', '\r']) => format!("'{t}"),
+        Valeur::Texte(t) if t.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) => {
+            format!("'{t}")
+        }
         Valeur::Texte(t) => t.clone(),
         Valeur::Date(d) => date(*d),
         Valeur::Montant(m) => m.to_string(),
@@ -28,7 +30,7 @@ pub fn csv(livre: &Livre, edition: &Edition) -> Result<Vec<u8>, Erreur> {
         .from_writer("\u{feff}".as_bytes().to_vec());
     w.write_record(["Livre", &champ(&Valeur::Texte(livre.titre.clone()))])
         .map_err(erreur)?;
-    for (libelle, valeur) in mentions(edition) {
+    for (libelle, valeur) in mentions(livre, edition) {
         w.write_record([libelle, &champ(&valeur)]).map_err(erreur)?;
     }
     let empreinte = empreinte(livre, edition).to_string();

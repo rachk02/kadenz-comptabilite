@@ -44,7 +44,7 @@ pub fn empreinte(livre: &Livre, edition: &Edition) -> Empreinte {
     let mut sha = Sha256::new();
     texte(&mut sha, "compta-edition-1");
     texte(&mut sha, &livre.titre);
-    for (libelle, v) in mentions(edition) {
+    for (libelle, v) in mentions(livre, edition) {
         texte(&mut sha, libelle);
         valeur(&mut sha, &v);
     }
