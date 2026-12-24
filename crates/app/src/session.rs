@@ -2,11 +2,16 @@
 //! déconnexion. Base, fichiers et hachage sont faits par un seul fil de travail ;
 //! le fil de l'interface ne fait que contrôler la saisie et afficher.
 
+mod parametres;
+mod restauration;
+
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -17,7 +22,7 @@ use compta_stockage::{
     Depot, Dossier, Droit, Fiche, LONGUEUR_MIN_MOT_DE_PASSE, NouveauDossier, NouvelUtilisateur,
     Resultat, Role, Suivi, Systeme, Utilisateur, liste_sauvegardes,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     Compte, DossierListe, Ecran, Entreprise, Erreurs, FenetrePrincipale, Pied, Saisie, SessionApi,
@@ -42,6 +47,11 @@ enum Ordre {
     Deconnecter,
     Regler(String, String, String),
     Sauvegarder,
+    Chercher(String),
+    Apercu(String, String),
+    Restaurer,
+    Fiche(Box<Fiche>),
+    Compte(parametres::Geste),
     Finir,
     #[cfg(test)]
     Paniquer,
@@ -51,6 +61,8 @@ struct Ligne {
     identifiant: String,
     nom: String,
     erreur: String,
+    /// Dernier exercice et dernière ouverture, sous le nom.
+    detail: String,
 }
 
 /// Ce que l'interface montre d'un dossier ouvert.
@@ -67,7 +79,9 @@ struct Ouverture {
     prete: bool,
     peut_sauvegarder: bool,
     utilisateur: (String, Role),
-    comptes: Vec<(String, String, Role, bool)>,
+    identifiant_connecte: String,
+    comptes: Vec<Utilisateur>,
+    sauvegardes_faites: Vec<restauration::LigneSauvegarde>,
 }
 
 enum Reponse {
@@ -75,8 +89,15 @@ enum Reponse {
     Connexion(String),
     Ouvert(Box<Ouverture>),
     Deconnecte,
-    /// Résultat d'un réglage ou d'une sauvegarde : texte, et vrai s'il est refusé.
+    /// Résultat d'une demande : texte, et vrai s'il est refusé.
     Retour(String, bool),
+    Sauvegardes(Vec<restauration::LigneSauvegarde>),
+    /// Question à confirmer avant de restaurer.
+    AConfirmer(String),
+    /// Dossier restauré et rouvert : son nom.
+    Restauree(String),
+    FicheEnregistree(Box<Fiche>),
+    CompteEnregistre,
     Echec {
         erreurs: Box<Erreurs>,
         dossier_cree: bool,
@@ -202,6 +223,11 @@ struct Session {
     a_sauvegarder: bool,
     /// Où les sauvegardes ne se rangent pas.
     interdits: Vec<PathBuf>,
+    /// Restauration vue dans l'aperçu, qui attend la confirmation.
+    a_restaurer: Option<restauration::Demande>,
+    /// Posé par le bouton « Annuler », lu pendant le travail.
+    arret: Arc<AtomicBool>,
+    avancement: Box<dyn Fn(u64, u64)>,
 }
 
 /// Données de l'application, et celles de Kadenz sur ce poste.
@@ -245,6 +271,9 @@ impl Session {
             utilisateur: None,
             en_attente: None,
             a_sauvegarder: false,
+            a_restaurer: None,
+            arret: Arc::default(),
+            avancement: Box::new(|_, _| {}),
         }
     }
 
@@ -261,6 +290,7 @@ impl Session {
         self.utilisateur = None;
         self.en_attente = None;
         self.a_sauvegarder = false;
+        self.a_restaurer = None;
     }
 
     /// Noms des dossiers écrits, sans les ouvrir.
@@ -278,17 +308,36 @@ impl Session {
             .depot
             .dossiers()?
             .into_iter()
-            .map(|d| match d.raison_sociale {
-                Ok(nom) => Ligne {
-                    identifiant: d.identifiant,
-                    nom,
-                    erreur: String::new(),
-                },
-                Err(e) => Ligne {
-                    nom: d.identifiant.clone(),
-                    identifiant: d.identifiant,
-                    erreur: e.to_string(),
-                },
+            .map(|d| {
+                let exercice = d.exercice.map(|(code, debut, fin)| {
+                    format!(
+                        "Exercice {code}, du {} au {}",
+                        ecrire_date(debut),
+                        ecrire_date(fin)
+                    )
+                });
+                let ouverture = d.derniere_ouverture.map_or_else(
+                    || "jamais ouvert".into(),
+                    |o| format!("ouvert le {}", o.format("%d/%m/%Y à %H:%M")),
+                );
+                match d.raison_sociale {
+                    Ok(nom) => Ligne {
+                        identifiant: d.identifiant,
+                        nom,
+                        erreur: String::new(),
+                        detail: exercice
+                            .into_iter()
+                            .chain([ouverture])
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    },
+                    Err(e) => Ligne {
+                        nom: d.identifiant.clone(),
+                        identifiant: d.identifiant,
+                        erreur: e.to_string(),
+                        detail: String::new(),
+                    },
+                }
             })
             .collect();
         lignes.sort_by_key(|l| l.nom.to_lowercase());
@@ -366,11 +415,9 @@ impl Session {
                 prete: false,
                 peut_sauvegarder: u.role.autorise(Droit::Sauvegarder),
                 utilisateur: (u.nom_complet.clone(), u.role),
-                comptes: dossier
-                    .utilisateurs(u)?
-                    .into_iter()
-                    .map(|c| (c.nom_complet, c.identifiant, c.role, c.actif))
-                    .collect(),
+                identifiant_connecte: u.identifiant.clone(),
+                comptes: dossier.utilisateurs(u)?,
+                sauvegardes_faites: Vec::new(),
             };
             // Un réglage abîmé n'empêche pas d'entrer : l'alerte le dit.
             match dossier.reglage_sauvegarde() {
@@ -389,13 +436,16 @@ impl Session {
                                     choisissez-le de nouveau. Aucune sauvegarde ne se fait."
                             .into();
                     }
-                    let faites = liste_sauvegardes(&r.dossier, dossier.identifiant());
-                    if let Some(derniere) = faites.ok().and_then(|l| l.into_iter().next()) {
+                    let faites =
+                        liste_sauvegardes(&r.dossier, dossier.identifiant()).unwrap_or_default();
+                    if let Some(derniere) = faites.first() {
                         o.derniere = format!(
                             "Dernière sauvegarde : {}",
                             derniere.date.format("%d/%m/%Y %H:%M")
                         );
                     }
+                    o.sauvegardes_faites =
+                        faites.iter().map(|s| restauration::ligne(s, "")).collect();
                 }
                 Err(e) => o.alerte = e.to_string(),
             }
@@ -605,6 +655,11 @@ impl Session {
                 self.regler(&emplacement, &mdp, &confirmation)
             }
             Ordre::Sauvegarder => self.sauvegarder(),
+            Ordre::Chercher(chemin) => self.chercher(&chemin),
+            Ordre::Apercu(chemin, mdp) => self.apercu(&chemin, mdp),
+            Ordre::Restaurer => self.restaurer(),
+            Ordre::Fiche(fiche) => self.enregistrer_fiche(&fiche),
+            Ordre::Compte(geste) => self.compte(geste),
             Ordre::Finir => {
                 self.quitter();
                 Vec::new()
@@ -619,6 +674,28 @@ fn modele<T: Clone + 'static>(lignes: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(lignes))
 }
 
+/// La fiche en cours de saisie est celle qui est enregistrée.
+fn fiche_intacte(api: &SessionApi<'_>) -> bool {
+    let e = api.get_entreprise();
+    [e.raison, e.forme, e.adresse, e.rccm, e.ifu]
+        == [
+            api.get_fiche_raison(),
+            api.get_fiche_forme(),
+            api.get_fiche_adresse(),
+            api.get_fiche_rccm(),
+            api.get_fiche_ifu(),
+        ]
+}
+
+fn montrer_fiche(api: &SessionApi<'_>, champs: [SharedString; 5]) {
+    let [raison, forme, adresse, rccm, ifu] = champs;
+    api.set_fiche_raison(raison);
+    api.set_fiche_forme(forme);
+    api.set_fiche_adresse(adresse);
+    api.set_fiche_rccm(rccm);
+    api.set_fiche_ifu(ifu);
+}
+
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
     let pied = f.global::<Pied>();
@@ -628,12 +705,22 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_entreprise(Entreprise::default());
     api.set_comptes(modele(Vec::new()));
     api.set_alerte_sauvegarde("".into());
-    api.set_retour_sauvegarde("".into());
+    api.set_retour("".into());
+    api.set_avis("".into());
+    montrer_fiche(&api, Default::default());
+    api.set_sauvegardes(modele(Vec::new()));
+    api.set_sauvegarde_choisie("".into());
+    api.set_message_restauration("".into());
+    api.set_compte_choisi(0);
+    api.set_nouveau_nom("".into());
+    api.set_nouvel_identifiant("".into());
+    api.set_nouveau_role(2);
 }
 
 fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
     let api = f.global::<SessionApi>();
     api.set_occupe(false);
+    api.set_restauration_en_cours(false);
     match reponse {
         Reponse::Dossiers(lignes) => {
             oublier(f);
@@ -647,9 +734,11 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
                         identifiant: l.identifiant.into(),
                         nom: l.nom.into(),
                         erreur: l.erreur.into(),
+                        detail: l.detail.into(),
                     })
                     .collect(),
             ));
+            api.set_dossiers_filtres(api.get_dossiers());
             if vide {
                 commencer(f);
             } else {
@@ -657,12 +746,15 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             }
         }
         Reponse::Connexion(nom) => {
+            api.set_avis("".into());
             api.set_nom_entreprise(nom.into());
             api.set_erreurs(Erreurs::default());
             api.set_ecran(Ecran::Connexion);
         }
         Reponse::Ouvert(o) => {
             let o = *o;
+            // Une fiche en cours de saisie n'est pas écrasée par une relecture.
+            let intacte = fiche_intacte(&api);
             api.set_nom_entreprise(o.fiche.raison_sociale.as_str().into());
             api.set_entreprise(Entreprise {
                 raison: o.fiche.raison_sociale.into(),
@@ -678,23 +770,37 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
                 emplacement: o.emplacement.into(),
                 derniere: o.derniere.into(),
             });
+            if intacte {
+                let e = api.get_entreprise();
+                montrer_fiche(&api, [e.raison, e.forme, e.adresse, e.rccm, e.ifu]);
+            }
             api.set_alerte_sauvegarde(o.alerte.into());
             api.set_sauvegarde_prete(o.prete);
             api.set_peut_sauvegarder(o.peut_sauvegarder);
+            api.set_peut_parametrer(o.utilisateur.1.autorise(Droit::Parametrer));
+            api.set_peut_gerer(o.utilisateur.1.autorise(Droit::GererUtilisateurs));
+            let admins = o
+                .comptes
+                .iter()
+                .filter(|c| c.actif && c.role == Role::Administrateur)
+                .count();
             api.set_comptes(modele(
                 o.comptes
                     .into_iter()
-                    .map(|(nom, identifiant, role, actif)| Compte {
-                        nom: nom.into(),
-                        identifiant: identifiant.into(),
-                        role: if actif {
-                            libelle_role(role).into()
-                        } else {
-                            "Désactivé".into()
-                        },
+                    .map(|c| Compte {
+                        id: c.id as i32,
+                        role_rang: Role::TOUS.iter().position(|r| *r == c.role).unwrap_or(0) as i32,
+                        actif: c.actif,
+                        soi: c.identifiant == o.identifiant_connecte,
+                        dernier_admin: admins == 1 && c.actif && c.role == Role::Administrateur,
+                        role: libelle_role(c.role).into(),
+                        nom: c.nom_complet.into(),
+                        identifiant: c.identifiant.into(),
                     })
                     .collect(),
             ));
+            api.set_sauvegardes(restauration::modele_sauvegardes(o.sauvegardes_faites));
+            api.set_sauvegarde_choisie("".into());
             let pied = f.global::<Pied>();
             let (nom, role) = o.utilisateur;
             pied.set_utilisateur(format!("{nom} ({})", libelle_role(role)).into());
@@ -704,8 +810,45 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             api.set_ecran(Ecran::Application);
         }
         Reponse::Retour(texte, erreur) => {
-            api.set_retour_sauvegarde(texte.into());
+            api.set_retour(texte.into());
             api.set_retour_erreur(erreur);
+        }
+        Reponse::Sauvegardes(lignes) => {
+            if lignes.is_empty() {
+                api.set_retour("Aucune sauvegarde à cet endroit.".into());
+                api.set_retour_erreur(true);
+            }
+            api.set_sauvegardes(restauration::modele_sauvegardes(lignes));
+            api.set_sauvegarde_choisie("".into());
+        }
+        Reponse::AConfirmer(question) => restauration::confirmer(f, &question),
+        Reponse::Restauree(nom) => {
+            oublier(f);
+            api.set_nom_entreprise(nom.into());
+            api.set_erreurs(Erreurs::default());
+            api.set_avis(
+                "Sauvegarde restaurée. Connectez-vous avec un compte de cette sauvegarde.".into(),
+            );
+            api.set_ecran(Ecran::Connexion);
+        }
+        Reponse::FicheEnregistree(fiche) => {
+            montrer_fiche(
+                &api,
+                [
+                    fiche.raison_sociale,
+                    fiche.forme_juridique,
+                    fiche.adresse,
+                    fiche.immatriculation,
+                    fiche.numero_fiscal,
+                ]
+                .map(Into::into),
+            );
+        }
+        Reponse::CompteEnregistre => {
+            api.set_compte_choisi(0);
+            api.set_nouveau_nom("".into());
+            api.set_nouvel_identifiant("".into());
+            api.set_nouveau_role(2);
         }
         Reponse::Deconnecte => {
             oublier(f);
@@ -764,8 +907,12 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
 
     let (envoi, reception) = mpsc::channel();
     let faible = f.as_weak();
+    let arret: Arc<AtomicBool> = Arc::default();
+    let arret_du_fil = arret.clone();
     let poignee = std::thread::spawn(move || {
         let mut session = Session::new(racine);
+        session.arret = arret_du_fil;
+        session.avancement = restauration::avancement(faible.clone());
         for ordre in reception {
             let fin = matches!(ordre, Ordre::Finir);
             for reponse in session.executer(ordre) {
@@ -790,7 +937,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
                 return;
             }
             api.set_occupe(true);
-            api.set_retour_sauvegarde("".into());
+            api.set_retour("".into());
             if envoi.send(ordre).is_err() {
                 appliquer(&f, echec(PANNE));
                 appliquer(&f, Reponse::Retour(PANNE.into(), true));
@@ -863,6 +1010,8 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
         let demander = demander.clone();
         move || demander(Ordre::Sauvegarder)
     });
+    restauration::installer(f, Rc::new(demander.clone()), arret);
+    parametres::installer(f, Rc::new(demander));
     api.on_nouveau_dossier({
         let faible = f.as_weak();
         move || {
@@ -912,16 +1061,16 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
 mod essais {
     use super::*;
 
-    const MDP: &str = "Mot-de-passe d'essai é1";
+    pub(super) const MDP: &str = "Mot-de-passe d'essai é1";
 
-    fn racine(nom: &str) -> PathBuf {
+    pub(super) fn racine(nom: &str) -> PathBuf {
         let racine =
             std::env::temp_dir().join(format!("compta essai é {nom} {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&racine);
         racine
     }
 
-    fn saisie(sauvegardes: &Path) -> Saisie {
+    pub(super) fn saisie(sauvegardes: &Path) -> Saisie {
         Saisie {
             raison: "Voltania Génie Électrique SARL".into(),
             forme: "SARL".into(),

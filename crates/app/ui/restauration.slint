@@ -1,0 +1,331 @@
+// Restauration d'une sauvegarde (liste, mot de passe, confirmation) et champ de
+// chemin avec « Parcourir ». Gestes et mots de sauvegardes.slint de Kadenz.
+import { ScrollView } from "std-widgets.slint";
+import { Bouton, ChampLigne, Confirmation, Jauge, MessageErreur, Theme } from "composants.slint";
+import { Groupe, PiedReglage, Reglage, ReglageChamp, ReglageLarge } from "reglage.slint";
+import { Infobulle } from "navigation.slint";
+import { SauvegardeListe, SessionApi } from "session.slint";
+
+// Chemin à saisir : trop long et hors saisie, il montre sa fin, et le chemin
+// entier au survol.
+component ChampChemin inherits Rectangle {
+    in-out property <string> valeur <=> champ.text;
+    callback valide();
+
+    public function saisir() {
+        champ.focus();
+    }
+
+    horizontal-stretch: 1;
+    preferred-width: 200px;
+    height: 34px;
+
+    champ := ChampLigne {
+        width: parent.width;
+        height: parent.height;
+        accepted => {
+            root.valide();
+        }
+    }
+
+    mesure := Text {
+        visible: false;
+        text: root.valeur;
+    }
+
+    if !champ.has-focus && mesure.preferred-width > root.width - 22px: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: Theme.rayon;
+        background: Theme.champ;
+        clip: true;
+
+        Text {
+            x: parent.width - self.width - 9px;
+            height: parent.height;
+            vertical-alignment: center;
+            text: root.valeur;
+            color: Theme.texte;
+        }
+
+        Rectangle {
+            x: 0px;
+            width: 24px;
+            background: Theme.champ;
+
+            Text {
+                text: "…";
+                color: Theme.texte-secondaire;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: text;
+            clicked => {
+                Infobulle.texte = "";
+                champ.focus();
+            }
+            changed has-hover => {
+                if (self.has-hover) {
+                    Infobulle.x = Theme.rtl ? root.absolute-position.x + root.width : root.absolute-position.x;
+                    Infobulle.y = root.absolute-position.y + root.height + 4px;
+                    Infobulle.texte = root.valeur;
+                } else if (Infobulle.texte == root.valeur) {
+                    Infobulle.texte = "";
+                }
+            }
+        }
+    }
+}
+
+// Ligne « dossier » : libellé, aide ou erreur, champ et « Parcourir ».
+export component ReglageChemin inherits ReglageLarge {
+    in property <string> erreur;
+    in property <bool> premier;
+    in-out property <string> valeur;
+    callback valide();
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        saisie := ChampChemin {
+            valeur <=> root.valeur;
+            valide => {
+                root.valide();
+            }
+            init => {
+                if (root.premier) {
+                    self.saisir();
+                }
+            }
+        }
+
+        Bouton {
+            text: @tr("Parcourir");
+            clicked => {
+                let choisi = SessionApi.parcourir(false, root.valeur);
+                if (choisi != "") {
+                    root.valeur = choisi;
+                }
+            }
+        }
+    }
+
+    if root.erreur != "": MessageErreur {
+        text: root.erreur;
+    }
+}
+
+component LigneSauvegarde inherits Rectangle {
+    in property <SauvegardeListe> sauvegarde;
+    property <bool> choisie: SessionApi.sauvegarde-choisie == root.sauvegarde.chemin;
+
+    function choisir() {
+        SessionApi.sauvegarde-choisie = root.sauvegarde.chemin;
+    }
+
+    height: textes.preferred-height + 14px;
+    border-radius: Theme.rayon;
+    background: root.choisie ? Theme.accent-survol : zone.has-hover ? Theme.doux : Theme.surface.with-alpha(0);
+    border-width: clavier.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+
+    accessible-role: button;
+    accessible-label: root.sauvegarde.date;
+    accessible-checkable: true;
+    accessible-checked: root.choisie;
+    accessible-action-default => {
+        root.choisir();
+    }
+
+    zone := TouchArea {
+        clicked => {
+            root.choisir();
+        }
+    }
+
+    clavier := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                root.choisir();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    textes := VerticalLayout {
+        x: 10px;
+        y: 7px;
+        width: parent.width - 20px;
+        height: self.preferred-height;
+        spacing: 2px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: Theme.debut;
+                text: root.sauvegarde.date;
+                color: Theme.texte;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.sauvegarde.detail;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+            }
+        }
+
+        if root.sauvegarde.entreprise != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: root.sauvegarde.entreprise;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            overflow: elide;
+        }
+    }
+}
+
+export component BlocRestauration inherits VerticalLayout {
+    in property <string> titre: @tr("Restaurer");
+    property <string> mot-de-passe;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        // Seule la question de la restauration est écoutée.
+        if (SessionApi.message-restauration != "" && Confirmation.message == SessionApi.message-restauration) {
+            SessionApi.message-restauration = "";
+            if (Confirmation.accepte) {
+                SessionApi.retour-restauration = true;
+                SessionApi.restaurer();
+            }
+        }
+    }
+
+    function demander() {
+        if (SessionApi.sauvegarde-choisie != "" && root.mot-de-passe != "") {
+            SessionApi.retour-restauration = true;
+            SessionApi.apercu-restauration(SessionApi.sauvegarde-choisie, root.mot-de-passe);
+        }
+    }
+
+    function chercher(fichier: bool) {
+        let choisi = SessionApi.parcourir(fichier, "");
+        if (choisi != "") {
+            SessionApi.retour-restauration = true;
+            SessionApi.chercher-sauvegardes(choisi);
+        }
+    }
+
+    Groupe {
+        titre: root.titre;
+
+        Reglage {
+            titre: @tr("Chercher une sauvegarde");
+            note: @tr("Disque externe, clé USB ou partage réseau.");
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Bouton {
+                    text: @tr("Dossier");
+                    enabled: !SessionApi.occupe;
+                    clicked => {
+                        root.chercher(false);
+                    }
+                }
+
+                Bouton {
+                    text: @tr("Fichier");
+                    enabled: !SessionApi.occupe;
+                    clicked => {
+                        root.chercher(true);
+                    }
+                }
+            }
+        }
+
+        ReglageLarge {
+            if SessionApi.sauvegardes.length == 0: Text {
+                horizontal-alignment: Theme.debut;
+                text: @tr("Aucune sauvegarde affichée.");
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+
+            if SessionApi.sauvegardes.length > 0: defile := ScrollView {
+                height: min(lignes.preferred-height, 220px);
+
+                lignes := VerticalLayout {
+                    width: defile.visible-width;
+                    alignment: start;
+                    spacing: 2px;
+
+                    for s in SessionApi.sauvegardes: LigneSauvegarde {
+                        sauvegarde: s;
+                    }
+                }
+            }
+        }
+
+        if SessionApi.sauvegarde-choisie != "": ReglageChamp {
+            libelle: @tr("Mot de passe de la sauvegarde");
+            secret: true;
+            valeur <=> root.mot-de-passe;
+            valide => {
+                root.demander();
+            }
+        }
+
+        if SessionApi.restauration-en-cours: ReglageLarge {
+            titre: @tr("Restauration en cours…");
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+
+                    Jauge {
+                        part: SessionApi.avancement;
+                    }
+                }
+
+                Bouton {
+                    text: @tr("Annuler");
+                    clicked => {
+                        SessionApi.annuler-restauration();
+                    }
+                }
+            }
+        }
+    }
+
+    if SessionApi.retour-restauration && SessionApi.retour != "": VerticalLayout {
+        padding-top: 8px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: SessionApi.retour;
+            color: SessionApi.retour-erreur ? Theme.erreur : Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+    }
+
+    PiedReglage {
+        Bouton {
+            text: @tr("Restaurer");
+            primary: true;
+            enabled: SessionApi.sauvegarde-choisie != "" && root.mot-de-passe != "" && !SessionApi.occupe;
+            clicked => {
+                root.demander();
+            }
+        }
+    }
+}
