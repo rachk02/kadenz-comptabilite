@@ -5,20 +5,19 @@
 //! d'exigibilité (décision 12). Aucun taux n'est écrit ici, et aucune base hors
 //! taxes n'est déduite d'un taux.
 //!
-//! Choix de construction, sans source : une écriture qui ne porte que sur des
-//! comptes 443, 445 et 444 solde la TVA d'une période. Ses lignes 443 et 445
-//! sont mises à part (« liquidation ») pour ne pas annuler la TVA collectée ou
-//! récupérable. Une écriture qui a une autre contrepartie, même à côté du 444,
-//! reste un mouvement.
+//! La liquidation ne se devine pas : elle est ce qui est passé dans un journal
+//! de liquidation désigné par l'utilisateur. Ses lignes 443 et 445 sont mises à
+//! part ; tout le reste est mouvement. Une écriture d'un autre journal qui
+//! ressemble à une liquidation est seulement signalée.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::chiffre::{Chiffre, LigneSource, Orientation, en_montant};
 use crate::compte::NumeroCompte;
-use crate::ecriture::CodeJournal;
+use crate::ecriture::{CodeJournal, RefEcriture};
 use crate::erreur::Erreur;
 use crate::montant::Montant;
 
@@ -71,7 +70,7 @@ pub struct CompteTva {
     /// Solde au début de la période, à-nouveaux compris.
     pub ouverture: Chiffre,
     pub mouvements: Chiffre,
-    /// Virements de 443 et 445 vers 444 ; toujours vide pour 444.
+    /// Lignes 443 et 445 des journaux de liquidation ; toujours vide pour 444.
     pub liquidation: Chiffre,
     /// Solde à la fin de la période.
     pub solde: Montant,
@@ -109,6 +108,9 @@ pub struct EtatTva {
     pub ecart: Montant,
     /// Solde créditeur du compte 444 à la fin de la période.
     pub a_payer: Montant,
+    /// Écritures de la période hors des journaux de liquidation qui soldent à
+    /// la fois 443 et 445, ou l'un des deux par 444. Comptées en mouvements.
+    pub ressemblent_a_une_liquidation: Vec<RefEcriture>,
 }
 
 #[derive(Default)]
@@ -118,21 +120,19 @@ struct Tas {
     liquidation: Vec<LigneSource>,
 }
 
-/// État de la période `du`..`au`. `lignes` : toutes celles d'un seul exercice,
-/// les contreparties servant à reconnaître une liquidation. Les lignes des `journaux_d_ouverture` donnent
+/// État de la période `du`..`au`. `lignes` : celles d'un seul exercice, au
+/// moins tous ses comptes 44. Les lignes des `journaux_d_ouverture` donnent
 /// l'ouverture, selon leur date de valeur, comme à la balance générale.
 pub fn etat_tva(
     lignes: &[LigneSource],
     du: NaiveDate,
     au: NaiveDate,
     journaux_d_ouverture: &[CodeJournal],
+    journaux_de_liquidation: &[CodeJournal],
     taux: &[TauxTva],
 ) -> Result<EtatTva, Erreur> {
-    let autres: HashSet<_> = lignes
-        .iter()
-        .filter(|l| NatureTva::de(&l.compte).is_none())
-        .map(|l| &l.ecriture)
-        .collect();
+    // Par écriture : débit net du 443, crédit net du 445, présence du 444.
+    let mut formes: BTreeMap<&RefEcriture, (i128, i128, bool)> = BTreeMap::new();
     let mut tas: BTreeMap<NumeroCompte, (NatureTva, Tas)> = BTreeMap::new();
     let mut mois: BTreeMap<(i32, u32), [Vec<LigneSource>; 2]> = BTreeMap::new();
     let mut par_taux: BTreeMap<(NatureTva, Option<usize>), Vec<LigneSource>> = BTreeMap::new();
@@ -154,10 +154,19 @@ pub fn etat_tva(
             .or_insert_with(|| (nature, Tas::default()));
         if a_nouveau || date < du {
             t.ouverture.push(l.clone());
-        } else if nature != NatureTva::Due && !autres.contains(&l.ecriture) {
+        } else if nature != NatureTva::Due && journaux_de_liquidation.contains(&l.ecriture.journal)
+        {
             t.liquidation.push(l.clone());
         } else {
             t.mouvements.push(l.clone());
+            if !journaux_de_liquidation.contains(&l.ecriture.journal) {
+                let forme = formes.entry(&l.ecriture).or_default();
+                match nature {
+                    NatureTva::Collectee => forme.0 += Orientation::Debit.valeur(l),
+                    NatureTva::Deductible => forme.1 += Orientation::Credit.valeur(l),
+                    NatureTva::Due => forme.2 = true,
+                }
+            }
             if nature != NatureTva::Due {
                 let m = mois.entry((date.year(), date.month())).or_default();
                 m[usize::from(nature == NatureTva::Deductible)].push(l.clone());
@@ -233,5 +242,13 @@ pub fn etat_tva(
         deductible: en_montant(deductible)?,
         ecart: en_montant(collectee - deductible)?,
         a_payer: en_montant(a_payer)?,
+        ressemblent_a_une_liquidation: formes
+            .into_iter()
+            .filter(|(_, (collectee, deductible, due))| {
+                let (c, d) = (*collectee > 0, *deductible > 0);
+                (c && d) || (*due && (c || d))
+            })
+            .map(|(ecriture, _)| ecriture.clone())
+            .collect(),
     })
 }

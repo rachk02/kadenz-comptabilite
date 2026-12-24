@@ -12,6 +12,7 @@ use crate::lecture::Filtre;
 use crate::structure::calendrier;
 
 const PARAMETRE_TAUX: &str = "tva.taux";
+const PARAMETRE_LIQUIDATION: &str = "tva.journaux_de_liquidation";
 
 /// L'état de TVA et ce qui manque pour s'y fier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +116,39 @@ impl Dossier {
         self.regler_parametre(acteur, PARAMETRE_TAUX, &valeur)
     }
 
+    /// Journaux dont les écritures liquident la TVA ; aucun par défaut.
+    pub fn journaux_de_liquidation_tva(&self) -> Resultat<Vec<CodeJournal>> {
+        match self.parametre(PARAMETRE_LIQUIDATION)? {
+            None => Ok(Vec::new()),
+            Some(valeur) => serde_json::from_value(valeur).map_err(|_| {
+                refus(
+                    "Le réglage des journaux de liquidation est illisible : choisissez-les à nouveau.",
+                    &[],
+                )
+            }),
+        }
+    }
+
+    pub fn regler_journaux_de_liquidation_tva(
+        &mut self,
+        acteur: &Utilisateur,
+        journaux: &[CodeJournal],
+    ) -> Resultat<()> {
+        for journal in journaux {
+            let connu: bool = self.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM journal WHERE code = ?1)",
+                [journal.as_str()],
+                |r| r.get(0),
+            )?;
+            if !connu {
+                return Err(refus("Journal inconnu : {}.", &[&journal.as_str()]));
+            }
+        }
+        let valeur = serde_json::to_value(journaux)
+            .map_err(|e| refus("Journaux de liquidation illisibles : {}.", &[&e]))?;
+        self.regler_parametre(acteur, PARAMETRE_LIQUIDATION, &valeur)
+    }
+
     /// État préparatoire de TVA d'un exercice, de `du` à `au` (bornes de
     /// l'exercice si absentes), sur la date d'enregistrement.
     pub fn etat_tva(
@@ -129,7 +163,14 @@ impl Dossier {
         let du = du.unwrap_or(bornes.debut());
         let au = au.unwrap_or(bornes.fin());
         verifier_periode(du, au)?;
-        let etat = etat_tva(&lignes, du, au, journaux_d_ouverture, &self.taux_tva()?)?;
+        let etat = etat_tva(
+            &lignes,
+            du,
+            au,
+            journaux_d_ouverture,
+            &self.journaux_de_liquidation_tva()?,
+            &self.taux_tva()?,
+        )?;
         Ok(TvaDossier {
             a_nouveaux_absents: suit && !self.a_des_a_nouveaux(exercice, journaux_d_ouverture)?,
             etat,

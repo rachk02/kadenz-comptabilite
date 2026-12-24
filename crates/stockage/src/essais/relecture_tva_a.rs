@@ -39,6 +39,16 @@ fn passer(
         .remove(0)
 }
 
+/// Désigne le journal « LQ » comme journal de liquidation.
+fn marquer_liquidation(e: &mut Essai) {
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("LQ"), "Liquidation de TVA")
+        .unwrap();
+    e.dossier
+        .regler_journaux_de_liquidation_tva(&e.admin, &[journal("LQ")])
+        .unwrap();
+}
+
 fn totaux(e: &Essai) -> (i64, i64) {
     let t = e
         .dossier
@@ -86,9 +96,10 @@ fn vente_et_achat(e: &mut Essai, deductible: i64) -> (NumeroCompte, NumeroCompte
 fn liquidation_sans_solde_a_payer() {
     let mut e = preparer();
     let (col, ded) = vente_et_achat(&mut e, 180);
+    marquer_liquidation(&mut e);
     passer(
         &mut e,
-        "OD",
+        "LQ",
         le(1, 31),
         &[(&col, Sens::Debit, 180), (&ded, Sens::Credit, 180)],
     );
@@ -100,15 +111,16 @@ fn liquidation_en_deux_ecritures() {
     let mut e = preparer();
     let (col, ded) = vente_et_achat(&mut e, 72);
     let due = c(&e, "4441");
+    marquer_liquidation(&mut e);
     passer(
         &mut e,
-        "OD",
+        "LQ",
         le(1, 31),
         &[(&col, Sens::Debit, 72), (&ded, Sens::Credit, 72)],
     );
     passer(
         &mut e,
-        "OD",
+        "LQ",
         le(1, 31),
         &[(&col, Sens::Debit, 108), (&due, Sens::Credit, 108)],
     );

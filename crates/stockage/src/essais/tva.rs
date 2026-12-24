@@ -58,6 +58,16 @@ fn passer(
         .remove(0)
 }
 
+/// Désigne le journal « LQ » comme journal de liquidation.
+fn marquer_liquidation(e: &mut Essai) {
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("LQ"), "Liquidation de TVA")
+        .unwrap();
+    e.dossier
+        .regler_journaux_de_liquidation_tva(&e.admin, &[journal("LQ")])
+        .unwrap();
+}
+
 fn exercice(a: &str) -> CodeExercice {
     CodeExercice::nouveau(a).unwrap()
 }
@@ -170,9 +180,10 @@ fn tva_avec_correction_liquidation_et_a_nouveaux() {
             "correction",
         )
         .unwrap();
+    marquer_liquidation(&mut e);
     let liquidation = passer(
         &mut e,
-        "OD",
+        "LQ",
         le(2027, 2, 3),
         &[
             (&c.collectee, Debit, 180),
@@ -201,6 +212,20 @@ fn tva_avec_correction_liquidation_et_a_nouveaux() {
     assert_eq!(annee.etat.a_payer, Montant::new(58));
     assert_eq!(annee.etat.mois.len(), 2);
     assert!(!annee.a_nouveaux_absents);
+    assert!(annee.etat.ressemblent_a_une_liquidation.is_empty());
+    // Sans désignation, la même écriture est un mouvement, et signalée.
+    e.dossier
+        .regler_journaux_de_liquidation_tva(&e.admin, &[])
+        .unwrap();
+    let sans = concorder(&e, "2027", le(2027, 1, 1), le(2027, 12, 31));
+    assert_eq!(sans.etat.collectee, Montant::ZERO);
+    assert_eq!(
+        sans.etat.ressemblent_a_une_liquidation,
+        [liquidation.reference()]
+    );
+    e.dossier
+        .regler_journaux_de_liquidation_tva(&e.admin, &[journal("LQ")])
+        .unwrap();
     let fevrier = concorder(&e, "2027", le(2027, 2, 1), le(2027, 2, 28));
     assert_eq!(fevrier.etat.collectee, Montant::new(-90));
 
@@ -287,6 +312,7 @@ fn comme_la_balance(e: &Essai, annee: &str, au: NaiveDate) -> crate::TableauDeBo
         .balance_generale(&e.admin, &exercice(annee), Some(au), &[journal("AN")])
         .unwrap();
     let (mut tresorerie, mut creances, mut dettes, mut resultat) = (0, 0, 0, 0);
+    let mut depreciations = 0;
     for (compte, l) in &balance.0 {
         let (n, solde) = (compte.as_str(), l.solde.unites());
         if COMPTES_TRESORERIE.iter().any(|p| n.starts_with(p)) {
@@ -296,6 +322,9 @@ fn comme_la_balance(e: &Essai, annee: &str, au: NaiveDate) -> crate::TableauDeBo
             creances += solde.max(0);
             dettes -= solde.min(0);
         }
+        if n.starts_with("490") || n.starts_with("491") {
+            depreciations -= solde;
+        }
         if n.starts_with(['6', '7', '8']) {
             resultat -= solde;
         }
@@ -304,7 +333,7 @@ fn comme_la_balance(e: &Essai, annee: &str, au: NaiveDate) -> crate::TableauDeBo
     let i = &t.indicateurs;
     assert_eq!(
         [&i.tresorerie, &i.creances, &i.dettes, &i.resultat].map(|c| c.montant.unites()),
-        [tresorerie, creances, dettes, resultat]
+        [tresorerie, creances - depreciations, dettes, resultat]
     );
     t
 }

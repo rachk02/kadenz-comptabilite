@@ -21,10 +21,16 @@ pub const COMPTES_TRESORERIE: &[&str] = &[
 /// Fournisseurs et clients : un compte va aux créances ou aux dettes selon le
 /// signe de son solde.
 pub const COMPTES_TIERS: &[&str] = &["40", "41"];
+/// Dépréciations retranchées des créances, comme aux postes BH et BI du bilan
+/// (correspondance, page 1071).
+pub const COMPTES_DEPRECIATION_TIERS: &[&str] = &["490", "491"];
+pub const LIBELLE_CREANCES: &str =
+    "Créances fournisseurs et clients (comptes 40 et 41), nettes des dépréciations";
+pub const LIBELLE_DETTES: &str = "Dettes fournisseurs et clients (comptes 40 et 41)";
 /// Charges et produits (classes 6, 7 et 8).
 pub const COMPTES_RESULTAT: &[&str] = &["6", "7", "8"];
-/// Une écriture qui porte à la fois sur ce compte et sur les classes 6 à 8
-/// solde la gestion : elle ne compte pas dans le résultat.
+/// Une écriture faite uniquement de ce compte et des classes 6 à 8 solde la
+/// gestion : elle ne compte pas dans le résultat.
 const COMPTE_RESULTAT_NET: &str = "13";
 /// Délai avant l'échéance à partir duquel elle est annoncée. Choix du
 /// logiciel, sans source.
@@ -101,6 +107,10 @@ pub struct Indicateurs {
     /// Trésorerie nette à la date `au` : négative en cas de découvert.
     pub tresorerie: Chiffre,
     /// Soldes débiteurs des comptes 40 et 41 à la date `au`.
+    pub creances_brutes: Chiffre,
+    /// Comptes 490 et 491, en positif.
+    pub depreciations: Chiffre,
+    /// Créances brutes moins dépréciations.
     pub creances: Chiffre,
     /// Soldes créditeurs des comptes 40 et 41 à la date `au`, en positif.
     pub dettes: Chiffre,
@@ -120,13 +130,21 @@ pub fn indicateurs(
     au: NaiveDate,
     journaux_d_ouverture: &[CodeJournal],
 ) -> Result<Indicateurs, Erreur> {
+    let mixtes: HashSet<_> = lignes
+        .iter()
+        .filter(|l| {
+            !commence(&l.compte, COMPTES_RESULTAT) && !commence(&l.compte, &[COMPTE_RESULTAT_NET])
+        })
+        .map(|l| &l.ecriture)
+        .collect();
     let soldes_de_gestion: HashSet<_> = lignes
         .iter()
-        .filter(|l| commence(&l.compte, &[COMPTE_RESULTAT_NET]))
+        .filter(|l| commence(&l.compte, &[COMPTE_RESULTAT_NET]) && !mixtes.contains(&l.ecriture))
         .map(|l| &l.ecriture)
         .collect();
     let mut tresorerie = Vec::new();
     let mut resultat = Vec::new();
+    let mut depreciations = Vec::new();
     let mut tiers: BTreeMap<&NumeroCompte, (i128, Vec<&LigneSource>)> = BTreeMap::new();
     for l in lignes {
         let a_nouveau = journaux_d_ouverture.contains(&l.ecriture.journal);
@@ -140,6 +158,8 @@ pub fn indicateurs(
         }
         if commence(&l.compte, COMPTES_TRESORERIE) {
             tresorerie.push(l.clone());
+        } else if commence(&l.compte, COMPTES_DEPRECIATION_TIERS) {
+            depreciations.push(l.clone());
         } else if commence(&l.compte, COMPTES_TIERS) {
             let (solde, mouvements) = tiers.entry(&l.compte).or_default();
             *solde += Orientation::Debit.valeur(l);
@@ -161,11 +181,14 @@ pub fn indicateurs(
         };
         cote.extend(mouvements.into_iter().cloned());
     }
+    let nettes = creances.iter().chain(&depreciations).cloned().collect();
     Ok(Indicateurs {
         du,
         au,
         tresorerie: Chiffre::de(Orientation::Debit, tresorerie)?,
-        creances: Chiffre::de(Orientation::Debit, creances)?,
+        creances_brutes: Chiffre::de(Orientation::Debit, creances)?,
+        depreciations: Chiffre::de(Orientation::Credit, depreciations)?,
+        creances: Chiffre::de(Orientation::Debit, nettes)?,
         dettes: Chiffre::de(Orientation::Credit, dettes)?,
         resultat: Chiffre::de(Orientation::Credit, resultat)?,
     })
