@@ -6,13 +6,13 @@
 //! ligne, au fur et à mesure qu'elles y sont ajoutées, et range ses images PNG.
 //! Actions : `taille L H`, `attendre MS`, `survol X Y`, `clic X Y`, `double X Y`,
 //! `appui X Y`, `relache X Y`, `molette X Y DY`, `texte ...`, `touche NOM`,
-//! `ctrl LETTRE`, `image NOM`, `rafale NOM ACTION ...`, `fin`.
+//! `ctrl LETTRE`, `double-entree`, `dessin MS` (pas plus d'un dessin toutes les MS), `image NOM`, `rafale NOM ACTION ...`, `fin`.
 //!
 //! `rafale` joue l'action puis prend six images, vers 0, 40, 80, 120, 160 et 240 ms ;
 //! `images.txt` note l'heure réelle de chacune. Tout dessin de plus de 33 ms est noté
 //! dans `lentes.txt`, avec le geste en cours.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -51,6 +51,8 @@ struct Pilote {
     depart: Instant,
     boucle: Boucle,
     dossier: PathBuf,
+    /// Écart minimal entre deux dessins réguliers, et heure du dernier.
+    cadence: Cell<(Duration, Instant)>,
     /// Dernier ordre lu, pour situer un dessin lent.
     geste: RefCell<String>,
 }
@@ -113,6 +115,7 @@ pub(crate) fn installer() -> bool {
         boucle: Boucle::default(),
         dossier,
         geste: RefCell::default(),
+        cadence: Cell::new((Duration::ZERO, Instant::now())),
     }))
     .is_ok()
 }
@@ -151,7 +154,11 @@ impl Platform for Pilote {
             }
             // Dessin régulier, comme à l'écran : les animations et les listes
             // paresseuses avancent avec lui.
-            self.dessiner();
+            let (ecart, dernier) = self.cadence.get();
+            if dernier.elapsed() >= ecart {
+                self.dessiner();
+                self.cadence.set((ecart, Instant::now()));
+            }
             std::thread::sleep(Duration::from_millis(8));
         }
         Ok(())
@@ -290,6 +297,15 @@ impl Pilote {
                     self.touche(SharedString::from(c));
                 }
             }
+            "dessin" => {
+                let ecart = Duration::from_millis(n.first().copied().unwrap_or_default() as u64);
+                self.cadence.set((ecart, Instant::now()));
+            }
+            // Deux Entrées sans laisser la boucle tourner : un double appui.
+            "double-entree" => {
+                self.touche(Key::Return.into());
+                self.touche(Key::Return.into());
+            }
             "ctrl" => {
                 let ctrl: SharedString = Key::Control.into();
                 self.evenement(WindowEvent::KeyPressed { text: ctrl.clone() });
@@ -299,6 +315,7 @@ impl Pilote {
             "touche" => {
                 let touche = match reste {
                     "Tab" => Key::Tab,
+                    "MajTab" => Key::Backtab,
                     "Echap" => Key::Escape,
                     "Haut" => Key::UpArrow,
                     "Bas" => Key::DownArrow,

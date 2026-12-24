@@ -96,7 +96,6 @@ export global Pages {
 
     // Onglets dans la page ; vide pour une page sans onglet.
     public pure function onglets(p: Page) -> [string] {
-        if (p == Page.saisir-ecriture) { return [@tr("Écriture"), @tr("Modèles")]; }
         if (p == Page.tiers) { return [@tr("Clients"), @tr("Fournisseurs")]; }
         if (p == Page.cloture) { return [@tr("Périodes"), @tr("Inventaire"), @tr("Exercice")]; }
         if (p == Page.etats-financiers) { return [@tr("Bilan"), @tr("Compte de résultat"), @tr("Flux de trésorerie"), @tr("Notes annexes")]; }

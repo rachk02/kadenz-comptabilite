@@ -11,6 +11,7 @@ mod donnees;
 mod essai_ecran;
 mod instance;
 mod produit;
+mod saisie;
 mod session;
 mod theme;
 
@@ -63,6 +64,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let _suivi_windows = theme::suivre_windows(&fenetre);
     let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
 
+    if let Some(fil) = &fil {
+        saisie::installer(&fenetre, fil.envoi());
+    }
+
     // Fenêtre tenue trois secondes : le démarrage a abouti (garde du démarrage).
     let marque = dossier.clone();
     slint::Timer::single_shot(Duration::from_secs(3), move || {
@@ -71,6 +76,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let resultat = fenetre.run();
     // Une création en cours va jusqu'au bout.
     if let Some(fil) = fil {
+        // Une pièce commencée reste au brouillard.
+        if let Some(travail) = saisie::garder(&fenetre) {
+            let _ = fil.envoi().send(session::Ordre::Travail(travail));
+        }
         fil.finir();
     }
     diagnostic::demarrage_reussi(&dossier);
