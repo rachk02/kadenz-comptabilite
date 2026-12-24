@@ -45,3 +45,13 @@ Stockage (commit d’origine 8afeb41).
 | stockage/src/comptes.rs | stockage/src/comptes.rs | quatre rôles, sans préférences d’affichage |
 | stockage/src/droits.rs | domaine/src/role.rs, stockage/src/droits.rs | rôles et droits comptables, matrice fixe |
 | stockage/src/sauvegarde.rs | stockage/src/sauvegarde.rs, lib.rs | un dossier par entreprise, extension .kcs, chaîne vérifiée avant l’échange, annulable |
+
+Premier lancement, connexion et sauvegardes (commit d’origine 8afeb41, chemins sous crates/app).
+
+| Fichier ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| ui/accueil.slint | ui/assistant.slint, ui/connexion.slint | licence, taux et restauration retirés ; choix du dossier ajouté |
+| ui/composants.slint (Apparition, Glissement) | ui/composants.slint | état de départ posé après la première image, écart accepté |
+| ui/reglages.slint (Sauvegardes, Se déconnecter) | ui/sauvegardes.slint, ui/reglages.slint | sans restauration ni tableau |
+| src (sauvegarde à la fermeture) | src/sauvegardes.rs | étendue au changement de dossier |
+| icônes entreprise, utilisateurs, sauvegardes, déconnexion | mêmes chemins | tels quels |
