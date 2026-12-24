@@ -1,0 +1,29 @@
+ordre;ref;libelle;note;signe;formule;page_pdf
+1;CA;Capital;13;;;1003
+2;CB;Apporteurs capital non appelé (-);13;;;1003
+3;CD;Primes liées au capital social;14;;;1003
+4;CE;Ecarts de réévaluation;3e;;;1003
+5;CF;Réserves indisponibles;14;;;1003
+6;CG;Réserves libres;14;;;1003
+7;CH;Report à nouveau (+ ou -);14;;;1003
+8;CJ;Résultat net de l'exercice (bénéfice + ou perte -);;;;1003
+9;CL;Subventions d'investissement;15;;;1003
+10;CM;Provisions réglementées;15;;;1003
+11;CP;TOTAL CAPITAUX PROPRES ET RESSOURCES ASSIMILEES;;;;1003
+12;DA;Emprunts et dettes financières diverses;16;;;1003
+13;DB;Dettes de location acquisition;16;;;1003
+14;DC;Provisions pour risques et charges;16;;;1003
+15;DD;TOTAL DETTES FINANCIERES ET RESSOURCES ASSIMILEES;;;;1003
+16;DF;TOTAL RESSOURCES STABLES;;;;1003
+17;DH;Dettes circulantes HAO;5;;;1003
+18;DI;Clients, avances reçues;7;;;1003
+19;DJ;Fournisseurs d'exploitation;17;;;1003
+20;DK;Dettes fiscales et sociales;18;;;1003
+21;DM;Autres dettes;19;;;1003
+22;DN;Provisions pour risques à court terme;19;;;1003
+23;DP;TOTAL PASSIF CIRCULANT;;;;1003
+24;DQ;Banques, crédits d'escompte;20;;;1003
+25;DR;Banques, établissements financiers et crédits de trésorerie;20;;;1003
+26;DT;TOTAL TRESORERIE-PASSIF;;;;1003
+27;DV;Ecart de conversion-Passif;12;;;1003
+28;DZ;TOTAL GENERAL;;;;1003

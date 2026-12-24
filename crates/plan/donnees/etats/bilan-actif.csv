@@ -1,0 +1,30 @@
+ordre;ref;libelle;note;signe;formule;page_pdf
+1;AD;IMMOBILISATIONS INCORPORELLES;3;;;1002
+2;AE;Frais de développement et de prospection;;;;1002
+3;AF;Brevets, licences, logiciels, et droits similaires;;;;1002
+4;AG;Fonds commercial et droit au bail;;;;1002
+5;AH;Autres immobilisations incorporelles;;;;1002
+6;AI;IMMOBILISATIONS CORPORELLES;3;;;1002
+7;AJ;Terrains (1) (1) dont Placement en Net............/............;;;;1002
+8;AK;Bâtiments (1) dont Placement en Net............/.................;;;;1002
+9;AL;Aménagements, agencements et installations;;;;1002
+10;AM;Matériel, mobilier et actifs biologiques;;;;1002
+11;AN;Matériel de transport;;;;1002
+12;AP;Avances et acomptes versés sur immobilisations;3;;;1002
+13;AQ;IMMOBILISATIONS FINANCIERES;4;;;1002
+14;AR;Titres de participation;;;;1002
+15;AS;Autres immobilisations financières;;;;1002
+16;AZ;TOTAL ACTIF IMMOBILISE;;;;1002
+17;BA;ACTIF CIRCULANT HAO;5;;;1002
+18;BB;STOCKS ET ENCOURS;6;;;1002
+19;BG;CREANCES ET EMPLOIS ASSIMILES;;;;1002
+20;BH;Fournisseurs avances versées;17;;;1002
+21;BI;Clients;7;;;1002
+22;BJ;Autres créances;8;;;1002
+23;BK;TOTAL ACTIF CIRCULANT;;;;1002
+24;BQ;Titres de placement;9;;;1002
+25;BR;Valeurs à encaisser;10;;;1002
+26;BS;Banques, chèques postaux, caisse et assimilés;11;;;1002
+27;BT;TOTAL TRESORERIE-ACTIF;;;;1002
+28;BU;Ecart de conversion-Actif;12;;;1002
+29;BZ;TOTAL GENERAL;;;;1002

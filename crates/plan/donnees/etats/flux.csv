@@ -1,0 +1,31 @@
+ordre;ref;libelle;note;signe;formule;page_pdf
+1;ZA;Trésorerie nette au 1er janvier (Trésorerie actif N-1 - Trésorerie passif N-1);;;;1018
+2;;Flux de trésorerie provenant des activités opérationnelles;;;;1018
+3;FA;Capacité d'Autofinancement Globale (CAFG);;;;1018
+4;FB;-Actif circulant HAO (1);;;;1018
+5;FC;- Variation des stocks;;;;1018
+6;FD;- Variation des créances;;;;1018
+7;FE;+ Variation du passif circulant (1);;;;1018
+8;;Variation du BF lié aux activités opérationnelles (FB+FC+FD+FE) : ....................;;;FB+FC+FD+FE;1018
+9;ZB;Flux de trésorerie provenant des activités opérationnelles (somme FA à FE);;;FA+FB+FC+FD+FE;1018
+10;;Flux de trésorerie provenant des activités d'investissements;;;;1018
+11;FF;- Décaissements liés aux acquisitions d'immobilisations incorporelles;;;;1018
+12;FG;- Décaissements liés aux acquisitions d'immobilisations corporelles;;;;1018
+13;FH;- Décaissements liés aux acquisitions d'immobilisations financières;;;;1018
+14;FI;+ Encaissements liés aux cessions d'immobilisations incorporelles et corporelles;;;;1018
+15;FJ;+ Encaissements liés aux cessions d'immobilisations financières;;;;1018
+16;ZC;Flux de trésorerie provenant des activités d'investissement (somme FF à FJ);;;FF+FG+FH+FI+FJ;1018
+17;;Flux de trésorerie provenant du financement par les capitaux propres;;;;1018
+18;FK;+ Augmentations de capital par apports nouveaux;;;;1018
+19;FL;+ Subventions d'investissement reçues;;;;1018
+20;FM;- Prélèvements sur le capital;;;;1018
+21;FN;- Dividendes versés;;;;1018
+22;ZD;Flux de trésorerie provenant des capitaux propres (somme FK à FN);;;FK+FL+FM+FN;1018
+23;;Trésorerie provenant du financement par les capitaux étrangers;;;;1018
+24;FO;+ Emprunts;;;;1018
+25;FP;+ Autres dettes financières;;;;1018
+26;FQ;- Remboursements des emprunts et autres dettes financières;;;;1018
+27;ZE;Flux de trésorerie provenant des capitaux étrangers (somme FO à FQ);;;FO+FP+FQ;1018
+28;ZF;Flux de trésorerie provenant des activités de financement (D+E);;;ZD+ZE;1018
+29;ZG;VARIATION DE LA TRÉSORERIE NETTE DE LA PÉRIODE (B+C+F);;;ZB+ZC+ZF;1018
+30;ZH;Trésorerie nette au 31 Décembre (G+A) Contrôle : Trésorerie actif N - Trésorerie passif N =;;;ZG+ZA;1018
