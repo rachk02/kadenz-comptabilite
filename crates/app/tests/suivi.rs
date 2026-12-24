@@ -130,22 +130,93 @@ fn lettrage_et_banque_au_pilote() {
     )
     .unwrap();
 
-    let mut ordres: Vec<String> = vec![
-        "taille 1200 791".into(),
-        "attendre 3000".into(),
-        "texte essai".into(),
-        "touche Tab".into(),
-        format!("texte {MDP}"),
-        "touche Entree".into(),
-        "attendre 5000".into(),
-    ];
-    let suite = std::env::var("COMPTA_ORDRES").unwrap_or_else(|_| "image accueil".into());
-    ordres.extend(
-        suite
-            .split('|')
-            .map(|o| o.replace("{releve}", &releve.to_string_lossy())),
-    );
-    ordres.push("fin".into());
+    let ordres: Vec<String> = [
+        "taille 1200 791",
+        "attendre 3000",
+        "texte essai",
+        "touche Tab",
+        "texte {mdp}",
+        "touche Entree",
+        "attendre 5000",
+        "clic 73 440",
+        "attendre 1500",
+        "clic 500 226",
+        "texte 411",
+        "touche Entree",
+        "attendre 1500",
+        "clic 1040 117",
+        "attendre 1500",
+        "image proposition",
+        "clic 1127 292",
+        "attendre 500",
+        "touche Entree",
+        "attendre 2000",
+        "image lettre",
+        "clic 1095 317",
+        "attendre 500",
+        "touche Tab",
+        "touche Entree",
+        "attendre 2000",
+        "clic 277 317",
+        "clic 277 357",
+        "attendre 300",
+        "clic 1131 117",
+        "attendre 500",
+        "touche Entree",
+        "attendre 2000",
+        "clic 467 159",
+        "attendre 500",
+        "clic 567 226",
+        "ctrl a",
+        "texte 30/04/2027",
+        "touche Entree",
+        "attendre 1500",
+        "image agee",
+        "clic 73 474",
+        "attendre 1000",
+        "clic 500 201",
+        "texte 521",
+        "touche Entree",
+        "attendre 1000",
+        "clic 432 159",
+        "attendre 500",
+        "clic 716 286",
+        "texte {releve}",
+        "clic 397 390",
+        "texte Date",
+        "clic 669 390",
+        "texte Libellé",
+        "clic 583 445",
+        "texte Montant",
+        "clic 928 445",
+        "texte 0",
+        "clic 1091 445",
+        "texte 150 000",
+        "clic 1044 117",
+        "attendre 2000",
+        "image apercu",
+        "clic 1128 117",
+        "attendre 500",
+        "touche Entree",
+        "attendre 2500",
+        "image rapprochement",
+        "clic 276 401",
+        "clic 276 481",
+        "attendre 300",
+        "image selection",
+        "clic 1131 117",
+        "attendre 500",
+        "touche Entree",
+        "attendre 2500",
+        "image pointe",
+        "fin",
+    ]
+    .iter()
+    .map(|o| {
+        o.replace("{mdp}", MDP)
+            .replace("{releve}", &releve.to_string_lossy())
+    })
+    .collect();
     jouer(&donnees, &pilote, &ordres);
     if let Some(sortie) = std::env::var_os("COMPTA_PLANCHE") {
         for e in std::fs::read_dir(&pilote).unwrap() {
@@ -159,5 +230,20 @@ fn lettrage_et_banque_au_pilote() {
             }
         }
     }
+
+    // La base, pas seulement l'écran.
+    let mut dossier = depot.ouvrir(&identifiant).unwrap();
+    let admin = dossier.connecter("essai", MDP).unwrap();
+    let lignes = dossier.lignes_a_lettrer(&admin, &client).unwrap();
+    let lettrages: Vec<bool> = lignes.iter().map(|l| l.lettrage.is_some()).collect();
+    assert_eq!(lettrages, [true, true, false]);
+    assert_eq!(lignes[0].lettrage, lignes[1].lettrage);
+    let etat = dossier
+        .etat_rapprochement(&admin, &banque, jour(3, 20))
+        .unwrap();
+    assert!(etat.livres_en_suspens.is_empty(), "pointage absent");
+    assert!(etat.banque_en_suspens.is_empty());
+    assert_eq!(etat.ecart, Montant::ZERO);
+    drop(dossier);
     let _ = std::fs::remove_dir_all(&racine);
 }

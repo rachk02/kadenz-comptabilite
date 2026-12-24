@@ -287,7 +287,8 @@ export component PageLettrage inherits Rectangle {
             }
         }
 
-        if LettrageApi.message != "": Text {
+        // Place réservée : rien ne bouge sous la souris quand le message arrive.
+        Text {
             text: LettrageApi.message;
             color: LettrageApi.erreur ? Theme.erreur : Theme.texte;
             horizontal-alignment: Theme.debut;

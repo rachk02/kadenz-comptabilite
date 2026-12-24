@@ -501,9 +501,10 @@ fn montrer_apercu(f: &FenetrePrincipale, lu: Lu) {
     } else {
         String::new()
     };
+    let pluriel = if total > 1 { "s" } else { "" };
     a.set_resume_apercu(
         format!(
-            "{} : {total} lignes, de {} à {} {}.{suite}",
+            "{} : {total} ligne{pluriel}, de {} à {} {}.{suite}",
             lu.nom,
             ecrire_montant(lu.releve.ouverture.unites()),
             ecrire_montant(lu.releve.cloture.unites()),

@@ -205,7 +205,8 @@ export component PageBanque inherits Rectangle {
             }
         }
 
-        if BanqueApi.message != "": Text {
+        // Place réservée : rien ne bouge sous la souris quand le message arrive.
+        Text {
             text: BanqueApi.message;
             color: BanqueApi.erreur ? Theme.erreur : Theme.texte;
             horizontal-alignment: Theme.debut;
