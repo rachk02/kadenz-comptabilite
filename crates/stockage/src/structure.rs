@@ -132,13 +132,36 @@ impl Dossier {
         })
     }
 
-    /// Clôt la plus ancienne période ouverte, si elle est terminée et qu'aucun
-    /// brouillard n'y est daté. L'horloge du poste fait foi : `aujourd_hui` ne
-    /// peut que la retarder (les essais unitaires, eux, l'injectent).
+    /// Clôture mensuelle : clôt la plus ancienne période ouverte, si elle est
+    /// terminée et qu'aucun brouillard n'a de date de valeur antérieure ou
+    /// égale à sa fin. Le dernier mois d'un
+    /// exercice ne se ferme que par [`Dossier::clore_exercice`]. L'horloge du
+    /// poste fait foi : `aujourd_hui` ne peut que la retarder (les essais
+    /// unitaires, eux, l'injectent).
     pub fn clore_periode(
         &mut self,
         acteur: &Utilisateur,
         aujourd_hui: NaiveDate,
+    ) -> Resultat<Periode> {
+        self.clore(acteur, aujourd_hui, false)
+    }
+
+    /// Clôture d'exercice, après les écritures d'inventaire : ferme le dernier
+    /// mois, les autres l'étant déjà, si l'exercice est terminé, sous la même
+    /// condition sur les brouillards.
+    pub fn clore_exercice(
+        &mut self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+    ) -> Resultat<Periode> {
+        self.clore(acteur, aujourd_hui, true)
+    }
+
+    fn clore(
+        &mut self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+        de_l_exercice: bool,
     ) -> Resultat<Periode> {
         let aujourd_hui = if cfg!(test) {
             aujourd_hui
@@ -146,22 +169,30 @@ impl Dossier {
             aujourd_hui.min(chrono::Local::now().date_naive())
         };
         ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
-            let periode = calendrier(tx)?.clore_periode_suivante()?;
+            let mut calendrier = calendrier(tx)?;
+            let exercice = calendrier.exercice_a_clore().map(|e| e.code().clone());
+            let periode = if de_l_exercice {
+                calendrier.clore_exercice()?
+            } else {
+                calendrier.clore_periode_suivante()?
+            };
             if periode.fin >= aujourd_hui {
                 return Err(refus(
                     "La période qui finit le {} n'est pas terminée.",
                     &[&periode.fin.format("%d/%m/%Y")],
                 ));
             }
+            // Un brouillard d'un mois déjà clos compte aussi : il
+            // s'enregistrerait ensuite dans la période suivante.
             let attend: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM brouillon
-                 WHERE json_extract(contenu, '$.date_valeur') BETWEEN ?1 AND ?2)",
-                [iso(periode.debut), iso(periode.fin)],
+                 WHERE json_extract(contenu, '$.date_valeur') <= ?1)",
+                [iso(periode.fin)],
                 |r| r.get(0),
             )?;
             if attend {
                 return Err(refus(
-                    "Des brouillards sont datés dans la période qui finit le {} : validez-les ou supprimez-les.",
+                    "Des brouillards sont datés au plus tard du {} : validez-les ou supprimez-les.",
                     &[&periode.fin.format("%d/%m/%Y")],
                 ));
             }
@@ -177,6 +208,15 @@ impl Dossier {
                 Some(json!({ "fin": iso(periode.fin), "close_le": null })),
                 Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
             )?;
+            if let Some(code) = exercice.filter(|_| de_l_exercice) {
+                journaliser(
+                    tx,
+                    &a.identifiant,
+                    ("exercice", code.as_str(), "cloture"),
+                    None,
+                    Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
+                )?;
+            }
             Ok(periode)
         })
     }

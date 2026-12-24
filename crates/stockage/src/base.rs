@@ -12,7 +12,10 @@ use crate::erreur::{Erreur, Resultat, refus};
 
 /// Rang d'une migration : `PRAGMA user_version` une fois appliquée. Une
 /// migration publiée ne change plus : en ajouter une.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_initial.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_initial.sql"),
+    include_str!("migrations/0002_import.sql"),
+];
 
 pub fn version_schema_application() -> u32 {
     MIGRATIONS.len() as u32

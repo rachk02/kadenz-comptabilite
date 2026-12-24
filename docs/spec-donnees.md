@@ -38,7 +38,9 @@ Toutes les tables sont `STRICT`. Les montants sont des `INTEGER` en unités de l
 | `chaine` | Une seule ligne : rang et empreinte du dernier maillon (la tête, gardée à part) |
 | `audit` | Qui, quand, quoi, avant et après ; ajout seul |
 
-Les tables `tiers`, `piece_jointe`, `modele_ecriture`, `modele_ligne`, `lettrage`, `releve`, `releve_ligne`, `rapprochement`, `edition`, `cloture`, `import_lot` et `droit_role` viendront avec leurs jalons, par des migrations suivantes.
+Les tables `tiers`, `piece_jointe`, `modele_ecriture`, `modele_ligne`, `lettrage`, `releve`, `releve_ligne`, `rapprochement`, `edition`, `cloture` et `droit_role` viendront avec leurs jalons, par des migrations suivantes.
+
+La migration 0002 ajoute `import_lot` (un fichier importé par ligne : empreinte SHA-256 unique, nom, contenu, date, auteur, premier rang et nombre d'écritures ; ajout seul) et l'index `ecriture_piece` sur la référence de pièce et la date de valeur.
 
 **Deux états.** La première intention était une table d'écritures avec un état. Ici les brouillards sont dans leur propre table : `ecriture` et `ligne` ne contiennent que du validé, leurs interdictions sont sans condition et la balance n'a pas d'état à filtrer.
 
@@ -73,7 +75,7 @@ Des déclencheurs SQL refusent :
 - la modification ou la suppression d'un compte officiel (sauf sa fermeture), la suppression ou le renumérotage d'un compte mouvementé ;
 - la suppression ou le changement de code d'un journal mouvementé.
 
-**Limite.** Qui possède la clé peut supprimer un déclencheur puis modifier la base. SQL ne peut pas l'empêcher. La commande « Vérifier le dossier » le voit : elle compare les déclencheurs au schéma attendu, refait la chaîne SHA-256, la compare à la tête conservée, puis vérifie que chaque validation citée par l'audit se retrouve dans la chaîne. Une falsification qui recalculerait toute la chaîne et la tête, puis recréerait les déclencheurs, resterait invisible : seule une empreinte notée hors de la base (édition imprimée) la révèle.
+**Limite.** Qui possède la clé peut supprimer un déclencheur puis modifier la base. SQL ne peut pas l'empêcher. La commande « Vérifier le dossier » le voit : elle compare les déclencheurs au schéma attendu, refait la chaîne SHA-256, la compare à la tête conservée, puis vérifie que chaque validation citée par l'audit se retrouve dans la chaîne. Elle recalcule enfin l'empreinte de chaque fichier importé et vérifie que chaque import cité par l'audit est toujours là. Une falsification qui recalculerait toute la chaîne et la tête, puis recréerait les déclencheurs, resterait invisible : seule une empreinte notée hors de la base (édition imprimée) la révèle.
 
 ## 5. Comptes du plan
 
@@ -86,7 +88,19 @@ Des déclencheurs SQL refusent :
 
 - Créer un exercice passe par `Calendrier::nouveau` (contiguïté, article 7) puis écrit ses périodes mensuelles.
 - Le calendrier présenté au domaine est toujours reconstruit des tables, avec les périodes closes.
-- Clore : la plus ancienne période ouverte, seulement si sa fin est passée à l'horloge du poste (la date donnée par l'appelant ne peut que la retarder) et si aucun brouillard n'y est daté.
+- Clore : la plus ancienne période ouverte, seulement si sa fin est passée à l'horloge du poste (la date donnée par l'appelant ne peut que la retarder) et si aucun brouillard n'a de date de valeur antérieure ou égale à cette fin.
+- La clôture mensuelle ne ferme jamais le dernier mois d'un exercice : il se ferme par la clôture d'exercice, geste distinct fait après les écritures d'inventaire, les autres mois étant clos.
+- Balance générale : les écritures des journaux d'à-nouveaux font le solde d'ouverture et comptent selon leur date de valeur, même enregistrées après la date demandée ; les autres comptent selon leur date d'enregistrement.
+
+## 6 bis. Import du journal de Kadenz
+
+- Une seule transaction : écritures, fichier gardé comme pièce probante avec son empreinte, audit. L'empreinte figure dans l'origine de chaque écriture, donc dans la chaîne.
+- Un fichier dont le nom porte « -provisoire » est refusé, copie renommée comprise.
+- Retours à la ligne et tabulations d'un libellé deviennent une espace ; le trait d'union conditionnel est retiré.
+- La nature d'une pièce (règlement, sinon facture ou avoir) se lit au début de son libellé, pas au code du journal, réglable dans Kadenz et mis en correspondance ici.
+- Une pièce se reconnaît à sa date de valeur, sa référence et son libellé, hors lignes de correction. Une facture ou un avoir déjà là est ignoré ; les règlements se comparent ligne à ligne (sens et montant), occurrences comptées. L'aperçu montre ce qui est ignoré.
+- Une facture ou un avoir qui répète une ligne dans le fichier est refusé à cette ligne.
+- Le même fichier, octet pour octet, ou un fichier sans rien de neuf, est refusé.
 
 ## 7. Rôles et droits (proposition)
 

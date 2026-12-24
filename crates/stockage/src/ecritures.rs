@@ -289,6 +289,32 @@ impl Dossier {
         resultat
     }
 
+    /// Comme [`Dossier::valider`], avec des contrôles et des écritures en plus
+    /// dans la même transaction : `action` reçoit de quoi valider des saisies.
+    pub(crate) fn importer_dans<T>(
+        &mut self,
+        acteur: &Utilisateur,
+        suivi: &Suivi<'_>,
+        action: impl FnOnce(
+            &Connection,
+            &str,
+            &mut dyn FnMut(&[Brouillard]) -> Resultat<Vec<EcritureValidee>>,
+        ) -> Resultat<T>,
+    ) -> Resultat<T> {
+        self.valider_dans(acteur, suivi, |tx, auteur, registre, calendrier| {
+            action(tx, auteur, &mut |saisies| {
+                let mut validees = Vec::with_capacity(saisies.len());
+                for (i, saisie) in saisies.iter().enumerate() {
+                    suivi.etape(i as u64, saisies.len() as u64)?;
+                    validees.push(controler_et_enregistrer(
+                        tx, registre, calendrier, saisie, auteur,
+                    )?);
+                }
+                Ok(validees)
+            })
+        })
+    }
+
     /// Valide des saisies en une transaction, toutes ou aucune (import).
     pub fn valider(
         &mut self,

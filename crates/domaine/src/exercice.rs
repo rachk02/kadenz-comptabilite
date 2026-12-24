@@ -158,10 +158,37 @@ impl Calendrier {
         &self.exercices
     }
 
-    /// Clôt la plus ancienne période ouverte et la rend.
+    /// Le plus ancien exercice non clos.
+    pub fn exercice_a_clore(&self) -> Option<&Exercice> {
+        self.exercices
+            .iter()
+            .find(|e| e.periodes_closes < e.nombre_de_periodes())
+    }
+
+    /// Clôture mensuelle : clôt la plus ancienne période ouverte et la rend.
+    /// Elle ne ferme jamais le dernier mois d'un exercice
+    /// ([`Calendrier::clore_exercice`]).
     pub fn clore_periode_suivante(&mut self) -> Result<Periode, Erreur> {
+        self.clore(false)
+    }
+
+    /// Clôture de l'exercice : ferme son dernier mois, les autres l'étant déjà,
+    /// et le rend.
+    pub fn clore_exercice(&mut self) -> Result<Periode, Erreur> {
+        self.clore(true)
+    }
+
+    fn clore(&mut self, dernier: bool) -> Result<Periode, Erreur> {
         for exercice in &mut self.exercices {
-            if let Some(mut periode) = exercice.periodes().into_iter().find(|p| !p.close) {
+            let periodes = exercice.periodes();
+            if let Some(mut periode) = periodes.iter().copied().find(|p| !p.close) {
+                if (exercice.periodes_closes + 1 == periodes.len()) != dernier {
+                    return Err(if dernier {
+                        Erreur::MoisEncoreOuverts
+                    } else {
+                        Erreur::DernierMoisDeLExercice
+                    });
+                }
                 exercice.periodes_closes += 1;
                 periode.close = true;
                 return Ok(periode);
@@ -246,9 +273,15 @@ mod essais {
             date(&c, jour(2027, 1, 20)),
             Ok(("2027".into(), jour(2027, 2, 1)))
         );
-        for _ in 1..12 {
+        assert_eq!(c.clore_exercice(), Err(Erreur::MoisEncoreOuverts));
+        for _ in 1..11 {
             c.clore_periode_suivante().unwrap();
         }
+        assert_eq!(
+            c.clore_periode_suivante(),
+            Err(Erreur::DernierMoisDeLExercice)
+        );
+        assert_eq!(c.clore_exercice().map(|p| p.fin), Ok(jour(2027, 12, 31)));
         // Pièce de l'exercice clos : premier jour ouvert, dans le suivant.
         assert_eq!(
             date(&c, jour(2027, 12, 31)),
@@ -258,9 +291,10 @@ mod essais {
             date(&c, jour(2026, 12, 31)),
             Err(Erreur::HorsExercice(jour(2026, 12, 31)))
         );
-        for _ in 0..12 {
+        for _ in 0..11 {
             c.clore_periode_suivante().unwrap();
         }
+        c.clore_exercice().unwrap();
         assert_eq!(
             date(&c, jour(2028, 5, 1)),
             Err(Erreur::AucunePeriodeOuverte)
@@ -269,6 +303,7 @@ mod essais {
             c.clore_periode_suivante(),
             Err(Erreur::AucunePeriodeOuverte)
         );
+        assert_eq!(c.clore_exercice(), Err(Erreur::AucunePeriodeOuverte));
     }
 
     #[test]
