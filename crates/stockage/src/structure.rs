@@ -1,0 +1,367 @@
+//! Exercices, périodes, plan de comptes et journaux.
+
+use chrono::NaiveDate;
+use compta_domaine::{Calendrier, CodeExercice, CodeJournal, Exercice, NumeroCompte, Periode};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
+
+use crate::audit::{journaliser, maintenant};
+use crate::comptes::{Utilisateur, exiger};
+use crate::dossier::{Dossier, ecrire};
+use crate::droits::Droit;
+use crate::erreur::{Resultat, refus};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compte {
+    pub numero: NumeroCompte,
+    pub libelle: String,
+    /// Du plan officiel : non modifiable.
+    pub officiel: bool,
+    pub ferme: bool,
+    /// Sans subdivision : seul un compte de détail reçoit une écriture.
+    pub detail: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Journal {
+    pub code: CodeJournal,
+    pub libelle: String,
+}
+
+pub(crate) fn date(texte: &str) -> Resultat<NaiveDate> {
+    NaiveDate::parse_from_str(texte, "%Y-%m-%d")
+        .map_err(|_| refus("Date illisible dans la base : {}.", &[&texte]))
+}
+
+pub(crate) fn iso(date: NaiveDate) -> String {
+    date.format("%Y-%m-%d").to_string()
+}
+
+pub(crate) fn copier_plan(conn: &Connection) -> Resultat<()> {
+    let plan = compta_plan::plan_officiel()
+        .map_err(|e| refus("Plan de comptes illisible : {}.", &[&e]))?;
+    let mut requete = conn.prepare("INSERT INTO compte VALUES (?1, ?2, 1, 0)")?;
+    for c in plan {
+        requete.execute([&c.compte, &c.libelle])?;
+    }
+    Ok(())
+}
+
+/// Calendrier conservé, avec ses périodes closes.
+pub(crate) fn calendrier(conn: &Connection) -> Resultat<Calendrier> {
+    let mut requete = conn.prepare(
+        "SELECT e.code, e.debut, e.fin,
+             (SELECT count(*) FROM periode p WHERE p.exercice = e.code AND p.close_le IS NOT NULL)
+         FROM exercice e ORDER BY e.debut",
+    )?;
+    let lignes = requete
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut exercices = Vec::new();
+    for (code, debut, fin, closes) in lignes {
+        exercices.push(Exercice::reprendre(
+            CodeExercice::try_from(code)?,
+            date(&debut)?,
+            date(&fin)?,
+            closes as usize,
+        )?);
+    }
+    Ok(Calendrier::nouveau(exercices)?)
+}
+
+/// Ajoute un exercice et ses périodes, après contrôle du calendrier entier.
+pub(crate) fn inserer_exercice(
+    conn: &Connection,
+    code: &CodeExercice,
+    debut: NaiveDate,
+    fin: NaiveDate,
+) -> Resultat<()> {
+    let nouveau = Exercice::nouveau(code.clone(), debut, fin)?;
+    let mut tous = calendrier(conn)?.exercices().to_vec();
+    tous.push(nouveau.clone());
+    Calendrier::nouveau(tous)?;
+    conn.execute(
+        "INSERT INTO exercice VALUES (?1, ?2, ?3)",
+        params![code.as_str(), iso(debut), iso(fin)],
+    )?;
+    let mut requete =
+        conn.prepare("INSERT INTO periode (debut, exercice, fin) VALUES (?1, ?2, ?3)")?;
+    for p in nouveau.periodes() {
+        requete.execute(params![iso(p.debut), code.as_str(), iso(p.fin)])?;
+    }
+    Ok(())
+}
+
+fn a_des_mouvements(conn: &Connection, numero: &str) -> Resultat<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ligne WHERE compte = ?1)",
+        [numero],
+        |r| r.get(0),
+    )?)
+}
+
+impl Dossier {
+    pub fn calendrier(&self, acteur: &Utilisateur) -> Resultat<Calendrier> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        calendrier(&self.conn)
+    }
+
+    pub fn creer_exercice(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        debut: NaiveDate,
+        fin: NaiveDate,
+    ) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            inserer_exercice(tx, code, debut, fin)?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("exercice", code.as_str(), "creation"),
+                None,
+                Some(json!({ "debut": iso(debut), "fin": iso(fin) })),
+            )
+        })
+    }
+
+    /// Clôt la plus ancienne période ouverte, si elle est terminée au jour
+    /// `aujourd_hui`.
+    pub fn clore_periode(
+        &mut self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+    ) -> Resultat<Periode> {
+        ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
+            let periode = calendrier(tx)?.clore_periode_suivante()?;
+            if periode.fin >= aujourd_hui {
+                return Err(refus(
+                    "La période qui finit le {} n'est pas terminée.",
+                    &[&periode.fin.format("%d/%m/%Y")],
+                ));
+            }
+            let close_le = format!("{}T{}", iso(aujourd_hui), &maintenant()[11..]);
+            tx.execute(
+                "UPDATE periode SET close_le = ?1, close_par = ?2 WHERE debut = ?3",
+                params![close_le, a.identifiant, iso(periode.debut)],
+            )?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("periode", &iso(periode.debut), "cloture"),
+                None,
+                Some(json!({ "fin": iso(periode.fin) })),
+            )?;
+            Ok(periode)
+        })
+    }
+
+    /// Le plan du dossier, dans l'ordre des numéros.
+    pub fn comptes(&self, acteur: &Utilisateur) -> Resultat<Vec<Compte>> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        let mut requete = self.conn.prepare(
+            "SELECT c.numero, c.libelle, c.officiel, c.ferme,
+                 NOT EXISTS (SELECT 1 FROM compte s
+                             WHERE s.numero > c.numero AND s.numero < c.numero || ':')
+             FROM compte c ORDER BY c.numero",
+        )?;
+        let lignes = requete
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        lignes
+            .into_iter()
+            .map(|(numero, libelle, officiel, ferme, detail)| {
+                Ok(Compte {
+                    numero: NumeroCompte::try_from(numero)?,
+                    libelle,
+                    officiel,
+                    ferme,
+                    detail,
+                })
+            })
+            .collect()
+    }
+
+    /// Ajoute une subdivision sous un compte existant et sans mouvement.
+    pub fn ajouter_compte(
+        &mut self,
+        acteur: &Utilisateur,
+        numero: &NumeroCompte,
+        libelle: &str,
+    ) -> Resultat<()> {
+        let numero = numero.as_str();
+        let libelle = libelle.trim();
+        if libelle.is_empty() {
+            return Err(refus("Le libellé du compte est obligatoire.", &[]));
+        }
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            let present = |n: &str| -> Resultat<bool> {
+                Ok(tx
+                    .query_row("SELECT 1 FROM compte WHERE numero = ?1", [n], |_| Ok(()))
+                    .optional()?
+                    .is_some())
+            };
+            if present(numero)? {
+                return Err(refus("Le compte {} existe déjà.", &[&numero]));
+            }
+            let mut parents = Vec::new();
+            for longueur in 2..numero.len() {
+                if present(&numero[..longueur])? {
+                    parents.push(&numero[..longueur]);
+                }
+            }
+            if parents.is_empty() {
+                return Err(refus(
+                    "Le compte {} ne prolonge aucun compte existant.",
+                    &[&numero],
+                ));
+            }
+            for parent in parents {
+                if a_des_mouvements(tx, parent)? {
+                    return Err(refus(
+                        "Le compte {} a déjà des écritures : il ne se subdivise plus.",
+                        &[&parent],
+                    ));
+                }
+            }
+            tx.execute(
+                "INSERT INTO compte VALUES (?1, ?2, 0, 0)",
+                [numero, libelle],
+            )?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("compte", numero, "creation"),
+                None,
+                Some(json!({ "libelle": libelle })),
+            )
+        })
+    }
+
+    pub fn fermer_compte(
+        &mut self,
+        acteur: &Utilisateur,
+        numero: &NumeroCompte,
+        ferme: bool,
+    ) -> Resultat<()> {
+        let numero = numero.as_str();
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            let modifies = tx.execute(
+                "UPDATE compte SET ferme = ?1 WHERE numero = ?2",
+                params![ferme, numero],
+            )?;
+            if modifies == 0 {
+                return Err(refus("Compte absent du plan : {}.", &[&numero]));
+            }
+            let action = if ferme { "fermeture" } else { "reouverture" };
+            journaliser(tx, &a.identifiant, ("compte", numero, action), None, None)
+        })
+    }
+
+    /// Supprime une subdivision de l'entreprise, jamais mouvementée.
+    pub fn supprimer_compte(
+        &mut self,
+        acteur: &Utilisateur,
+        numero: &NumeroCompte,
+    ) -> Resultat<()> {
+        let numero = numero.as_str();
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            let libelle: Option<String> = tx
+                .query_row(
+                    "SELECT libelle FROM compte WHERE numero = ?1 AND officiel = 0",
+                    [numero],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let subdivise: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM compte WHERE numero > ?1 AND numero < ?1 || ':')",
+                [numero],
+                |r| r.get(0),
+            )?;
+            let (Some(libelle), false) = (libelle, subdivise || a_des_mouvements(tx, numero)?)
+            else {
+                return Err(refus(
+                    "Le compte {} ne se supprime pas : fermez-le.",
+                    &[&numero],
+                ));
+            };
+            tx.execute("DELETE FROM compte WHERE numero = ?1", [numero])?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("compte", numero, "suppression"),
+                Some(json!({ "libelle": libelle })),
+                None,
+            )
+        })
+    }
+
+    pub fn journaux(&self, acteur: &Utilisateur) -> Resultat<Vec<Journal>> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        let mut requete = self
+            .conn
+            .prepare("SELECT code, libelle FROM journal ORDER BY code")?;
+        let lignes = requete
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        lignes
+            .into_iter()
+            .map(|(code, libelle)| {
+                Ok(Journal {
+                    code: CodeJournal::try_from(code)?,
+                    libelle,
+                })
+            })
+            .collect()
+    }
+
+    /// Crée un journal, ou change le libellé d'un journal existant.
+    pub fn enregistrer_journal(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeJournal,
+        libelle: &str,
+    ) -> Resultat<()> {
+        let libelle = libelle.trim();
+        if libelle.is_empty() {
+            return Err(refus("Le libellé du journal est obligatoire.", &[]));
+        }
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            let avant: Option<String> = tx
+                .query_row(
+                    "SELECT libelle FROM journal WHERE code = ?1",
+                    [code.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let sql = if avant.is_some() {
+                "UPDATE journal SET libelle = ?2 WHERE code = ?1"
+            } else {
+                "INSERT INTO journal VALUES (?1, ?2)"
+            };
+            tx.execute(sql, [code.as_str(), libelle])?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("journal", code.as_str(), "enregistrement"),
+                avant.map(|l| json!({ "libelle": l })),
+                Some(json!({ "libelle": libelle })),
+            )
+        })
+    }
+}

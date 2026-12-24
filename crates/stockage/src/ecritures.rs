@@ -1,0 +1,491 @@
+//! Brouillards, validation, correction et relecture des écritures.
+
+use chrono::NaiveDate;
+use compta_domaine::{
+    Brouillard, Calendrier, CodeExercice, CodeJournal, DonneesEcriture, EcritureControlee,
+    EcritureValidee, Empreinte, Ligne, Montant, NumeroCompte, RefEcriture, Registre, Sens,
+    TeteChaine,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::json;
+
+use crate::audit::{journaliser, maintenant};
+use crate::comptes::{Utilisateur, exiger};
+use crate::dossier::{Dossier, ecrire};
+use crate::droits::Droit;
+use crate::erreur::{Erreur, Resultat, refus};
+use crate::structure::{calendrier, date, iso};
+use crate::suivi::Suivi;
+
+/// Sort d'un brouillard d'un lot : son identifiant et l'écriture ou le refus.
+pub type SortBrouillon = (i64, Resultat<EcritureValidee>);
+
+fn empreinte_de(octets: Vec<u8>) -> Resultat<Empreinte> {
+    octets
+        .try_into()
+        .map(Empreinte)
+        .map_err(|_| refus("Empreinte illisible dans la base.", &[]))
+}
+
+pub(crate) fn tete(conn: &Connection) -> Resultat<TeteChaine> {
+    let (rang, octets): (i64, Vec<u8>) =
+        conn.query_row("SELECT rang, empreinte FROM chaine", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    Ok(TeteChaine {
+        rang: rang as u64,
+        empreinte: empreinte_de(octets)?,
+    })
+}
+
+/// Écritures de rang `du` à `au` compris, relues en deux requêtes ordonnées.
+/// Les codes et les montants repassent par les contrôles du domaine.
+pub(crate) fn charger(
+    conn: &Connection,
+    du: i64,
+    au: i64,
+    suivi: &Suivi<'_>,
+) -> Resultat<Vec<EcritureValidee>> {
+    let total: i64 = conn.query_row(
+        "SELECT count(*) FROM ecriture WHERE rang BETWEEN ?1 AND ?2",
+        [du, au],
+        |r| r.get(0),
+    )?;
+    let mut entetes = conn.prepare(
+        "SELECT rang, exercice, journal, numero, date_valeur, date_enregistrement,
+             reference_piece, libelle, origine, auteur, empreinte
+         FROM ecriture WHERE rang BETWEEN ?1 AND ?2 ORDER BY rang",
+    )?;
+    let mut requete = conn.prepare(
+        "SELECT ecriture, compte, sens, montant, corrige_numero
+         FROM ligne WHERE ecriture BETWEEN ?1 AND ?2 ORDER BY ecriture, ordre",
+    )?;
+    let mut lignes = requete.query([du, au])?;
+    let mut suivante = lignes.next()?;
+    let mut ecritures = Vec::with_capacity(total as usize);
+    let mut entetes = entetes.query([du, au])?;
+    while let Some(e) = entetes.next()? {
+        let rang: i64 = e.get(0)?;
+        if ecritures.len() % 1000 == 0 {
+            suivi.etape(ecritures.len() as u64, total as u64)?;
+        }
+        let illisible = |_| refus("Écriture illisible au rang {}.", &[&rang]);
+        let exercice = CodeExercice::try_from(e.get::<_, String>(1)?).map_err(illisible)?;
+        let journal = CodeJournal::try_from(e.get::<_, String>(2)?).map_err(illisible)?;
+        let mut contenu = Vec::new();
+        while let Some(l) = suivante {
+            let de: i64 = l.get(0)?;
+            if de > rang {
+                break;
+            }
+            if de < rang {
+                return Err(refus("Lignes sans écriture au rang {}.", &[&de]));
+            }
+            let sens = if l.get::<_, i64>(2)? == 1 {
+                Sens::Debit
+            } else {
+                Sens::Credit
+            };
+            let corrige = l.get::<_, Option<i64>>(4)?.map(|numero| RefEcriture {
+                exercice: exercice.clone(),
+                journal: journal.clone(),
+                numero: numero as u64,
+            });
+            contenu.push(Ligne {
+                compte: NumeroCompte::try_from(l.get::<_, String>(1)?).map_err(illisible)?,
+                sens,
+                montant: Montant::new(l.get(3)?),
+                corrige,
+            });
+            suivante = lignes.next()?;
+        }
+        let donnees = DonneesEcriture {
+            date_valeur: date(&e.get::<_, String>(4)?)?,
+            date_enregistrement: date(&e.get::<_, String>(5)?)?,
+            reference_piece: e.get(6)?,
+            libelle: e.get(7)?,
+            origine: e.get(8)?,
+            auteur: e.get(9)?,
+            lignes: contenu,
+            exercice,
+            journal,
+        };
+        let numero: i64 = e.get(3)?;
+        ecritures.push(
+            EcritureValidee::reconstruire(
+                donnees,
+                numero as u64,
+                rang as u64,
+                empreinte_de(e.get(10)?)?,
+            )
+            .map_err(illisible)?,
+        );
+    }
+    Ok(ecritures)
+}
+
+/// Refait toute la chaîne conservée et la compare à la tête gardée à part.
+pub(crate) fn reprendre(conn: &Connection, suivi: &Suivi<'_>) -> Resultat<Registre> {
+    let ecritures = charger(conn, 1, i64::MAX, suivi)?;
+    Ok(Registre::reprendre(&ecritures, Some(tete(conn)?))?)
+}
+
+/// Journal existant ; comptes existants, ouverts et de détail. Une correction
+/// reprend les comptes de l'écriture corrigée, quel que soit leur état.
+fn verifier_imputations(conn: &Connection, d: &DonneesEcriture) -> Resultat<()> {
+    let journal: bool = conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM journal WHERE code = ?1)")?
+        .query_row([d.journal.as_str()], |r| r.get(0))?;
+    if !journal {
+        return Err(refus("Le journal {} n'existe pas.", &[&d.journal]));
+    }
+    let mut requete = conn.prepare_cached(
+        "SELECT ferme,
+             EXISTS (SELECT 1 FROM compte WHERE numero > ?1 AND numero < ?1 || ':')
+         FROM compte WHERE numero = ?1",
+    )?;
+    for l in d.lignes.iter().filter(|l| l.corrige.is_none()) {
+        let numero = l.compte.as_str();
+        let etat: Option<(bool, bool)> = requete
+            .query_row([numero], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        match etat {
+            None => return Err(refus("Compte absent du plan : {}.", &[&numero])),
+            Some((true, _)) => return Err(refus("Le compte {} est fermé.", &[&numero])),
+            Some((_, true)) => {
+                return Err(refus(
+                    "Le compte {} a des subdivisions : imputez l'une d'elles.",
+                    &[&numero],
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Lignes puis en-tête (le sceau), puis audit, dans la transaction en cours.
+fn inserer(tx: &Connection, e: &EcritureValidee, auteur: &str) -> Resultat<()> {
+    let d = e.donnees();
+    let rang = e.rang() as i64;
+    crate::coupure("avant_lignes");
+    let mut ligne = tx.prepare_cached("INSERT INTO ligne VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    for (ordre, l) in d.lignes.iter().enumerate() {
+        ligne.execute(params![
+            rang,
+            ordre as i64 + 1,
+            l.compte.as_str(),
+            match l.sens {
+                Sens::Debit => 1,
+                Sens::Credit => 2,
+            },
+            l.montant.unites(),
+            l.corrige.as_ref().map(|r| r.numero as i64),
+        ])?;
+    }
+    crate::coupure("apres_lignes");
+    let total = |sens| {
+        Montant::somme(
+            d.lignes
+                .iter()
+                .filter(|l| l.sens == sens)
+                .map(|l| l.montant),
+        )
+    };
+    tx.prepare_cached(
+        "INSERT INTO ecriture VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+    )?
+    .execute(params![
+        rang,
+        d.exercice.as_str(),
+        d.journal.as_str(),
+        e.numero() as i64,
+        iso(d.date_valeur),
+        iso(d.date_enregistrement),
+        d.reference_piece,
+        d.libelle,
+        d.origine,
+        d.auteur,
+        d.lignes.len() as i64,
+        total(Sens::Debit)?.unites(),
+        total(Sens::Credit)?.unites(),
+        e.empreinte().0.as_slice(),
+    ])?;
+    crate::coupure("apres_entete");
+    journaliser(
+        tx,
+        auteur,
+        ("ecriture", &rang.to_string(), "validation"),
+        None,
+        Some(json!({
+            "exercice": d.exercice.as_str(),
+            "journal": d.journal.as_str(),
+            "numero": e.numero(),
+            "empreinte": e.empreinte().to_string(),
+        })),
+    )
+}
+
+fn enregistrer(
+    tx: &Connection,
+    registre: &mut Registre,
+    calendrier: &Calendrier,
+    ecriture: EcritureControlee,
+    auteur: &str,
+) -> Resultat<EcritureValidee> {
+    verifier_imputations(tx, ecriture.donnees())?;
+    let validee = registre.valider(ecriture, calendrier)?;
+    inserer(tx, &validee, auteur)?;
+    Ok(validee)
+}
+
+fn controler_et_enregistrer(
+    tx: &Connection,
+    registre: &mut Registre,
+    calendrier: &Calendrier,
+    brouillard: &Brouillard,
+    auteur: &str,
+) -> Resultat<EcritureValidee> {
+    let mut brouillard = brouillard.clone();
+    // L'auteur est le compte connecté, jamais un texte reçu.
+    brouillard.auteur = auteur.into();
+    let controlee = brouillard.controler(calendrier)?;
+    enregistrer(tx, registre, calendrier, controlee, auteur)
+}
+
+fn lire_brouillon(conn: &Connection, id: i64) -> Resultat<Brouillard> {
+    let contenu: Option<String> = conn
+        .query_row("SELECT contenu FROM brouillon WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let contenu = contenu.ok_or_else(|| refus("Brouillard introuvable.", &[]))?;
+    serde_json::from_str(&contenu).map_err(|e| refus("Brouillard illisible : {}.", &[&e]))
+}
+
+impl Dossier {
+    /// Transaction de validation : le registre en mémoire sert s'il est à jour,
+    /// et il est jeté si l'échec le laisse en avance sur la base.
+    fn valider_dans<T>(
+        &mut self,
+        acteur: &Utilisateur,
+        suivi: &Suivi<'_>,
+        action: impl FnOnce(&Transaction<'_>, &str, &mut Registre, &Calendrier) -> Resultat<T>,
+    ) -> Resultat<T> {
+        let mut registre = self.registre.take();
+        let mut tete_avant = None;
+        let resultat = ecrire(&mut self.conn, acteur, Droit::Valider, |tx, a| {
+            let conservee = tete(tx)?;
+            tete_avant = Some(conservee);
+            if registre.as_ref().map(Registre::tete) != Some(conservee) {
+                registre = Some(reprendre(tx, suivi)?);
+            }
+            let registre = registre.as_mut().ok_or(Erreur::Annule)?;
+            action(tx, &a.identifiant, registre, &calendrier(tx)?)
+        });
+        if resultat.is_ok() || registre.as_ref().map(Registre::tete) == tete_avant {
+            self.registre = registre;
+        }
+        resultat
+    }
+
+    /// Valide des saisies en une transaction, toutes ou aucune (import).
+    pub fn valider(
+        &mut self,
+        acteur: &Utilisateur,
+        saisies: &[Brouillard],
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Vec<EcritureValidee>> {
+        self.valider_dans(acteur, suivi, |tx, auteur, registre, calendrier| {
+            let mut validees = Vec::with_capacity(saisies.len());
+            for (i, saisie) in saisies.iter().enumerate() {
+                suivi.etape(i as u64, saisies.len() as u64)?;
+                validees.push(controler_et_enregistrer(
+                    tx, registre, calendrier, saisie, auteur,
+                )?);
+            }
+            Ok(validees)
+        })
+    }
+
+    /// Valide les brouillards choisis : un refus laisse ce brouillard en place,
+    /// dit pourquoi et n'arrête pas les autres. Une annulation n'en valide
+    /// aucun.
+    pub fn valider_brouillons(
+        &mut self,
+        acteur: &Utilisateur,
+        identifiants: &[i64],
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Vec<SortBrouillon>> {
+        self.valider_dans(acteur, suivi, |tx, auteur, registre, calendrier| {
+            let mut sorts = Vec::with_capacity(identifiants.len());
+            for (i, &id) in identifiants.iter().enumerate() {
+                suivi.etape(i as u64, identifiants.len() as u64)?;
+                let avant = registre.tete();
+                let sort = lire_brouillon(tx, id)
+                    .and_then(|b| controler_et_enregistrer(tx, registre, calendrier, &b, auteur));
+                match &sort {
+                    Ok(_) => {
+                        tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
+                    }
+                    // Le registre a avancé sans que la base suive : tout arrêter.
+                    Err(_) if registre.tete() != avant => return sort.map(|_| sorts),
+                    Err(_) => {}
+                }
+                sorts.push((id, sort));
+            }
+            Ok(sorts)
+        })
+    }
+
+    /// Inscription en négatif de l'écriture désignée (article 20).
+    pub fn corriger(
+        &mut self,
+        acteur: &Utilisateur,
+        cible: &RefEcriture,
+        date_valeur: NaiveDate,
+        reference_piece: &str,
+        libelle: &str,
+        origine: &str,
+    ) -> Resultat<EcritureValidee> {
+        let suivi = Suivi::default();
+        self.valider_dans(acteur, &suivi, |tx, auteur, registre, calendrier| {
+            let ecriture = lire_reference(tx, cible)?.ok_or_else(|| {
+                refus(
+                    "Écriture introuvable : {} {}.",
+                    &[&cible.journal, &cible.numero],
+                )
+            })?;
+            let correction = ecriture.correction(
+                calendrier,
+                date_valeur,
+                reference_piece,
+                libelle,
+                origine,
+                auteur,
+            )?;
+            enregistrer(tx, registre, calendrier, correction, auteur)
+        })
+    }
+
+    pub fn ecriture(
+        &self,
+        acteur: &Utilisateur,
+        cible: &RefEcriture,
+    ) -> Resultat<Option<EcritureValidee>> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        lire_reference(&self.conn, cible)
+    }
+
+    /// Écritures dans l'ordre de la chaîne, après le rang `apres`, au plus
+    /// `limite`.
+    pub fn ecritures_apres(
+        &self,
+        acteur: &Utilisateur,
+        apres: u64,
+        limite: u32,
+    ) -> Resultat<Vec<EcritureValidee>> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        let du = i64::try_from(apres).unwrap_or(i64::MAX).saturating_add(1);
+        let au = du.saturating_add(i64::from(limite) - 1);
+        charger(&self.conn, du, au, &Suivi::default())
+    }
+
+    /// Crée (`id` absent) ou remplace un brouillard, peut-être incomplet.
+    pub fn enregistrer_brouillon(
+        &mut self,
+        acteur: &Utilisateur,
+        id: Option<i64>,
+        brouillard: &Brouillard,
+    ) -> Resultat<i64> {
+        ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
+            let mut brouillard = brouillard.clone();
+            brouillard.auteur = a.identifiant.clone();
+            let contenu = serde_json::to_string(&brouillard)
+                .map_err(|e| refus("Brouillard illisible : {}.", &[&e]))?;
+            let (id, avant, action) = match id {
+                Some(id) => {
+                    let avant = lire_brouillon(tx, id)?;
+                    tx.execute(
+                        "UPDATE brouillon SET contenu = ?1, modifie_le = ?2 WHERE id = ?3",
+                        params![contenu, maintenant(), id],
+                    )?;
+                    (id, serde_json::to_value(avant).ok(), "modification")
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO brouillon (contenu, cree_par, modifie_le) VALUES (?1, ?2, ?3)",
+                        params![contenu, a.identifiant, maintenant()],
+                    )?;
+                    (tx.last_insert_rowid(), None, "creation")
+                }
+            };
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("brouillon", &id.to_string(), action),
+                avant,
+                serde_json::to_value(&brouillard).ok(),
+            )?;
+            Ok(id)
+        })
+    }
+
+    pub fn supprimer_brouillon(&mut self, acteur: &Utilisateur, id: i64) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
+            let avant = lire_brouillon(tx, id)?;
+            tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("brouillon", &id.to_string(), "suppression"),
+                serde_json::to_value(avant).ok(),
+                None,
+            )
+        })
+    }
+
+    /// Brouillards, les plus anciens d'abord, par tranches.
+    pub fn brouillons(
+        &self,
+        acteur: &Utilisateur,
+        sauter: usize,
+        limite: usize,
+    ) -> Resultat<crate::lecture::Tranche<(i64, Brouillard)>> {
+        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        let total: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM brouillon", [], |r| r.get(0))?;
+        let identifiants = self
+            .conn
+            .prepare("SELECT id FROM brouillon ORDER BY id LIMIT ?1 OFFSET ?2")?
+            .query_map(params![limite as i64, sauter as i64], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        let lignes = identifiants
+            .into_iter()
+            .map(|id| Ok((id, lire_brouillon(&self.conn, id)?)))
+            .collect::<Resultat<_>>()?;
+        Ok(crate::lecture::Tranche {
+            total: total as usize,
+            lignes,
+        })
+    }
+}
+
+fn lire_reference(conn: &Connection, cible: &RefEcriture) -> Resultat<Option<EcritureValidee>> {
+    let rang: Option<i64> = conn
+        .query_row(
+            "SELECT rang FROM ecriture WHERE exercice = ?1 AND journal = ?2 AND numero = ?3",
+            params![
+                cible.exercice.as_str(),
+                cible.journal.as_str(),
+                cible.numero as i64
+            ],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match rang {
+        Some(rang) => Ok(charger(conn, rang, rang, &Suivi::default())?.pop()),
+        None => Ok(None),
+    }
+}

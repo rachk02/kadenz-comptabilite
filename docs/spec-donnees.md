@@ -55,9 +55,9 @@ Une validation est une seule transaction `BEGIN IMMEDIATE` :
 
 Si quoi que ce soit échoue après l'étape 5, le registre en mémoire est jeté et sera relu. L'auteur d'une écriture est l'identifiant du compte connecté, jamais un texte fourni par l'appelant.
 
-**L'en-tête est le sceau.** Les lignes s'insèrent d'abord (clé étrangère différée vers `ecriture`) ; l'insertion de l'en-tête vérifie par déclencheur : rang suivant la tête, numéro suivant dans le journal et l'exercice, au moins deux lignes et deux comptes, nombre de lignes et totaux exacts, débit égal au crédit, période ouverte. Une fois l'en-tête posé, plus aucune ligne ne peut s'ajouter. Des lignes sans en-tête font échouer la transaction.
+**L'en-tête est le sceau.** Les lignes s'insèrent d'abord (clé étrangère différée vers `ecriture`) ; l'insertion de l'en-tête vérifie par déclencheur : rang suivant la tête, numéro suivant dans le journal et l'exercice, au moins deux lignes et deux comptes, nombre de lignes et totaux exacts, débit égal au crédit, période ouverte. Une fois l'en-tête posé, plus aucune ligne ne peut s'ajouter. Des lignes sans en-tête font échouer la transaction tant que les clés étrangères sont actives ; une connexion directe qui les coupe peut en écrire : elles n'entrent dans aucun solde (toute lecture joint l'en-tête), la vérification du dossier les signale, et elles bloquent la validation du rang qu'elles occupent.
 
-**Lot.** Plusieurs brouillards peuvent être validés en une transaction, tout ou rien.
+**Lots.** Des saisies (import) se valident en une transaction, toutes ou aucune. Des brouillards choisis se valident en une transaction où un brouillard refusé reste en place avec sa raison, sans arrêter les autres.
 
 ## 4. Irréversibilité
 
@@ -109,3 +109,9 @@ La matrice est fixe dans le code. Toute écriture passe par un point unique qui 
 ## 9. Migrations
 
 SQL embarqué, rang égal à `PRAGMA user_version`, une transaction par migration, refus d'un schéma plus récent. Une migration publiée ne change plus. À partir de la migration 0002, chaque migration a un essai qui part d'un schéma de la version précédente, rempli par les migrations antérieures (aucune base n'entre dans le dépôt).
+
+## 10. Lectures et tâches longues
+
+- Journal et grand-livre : lignes servies par tranches (`sauter`, `limite`) avec le total. Filtre par exercice, journal, début de compte, dates d'enregistrement et texte (libellé, pièce, compte), sans tenir compte de la casse ni des accents.
+- Balance : recalculée à chaque lecture, jamais stockée.
+- Validation, vérification, sauvegarde et restauration reçoivent un `Suivi` : avancement et annulation. Une tâche annulée n'écrit rien.
