@@ -43,7 +43,8 @@ def premier_lancement(copies):
         *saisir(""),
         *saisir("Administratrice d'essai", "essai", MDP, MDP),
         "image 04-sauvegardes-vide",
-        *saisir(str(copies), MDP, MDP)[:-2], "attendre 600",
+        # Le champ vide : le Tab qui passe « Parcourir ».
+        *saisir(str(copies), "", MDP, MDP)[:-2], "attendre 600",
         # Double clic sur « Suivant » : « Terminer » prend sa place et ne doit rien lancer.
         f"clic {SUIVANT}", f"clic {SUIVANT}", "attendre 2000",
         "image 05-recapitulatif",

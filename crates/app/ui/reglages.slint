@@ -6,7 +6,8 @@ import { Affichage, Apparition, Confirmation, ElementNavigation, Grain, MessageE
 import { CorpsReglage, Groupe, PiedReglage, Reglage, ReglageBascule, ReglageChamp, ReglageLarge, ReglageValeur } from "reglage.slint";
 import { BoutonIcone, Infobulle } from "navigation.slint";
 import { Produit } from "produit.slint";
-import { SessionApi } from "session.slint";
+import { Compte, SessionApi } from "session.slint";
+import { BlocRestauration, ReglageChemin } from "restauration.slint";
 import { PageCodesJournaux } from "saisie.slint";
 import { Pied } from "navigation.slint";
 
@@ -320,22 +321,108 @@ component PageNavigation inherits CorpsReglage {
     }
 }
 
-// Fiche et cadre du dossier ouvert, à lire.
+// Résultat de la dernière demande de la page.
+component Retour inherits VerticalLayout {
+    if !SessionApi.retour-restauration && SessionApi.retour != "": VerticalLayout {
+        padding-top: 8px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: SessionApi.retour;
+            color: SessionApi.retour-erreur ? Theme.erreur : Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Coordonnées modifiables, puis le cadre fixé à la création.
 component PageEntreprise inherits CorpsReglage {
+    property <bool> modifiee: SessionApi.fiche-raison != SessionApi.entreprise.raison
+        || SessionApi.fiche-forme != SessionApi.entreprise.forme
+        || SessionApi.fiche-adresse != SessionApi.entreprise.adresse
+        || SessionApi.fiche-rccm != SessionApi.entreprise.rccm
+        || SessionApi.fiche-ifu != SessionApi.entreprise.ifu;
+
+    function enregistrer() {
+        if (root.modifiee && !SessionApi.occupe) {
+            SessionApi.retour-restauration = false;
+            SessionApi.enregistrer-fiche({
+                raison: SessionApi.fiche-raison,
+                forme: SessionApi.fiche-forme,
+                adresse: SessionApi.fiche-adresse,
+                rccm: SessionApi.fiche-rccm,
+                ifu: SessionApi.fiche-ifu,
+            });
+        }
+    }
+
+    function vu(valeur: string) -> string {
+        return valeur == "" ? @tr("Non renseigné") : valeur;
+    }
+
+    init => {
+        SessionApi.retour = "";
+    }
+
     titre: @tr("Entreprise");
 
-    Groupe {
+    if SessionApi.entreprise.rccm == "" || SessionApi.entreprise.ifu == "": MessageErreur {
+        text: SessionApi.entreprise.rccm == "" && SessionApi.entreprise.ifu == ""
+            ? @tr("RCCM et IFU non renseignés : à compléter avant d'établir les états officiels.")
+            : SessionApi.entreprise.rccm == ""
+            ? @tr("RCCM non renseigné : à compléter avant d'établir les états officiels.")
+            : @tr("IFU non renseigné : à compléter avant d'établir les états officiels.");
+    }
+
+    if SessionApi.peut-parametrer: Groupe {
         titre: @tr("Coordonnées");
 
-        ReglageValeur { titre: @tr("Nom de l'entreprise"); valeur: SessionApi.entreprise.raison; }
-        ReglageValeur { titre: @tr("Forme juridique"); valeur: SessionApi.entreprise.forme; }
-        ReglageValeur { titre: @tr("Adresse / boîte postale"); valeur: SessionApi.entreprise.adresse; }
-        ReglageValeur { titre: @tr("RCCM"); valeur: SessionApi.entreprise.rccm; }
-        ReglageValeur { titre: @tr("IFU"); valeur: SessionApi.entreprise.ifu; }
+        ReglageChamp { libelle: @tr("Nom de l'entreprise"); exemple: @tr("Non renseigné"); valeur <=> SessionApi.fiche-raison; valide => { root.enregistrer(); } }
+        ReglageChamp { libelle: @tr("Forme juridique"); exemple: @tr("Non renseigné"); valeur <=> SessionApi.fiche-forme; valide => { root.enregistrer(); } }
+        ReglageChamp { libelle: @tr("Adresse / boîte postale"); exemple: @tr("Non renseigné"); valeur <=> SessionApi.fiche-adresse; valide => { root.enregistrer(); } }
+        ReglageChamp { libelle: @tr("RCCM"); exemple: @tr("Non renseigné"); valeur <=> SessionApi.fiche-rccm; valide => { root.enregistrer(); } }
+        ReglageChamp { libelle: @tr("IFU"); exemple: @tr("Non renseigné"); valeur <=> SessionApi.fiche-ifu; valide => { root.enregistrer(); } }
     }
+
+    if SessionApi.peut-parametrer: PiedReglage {
+        if root.modifiee: Bouton {
+            text: @tr("Annuler");
+            clicked => {
+                SessionApi.fiche-raison = SessionApi.entreprise.raison;
+                SessionApi.fiche-forme = SessionApi.entreprise.forme;
+                SessionApi.fiche-adresse = SessionApi.entreprise.adresse;
+                SessionApi.fiche-rccm = SessionApi.entreprise.rccm;
+                SessionApi.fiche-ifu = SessionApi.entreprise.ifu;
+                SessionApi.retour = "";
+            }
+        }
+
+        Bouton {
+            text: @tr("Enregistrer");
+            primary: true;
+            enabled: root.modifiee && !SessionApi.occupe;
+            clicked => {
+                root.enregistrer();
+            }
+        }
+    }
+
+    if !SessionApi.peut-parametrer: Groupe {
+        titre: @tr("Coordonnées");
+        note: @tr("Votre rôle ne permet pas de modifier la fiche.");
+
+        ReglageValeur { titre: @tr("Nom de l'entreprise"); valeur: root.vu(SessionApi.entreprise.raison); }
+        ReglageValeur { titre: @tr("Forme juridique"); valeur: root.vu(SessionApi.entreprise.forme); }
+        ReglageValeur { titre: @tr("Adresse / boîte postale"); valeur: root.vu(SessionApi.entreprise.adresse); }
+        ReglageValeur { titre: @tr("RCCM"); valeur: root.vu(SessionApi.entreprise.rccm); }
+        ReglageValeur { titre: @tr("IFU"); valeur: root.vu(SessionApi.entreprise.ifu); }
+    }
+
+    Retour { }
 
     Groupe {
         titre: @tr("Dossier");
+        note: @tr("Pays, monnaie et système sont fixés à la création du dossier : les écritures en dépendent.");
 
         ReglageValeur { titre: @tr("Pays"); valeur: SessionApi.entreprise.pays; }
         ReglageValeur { titre: @tr("Monnaie"); valeur: SessionApi.entreprise.monnaie; }
@@ -344,58 +431,274 @@ component PageEntreprise inherits CorpsReglage {
     }
 }
 
+component ChoixRole inherits ReglageLarge {
+    in-out property <int> rang;
+
+    titre: @tr("Rôle");
+    note: root.rang == 0 ? @tr("Tous les droits, utilisateurs compris.")
+        : root.rang == 1 ? @tr("Tout, sauf la gestion des utilisateurs.")
+        : root.rang == 2 ? @tr("Consulter et saisir.")
+        : @tr("Consulter et exporter.");
+
+    HorizontalLayout {
+        alignment: Theme.rangee-debut;
+
+        Segments {
+            model: [@tr("Administrateur"), @tr("Comptable"), @tr("Saisie"), @tr("Consultation")];
+            current-index <=> root.rang;
+        }
+    }
+}
+
+component FicheCompte inherits VerticalLayout {
+    in property <Compte> compte;
+    property <int> rang: root.compte.role-rang;
+    property <string> actuel;
+    property <string> nouveau;
+    property <string> confirmation;
+    property <string> question;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.question != "" && Confirmation.message == root.question) {
+            root.question = "";
+            if (Confirmation.accepte) {
+                SessionApi.activer-compte(root.compte.id, false);
+            }
+        }
+    }
+
+    function changer() {
+        SessionApi.retour-restauration = false;
+        SessionApi.changer-mot-de-passe(root.compte.id, root.actuel, root.nouveau, root.confirmation);
+    }
+
+    if SessionApi.peut-gerer && root.compte.actif: Groupe {
+        titre: root.compte.nom;
+        note: root.compte.dernier-admin ? @tr("Le dernier administrateur actif garde son rôle et ne peut pas être désactivé.") : "";
+
+        ChoixRole {
+            rang <=> root.rang;
+        }
+    }
+
+    if SessionApi.peut-gerer && root.compte.actif: PiedReglage {
+        Bouton {
+            text: @tr("Enregistrer le rôle");
+            enabled: root.rang != root.compte.role-rang && !root.compte.dernier-admin && !SessionApi.occupe;
+            clicked => {
+                SessionApi.retour-restauration = false;
+                SessionApi.changer-role(root.compte.id, root.rang);
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Mot de passe de {}", root.compte.nom);
+
+        if root.compte.soi: ReglageChamp {
+            libelle: @tr("Mot de passe actuel");
+            secret: true;
+            valeur <=> root.actuel;
+            valide => { root.changer(); }
+        }
+        ReglageChamp {
+            libelle: @tr("Nouveau mot de passe");
+            note: @tr("8 caractères au moins.");
+            secret: true;
+            valeur <=> root.nouveau;
+            valide => { root.changer(); }
+        }
+        ReglageChamp {
+            libelle: @tr("Confirmation du mot de passe");
+            secret: true;
+            valeur <=> root.confirmation;
+            valide => { root.changer(); }
+        }
+    }
+
+    PiedReglage {
+        Bouton {
+            text: @tr("Fermer");
+            clicked => {
+                SessionApi.compte-choisi = 0;
+            }
+        }
+
+        if SessionApi.peut-gerer && root.compte.actif: Bouton {
+            text: @tr("Désactiver");
+            danger: true;
+            enabled: !root.compte.dernier-admin && !SessionApi.occupe;
+            clicked => {
+                SessionApi.retour-restauration = false;
+                root.question = @tr("Désactiver le compte de {} ? Il ne pourra plus se connecter ; ses écritures restent.", root.compte.nom);
+                Confirmation.demander(root.question, @tr("Désactiver"), true);
+            }
+        }
+
+        if SessionApi.peut-gerer && !root.compte.actif: Bouton {
+            text: @tr("Réactiver");
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.retour-restauration = false;
+                SessionApi.activer-compte(root.compte.id, true);
+            }
+        }
+
+        Bouton {
+            text: @tr("Changer le mot de passe");
+            primary: true;
+            enabled: !SessionApi.occupe;
+            clicked => {
+                root.changer();
+            }
+        }
+    }
+}
+
+component NouveauCompte inherits VerticalLayout {
+    property <string> mot-de-passe;
+    property <string> confirmation;
+
+    function ajouter() {
+        SessionApi.retour-restauration = false;
+        SessionApi.ajouter-utilisateur(SessionApi.nouveau-nom, SessionApi.nouvel-identifiant, SessionApi.nouveau-role,
+            root.mot-de-passe, root.confirmation);
+    }
+
+    Groupe {
+        titre: @tr("Nouvel utilisateur");
+
+        ReglageChamp { libelle: @tr("Nom complet"); valeur <=> SessionApi.nouveau-nom; valide => { root.ajouter(); } }
+        ReglageChamp { libelle: @tr("Identifiant de connexion"); valeur <=> SessionApi.nouvel-identifiant; valide => { root.ajouter(); } }
+        ChoixRole { rang <=> SessionApi.nouveau-role; }
+        ReglageChamp { libelle: @tr("Mot de passe"); note: @tr("8 caractères au moins."); secret: true; valeur <=> root.mot-de-passe; valide => { root.ajouter(); } }
+        ReglageChamp { libelle: @tr("Confirmation du mot de passe"); secret: true; valeur <=> root.confirmation; valide => { root.ajouter(); } }
+    }
+
+    PiedReglage {
+        Bouton {
+            text: @tr("Annuler");
+            clicked => {
+                SessionApi.compte-choisi = 0;
+                SessionApi.nouveau-nom = "";
+                SessionApi.nouvel-identifiant = "";
+                SessionApi.retour = "";
+            }
+        }
+
+        Bouton {
+            text: @tr("Ajouter");
+            primary: true;
+            enabled: !SessionApi.occupe;
+            clicked => {
+                root.ajouter();
+            }
+        }
+    }
+}
+
 component PageUtilisateurs inherits CorpsReglage {
+    init => {
+        SessionApi.retour = "";
+        SessionApi.retour-restauration = false;
+    }
+
     titre: @tr("Utilisateurs");
 
     Groupe {
-        for u in SessionApi.comptes: ReglageValeur {
+        for u in SessionApi.comptes: Reglage {
             titre: u.nom;
-            note: u.identifiant;
-            valeur: u.role;
+            note: u.identifiant + " · " + u.role + (u.actif ? "" : " · " + @tr("Désactivé"));
+
+            if SessionApi.peut-gerer || u.soi: Bouton {
+                text: @tr("Modifier");
+                clicked => {
+                    SessionApi.retour = "";
+                    SessionApi.compte-choisi = u.id;
+                }
+            }
         }
     }
+
+    if SessionApi.peut-gerer && SessionApi.compte-choisi == 0: PiedReglage {
+        Bouton {
+            text: @tr("Ajouter un utilisateur");
+            primary: true;
+            clicked => {
+                SessionApi.retour = "";
+                SessionApi.compte-choisi = -1;
+            }
+        }
+    }
+
+    Retour { }
+
+    for u in SessionApi.comptes: VerticalLayout {
+        if u.id == SessionApi.compte-choisi: FicheCompte {
+            compte: u;
+        }
+    }
+
+    if SessionApi.compte-choisi == -1: NouveauCompte { }
 }
 
 component PageSauvegardes inherits CorpsReglage {
     property <string> emplacement: SessionApi.entreprise.emplacement;
     property <string> mot-de-passe;
     property <string> confirmation;
+    // Une fois réglé, le formulaire ne s'ouvre qu'à la demande.
+    property <bool> modifier;
+    property <bool> formulaire: SessionApi.peut-sauvegarder && (root.modifier || !SessionApi.sauvegarde-prete);
+
+    function regler() {
+        SessionApi.retour-restauration = false;
+        SessionApi.regler-sauvegardes(root.emplacement, root.mot-de-passe, root.confirmation);
+    }
+
+    init => {
+        SessionApi.retour = "";
+        SessionApi.retour-restauration = false;
+        SessionApi.message-restauration = "";
+    }
 
     titre: @tr("Sauvegardes");
-    texte: @tr("Sans ce mot de passe, aucune sauvegarde ne peut être restaurée, et l'éditeur ne peut pas le retrouver : notez-le en lieu sûr.");
+    texte: @tr("Sans ce mot de passe, aucune sauvegarde ne se restaure, et l'éditeur ne peut pas le retrouver : notez-le.");
 
     if SessionApi.alerte-sauvegarde != "": MessageErreur {
         text: SessionApi.alerte-sauvegarde;
     }
 
-    if SessionApi.peut-sauvegarder: Groupe {
+    if root.formulaire: Groupe {
         titre: @tr("Réglage");
 
-        ReglageChamp {
-            libelle: @tr("Dossier des sauvegardes");
+        ReglageChemin {
+            titre: @tr("Dossier des sauvegardes");
             note: @tr("De préférence sur un autre disque (externe ou partage réseau).");
             valeur <=> root.emplacement;
+            valide => { root.regler(); }
         }
         ReglageChamp {
             libelle: @tr("Mot de passe des sauvegardes");
             note: @tr("8 caractères au moins.");
             secret: true;
             valeur <=> root.mot-de-passe;
+            valide => { root.regler(); }
         }
         ReglageChamp {
             libelle: @tr("Confirmation du mot de passe");
             secret: true;
             valeur <=> root.confirmation;
+            valide => { root.regler(); }
         }
     }
 
-    if SessionApi.peut-sauvegarder: PiedReglage {
+    if root.formulaire: PiedReglage {
         Bouton {
             text: @tr("Enregistrer");
-            primary: true;
             enabled: !SessionApi.occupe;
             clicked => {
-                SessionApi.regler-sauvegardes(root.emplacement, root.mot-de-passe, root.confirmation);
+                root.regler();
             }
         }
     }
@@ -403,9 +706,17 @@ component PageSauvegardes inherits CorpsReglage {
     Groupe {
         titre: @tr("Sauvegardes enregistrées");
 
-        ReglageLarge {
+        Reglage {
             titre: @tr("Dossier de l'entreprise");
-            note: SessionApi.entreprise.sauvegardes;
+            note: SessionApi.entreprise.sauvegardes != "" ? SessionApi.entreprise.sauvegardes : @tr("Non renseigné");
+
+            Bouton {
+                text: @tr("Modifier");
+                visible: SessionApi.peut-sauvegarder && !root.formulaire;
+                clicked => {
+                    root.modifier = true;
+                }
+            }
         }
 
         Reglage {
@@ -417,18 +728,17 @@ component PageSauvegardes inherits CorpsReglage {
                 primary: true;
                 enabled: SessionApi.peut-sauvegarder && SessionApi.sauvegarde-prete && !SessionApi.occupe;
                 clicked => {
+                    SessionApi.retour-restauration = false;
                     SessionApi.sauvegarder();
                 }
             }
         }
     }
 
-    if SessionApi.retour-sauvegarde != "": Text {
-        horizontal-alignment: Theme.debut;
-        text: SessionApi.retour-sauvegarde;
-        color: SessionApi.retour-erreur ? Theme.erreur : Theme.texte-secondaire;
-        wrap: word-wrap;
-    }
+    Retour { }
+
+    // « peut-gerer » : le rôle administrateur, seul à restaurer.
+    if SessionApi.peut-sauvegarder && SessionApi.peut-gerer: BlocRestauration { }
 }
 
 // Nom du compte connecté et déconnexion, au bas du sommaire des Paramètres.

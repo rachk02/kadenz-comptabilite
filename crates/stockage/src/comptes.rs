@@ -190,6 +190,11 @@ impl Dossier {
         }
     }
 
+    /// Le compte connecté tel qu'il est en base ; refusé s'il est désactivé.
+    pub fn relire_utilisateur(&self, acteur: &Utilisateur) -> Resultat<Utilisateur> {
+        exiger(&self.conn, acteur, Droit::Consulter)
+    }
+
     pub fn utilisateurs(&self, acteur: &Utilisateur) -> Resultat<Vec<Utilisateur>> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         let mut requete = self.conn.prepare(&format!(

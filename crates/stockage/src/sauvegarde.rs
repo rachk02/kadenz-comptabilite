@@ -22,7 +22,7 @@ use crate::base;
 use crate::chiffrement::{self, avec_suffixe, dpapi};
 use crate::comptes::{LONGUEUR_MIN_MOT_DE_PASSE, Utilisateur, exiger};
 use crate::dossier::{Depot, Dossier, identifiant_valide};
-use crate::droits::Droit;
+use crate::droits::{Droit, Role};
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::suivi::Suivi;
@@ -250,7 +250,107 @@ pub fn liste_sauvegardes(dossier: &Path, identifiant: &str) -> Resultat<Vec<Info
     Ok(trouvees.into_iter().map(|(info, _)| info).collect())
 }
 
+/// Une sauvegarde trouvée sans connaître d'avance son dossier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SauvegardeTrouvee {
+    pub identifiant: String,
+    /// Raison sociale lue dans le nom du dossier qui la range ; vide sinon.
+    pub entreprise: String,
+    pub info: InfoSauvegarde,
+}
+
+/// Identifiant et détails d'un fichier, s'il porte le nom d'une sauvegarde.
+fn reconnaitre(chemin: &Path) -> Option<(SauvegardeTrouvee, u32)> {
+    let nom = chemin.file_name()?.to_str()?;
+    let identifiant = nom.strip_prefix("compta-")?.get(..16)?;
+    if !identifiant_valide(identifiant) {
+        return None;
+    }
+    let (genre, date, rang) = analyser_nom(nom, identifiant)?;
+    let meta = fs::metadata(chemin).ok().filter(|m| m.is_file())?;
+    let entreprise = chemin
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|d| d.to_str())
+        .and_then(|d| d.strip_suffix(&format!("({identifiant})")))
+        .map_or_else(String::new, |d| d.trim().to_string());
+    let trouvee = SauvegardeTrouvee {
+        identifiant: identifiant.into(),
+        entreprise,
+        info: InfoSauvegarde {
+            chemin: chemin.to_path_buf(),
+            date,
+            genre,
+            taille: meta.len(),
+        },
+    };
+    Some((trouvee, rang))
+}
+
+/// Sauvegardes d'un dossier et de ses sous-dossiers directs (un par
+/// entreprise), la plus récente d'abord. Sert à restaurer sur un poste où
+/// aucun dossier n'est connu. Un sous-dossier illisible est passé.
+pub fn chercher_sauvegardes(racine: &Path) -> Resultat<Vec<SauvegardeTrouvee>> {
+    let mut trouvees = Vec::new();
+    for entree in fs::read_dir(racine)? {
+        let chemin = entree?.path();
+        if chemin.is_dir() {
+            let dedans = fs::read_dir(&chemin).into_iter().flatten().flatten();
+            trouvees.extend(dedans.filter_map(|e| reconnaitre(&e.path())));
+        } else {
+            trouvees.extend(reconnaitre(&chemin));
+        }
+    }
+    trouvees.sort_by(|(a, ra), (b, rb)| (b.info.date, rb).cmp(&(a.info.date, ra)));
+    Ok(trouvees.into_iter().map(|(t, _)| t).collect())
+}
+
+/// Ce que la base en place perd si la sauvegarde la remplace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pertes {
+    /// Aucun dossier de cette entreprise sur ce poste : rien à perdre.
+    DossierAbsent,
+    /// La base en place ne se lit pas : ses pertes ne se comptent pas.
+    Illisibles,
+    /// Écritures validées et brouillards que la sauvegarde n'a pas.
+    Comptees {
+        ecritures: usize,
+        brouillards: usize,
+    },
+}
+
+/// Ce que contient une sauvegarde, lu avant de demander confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApercuRestauration {
+    pub identifiant: String,
+    pub raison_sociale: String,
+    pub pertes: Pertes,
+}
+
+type Brouillard = (i64, String, String);
+
+fn brouillards(conn: &Connection) -> Resultat<HashSet<Brouillard>> {
+    let brouillards = conn
+        .prepare("SELECT id, contenu, modifie_le FROM brouillon")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(brouillards)
+}
+
 impl Dossier {
+    /// Restaurer depuis un dossier ouvert est réservé à l'administrateur, relu
+    /// en base : une ancienne sauvegarde rend les anciens rôles et comptes.
+    pub fn exiger_restauration(&self, acteur: &Utilisateur) -> Resultat<()> {
+        let relu = exiger(&self.conn, acteur, Droit::Sauvegarder)?;
+        if relu.role != Role::Administrateur {
+            return Err(refus(
+                "Seul un administrateur restaure une sauvegarde.",
+                &[],
+            ));
+        }
+        Ok(())
+    }
+
     fn fichier_reglage(&self) -> PathBuf {
         self.chemin.with_file_name(FICHIER_REGLAGE)
     }
@@ -412,6 +512,48 @@ impl Dossier {
 }
 
 impl Depot {
+    /// Ouvre la sauvegarde (le mot de passe est donc vérifié) et compte ce que
+    /// sa restauration retirerait de la base en place. N'écrit rien.
+    pub fn apercu_restauration(
+        &self,
+        sauvegarde: &Path,
+        mot_de_passe: &str,
+        attendu: Option<&str>,
+    ) -> Resultat<ApercuRestauration> {
+        let source = ouvrir_sauvegarde(sauvegarde, mot_de_passe)?;
+        let pas_une = |_| refus("Ce fichier n'est pas une sauvegarde d'un dossier.", &[]);
+        let (identifiant, raison_sociale): (String, String) = source
+            .query_row("SELECT identifiant, raison_sociale FROM dossier", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(pas_une)?;
+        if !identifiant_valide(&identifiant) || attendu.is_some_and(|a| a != identifiant) {
+            return Err(refus("Cette sauvegarde est celle d'un autre dossier.", &[]));
+        }
+        let chemin = self.chemin_base(&identifiant)?;
+        let pertes = if chemin.is_file() {
+            let compter = || -> Resultat<Pertes> {
+                let cle = chiffrement::cle(&chiffrement::chemin_cle(&chemin), false)?;
+                let conn = Connection::open_with_flags(&chemin, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+                chiffrement::appliquer_cle(&conn, &cle)?;
+                Ok(Pertes::Comptees {
+                    ecritures: maillons(&conn)?.difference(&maillons(&source)?).count(),
+                    brouillards: brouillards(&conn)?
+                        .difference(&brouillards(&source)?)
+                        .count(),
+                })
+            };
+            compter().unwrap_or(Pertes::Illisibles)
+        } else {
+            Pertes::DossierAbsent
+        };
+        Ok(ApercuRestauration {
+            identifiant,
+            raison_sociale,
+            pertes,
+        })
+    }
+
     /// Restaure une sauvegarde dans son dossier, qu'il existe encore ou non.
     /// Le dossier doit être fermé. `attendu` refuse la sauvegarde d'une autre
     /// entreprise. Rend l'identifiant du dossier.
@@ -532,6 +674,45 @@ fn preparer(
     )?;
     conn.pragma_update(None, "journal_mode", "DELETE")?;
     conn.close().map_err(|(_, e)| Erreur::Sqlite(e))
+}
+
+/// Après un arrêt entre les renommages de `echanger`, la base manque : la
+/// dernière mise de côté reprend sa place, avec son journal et sa clé.
+pub(crate) fn reparer_echange(chemin: &Path) {
+    if chemin.exists() {
+        return;
+    }
+    let (Some(repertoire), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
+        return;
+    };
+    let debut = format!("{}.avant-restauration-", nom.to_string_lossy());
+    let dernier = fs::read_dir(repertoire)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&debut) && !n.ends_with("-wal") && !n.ends_with("-shm"))
+        .max();
+    let Some(dernier) = dernier else {
+        return;
+    };
+    let cote = repertoire.join(&dernier);
+    let suffixe = &dernier[nom.to_string_lossy().len()..];
+    let fichier_cle = chiffrement::chemin_cle(chemin);
+    // La clé d'abord, la base en dernier : une reprise interrompue se rejoue.
+    let cle_cote = avec_suffixe(&fichier_cle, suffixe);
+    if cle_cote.exists() && fs::rename(&cle_cote, &fichier_cle).is_err() {
+        return;
+    }
+    for annexe in ["-wal", "-shm"] {
+        let (de, vers) = (avec_suffixe(&cote, annexe), avec_suffixe(chemin, annexe));
+        if de.exists() && fs::rename(&de, &vers).is_err() {
+            return;
+        }
+    }
+    if fs::rename(&cote, chemin).is_ok() {
+        let _ = fs::remove_file(avec_suffixe(chemin, ".restauration"));
+    }
 }
 
 /// Met la base courante de côté et la préparée à sa place ; un échec remet tout.
