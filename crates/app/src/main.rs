@@ -51,6 +51,11 @@ fn main() -> Result<(), slint::PlatformError> {
     confirmation.on_question(|m| couper_question(&m).0.into());
     confirmation.on_suite(|m| couper_question(&m).1.into());
 
+    #[cfg(debug_assertions)]
+    if essai {
+        essai_ecran::preparer(&fenetre);
+    }
+
     barre_fenetre::installer(&fenetre);
     theme::installer(&fenetre);
     let _suivi_windows = theme::suivre_windows(&fenetre);

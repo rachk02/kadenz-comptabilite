@@ -124,6 +124,16 @@ export global Theme {
     out property <length> rayon-petit: 5px;
     out property <length> rayon: 8px;
     out property <length> rayon-grand: 12px;
+    // Tailles de texte, ombres et filets des écrans : aucune valeur en dur ailleurs
+    // (essai design).
+    out property <length> taille-petite: 12px;
+    out property <length> taille-courante: 13px;
+    out property <length> taille-menu: 14px;
+    out property <length> taille-nom: 15px;
+    out property <length> taille-titre: 20px;
+    out property <color> ombre-panneau: #0f172a38;
+    out property <color> ombre-liste: #0f172a30;
+    out property <color> filet-pastille: root.sombre ? #ffffff24 : #00000018;
     // Cadre de la fenêtre, autour de la page : menu et bandeau du haut.
     out property <color> cadre: root.sombre ? root.cadre-sombre(root.couleur) : root.cadre-clair(root.couleur);
     // Boutons secondaires et listes : fond doux, sans contour.
