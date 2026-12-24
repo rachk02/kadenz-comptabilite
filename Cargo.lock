@@ -860,6 +860,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "compta-domaine",
+ "compta-import",
  "compta-stockage",
  "png",
  "raw-window-handle",

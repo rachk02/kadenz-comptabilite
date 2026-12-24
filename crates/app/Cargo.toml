@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 compta-domaine.workspace = true
+compta-import.workspace = true
 compta-stockage.workspace = true
 serde_json.workspace = true
 slint.workspace = true

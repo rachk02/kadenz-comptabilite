@@ -4,12 +4,14 @@
 // Pas de console derrière la fenêtre dans la version publiée.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod banque;
 mod barre_fenetre;
 mod diagnostic;
 mod donnees;
 #[cfg(debug_assertions)]
 mod essai_ecran;
 mod instance;
+mod lettrage;
 mod produit;
 mod saisie;
 mod session;
@@ -66,6 +68,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(fil) = &fil {
         saisie::installer(&fenetre, fil.envoi());
+        lettrage::installer(&fenetre, fil.envoi());
+        banque::installer(&fenetre, fil.envoi());
         // Une ligne illisible retient la fermeture et dit pourquoi.
         let faible = fenetre.as_weak();
         fenetre.window().on_close_requested(move || {

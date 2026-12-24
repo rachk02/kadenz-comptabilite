@@ -9,8 +9,10 @@ import { Produit } from "produit.slint";
 import { Accueil } from "accueil.slint";
 import { Ecran, SessionApi } from "session.slint";
 import { PageBrouillard, PageSaisie, SaisieApi } from "saisie.slint";
+import { LettrageApi, PageLettrage } from "lettrage.slint";
+import { BanqueApi, PageBanque } from "banque.slint";
 
-export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
+export { Affichage, Alerte, BanqueApi, BarreFenetreApi, Confirmation, LettrageApi, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
 
 // Écran d'une page dont le contenu n'existe pas encore.
 component PageVide inherits Rectangle {
@@ -304,7 +306,9 @@ export component FenetrePrincipale inherits Window {
                         for courante in [root.page]: Apparition {
                             if courante == Page.saisir-ecriture: PageSaisie { }
                             if courante == Page.brouillard: PageBrouillard { }
-                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard: PageVide {
+                            if courante == Page.lettrage: PageLettrage { }
+                            if courante == Page.banque: PageBanque { }
+                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard && courante != Page.lettrage && courante != Page.banque: PageVide {
                                 titre: Pages.libelle(courante);
                                 icone: Pages.icone(courante);
                                 onglets: Pages.onglets(courante);

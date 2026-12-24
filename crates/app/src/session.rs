@@ -636,6 +636,8 @@ fn modele<T: Clone + 'static>(lignes: Vec<T>) -> ModelRc<T> {
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
     crate::saisie::vider(f);
+    crate::lettrage::vider(f);
+    crate::banque::vider(f);
     let pied = f.global::<Pied>();
     pied.set_utilisateur("".into());
     pied.set_etat_donnees("".into());

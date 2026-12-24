@@ -60,7 +60,7 @@ fn montant(texte: &str) -> Result<Option<i64>, &'static str> {
     }
 }
 
-fn ecrire_montant(n: i64) -> String {
+pub(crate) fn ecrire_montant(n: i64) -> String {
     let chiffres = n.unsigned_abs().to_string();
     let mut texte = String::from(if n < 0 { "-" } else { "" });
     for (i, c) in chiffres.chars().enumerate() {
@@ -73,7 +73,7 @@ fn ecrire_montant(n: i64) -> String {
 }
 
 /// `JJ/MM/AAAA` ou `JJMMAAAA`.
-fn date(texte: &str) -> Option<NaiveDate> {
+pub(crate) fn date(texte: &str) -> Option<NaiveDate> {
     let t = texte.trim();
     if t.len() == 8 && t.chars().all(|c| c.is_ascii_digit()) {
         return NaiveDate::parse_from_str(t, "%d%m%Y").ok();
@@ -84,7 +84,7 @@ fn date(texte: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(t, "%d/%m/%Y").ok()
 }
 
-fn ecrire_date(d: NaiveDate) -> String {
+pub(crate) fn ecrire_date(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
@@ -109,7 +109,7 @@ fn pli(texte: &str) -> String {
 
 /// Rangs des couples (code, libellé) qui répondent au texte : début du code
 /// d'abord, puis tous les mots dans le libellé.
-fn chercher(liste: &[(String, String)], texte: &str) -> Vec<usize> {
+pub(crate) fn chercher(liste: &[(String, String)], texte: &str) -> Vec<usize> {
     let texte = pli(texte.trim());
     let mots: Vec<&str> = texte.split_whitespace().collect();
     let mut trouves: Vec<usize> = (0..liste.len())
@@ -127,7 +127,7 @@ fn chercher(liste: &[(String, String)], texte: &str) -> Vec<usize> {
     trouves
 }
 
-fn etiquette((code, libelle): &(String, String)) -> String {
+pub(crate) fn etiquette((code, libelle): &(String, String)) -> String {
     format!("{code}  {libelle}")
 }
 
@@ -216,7 +216,7 @@ fn travailler<T: Send + 'static>(
     });
 }
 
-fn emballer<T: Send + 'static>(
+pub(crate) fn emballer<T: Send + 'static>(
     travail: impl FnOnce(&mut Dossier, &Utilisateur) -> Resultat<T> + Send + 'static,
     suite: impl FnOnce(&FenetrePrincipale, Result<T, String>) + Send + 'static,
 ) -> Travail {
