@@ -35,6 +35,8 @@ pub enum Erreur {
     HorsExercice(NaiveDate),
     AucunePeriodeOuverte,
     PeriodeChangee,
+    DernierMoisDeLExercice,
+    MoisEncoreOuverts,
 }
 
 impl Erreur {
@@ -91,6 +93,12 @@ impl Erreur {
             }
             AucunePeriodeOuverte => m("Aucune période ouverte pour enregistrer cette opération."),
             PeriodeChangee => m("Les périodes ont changé : contrôler à nouveau l'écriture."),
+            DernierMoisDeLExercice => m(
+                "Le dernier mois de l'exercice se ferme avec la clôture de l'exercice, après les écritures d'inventaire.",
+            ),
+            MoisEncoreOuverts => {
+                m("Clôturez d'abord les mois qui précèdent le dernier mois de l'exercice.")
+            }
         }
     }
 }
