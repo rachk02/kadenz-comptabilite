@@ -32,7 +32,7 @@ fn fin_de_mois(date: NaiveDate) -> NaiveDate {
 }
 
 impl Exercice {
-    /// Accepte toute durée ; voir [`Exercice::verifier_article_7`].
+    /// Accepte toute durée ; l'article 7 est appliqué par [`Calendrier::nouveau`].
     pub fn nouveau(code: CodeExercice, debut: NaiveDate, fin: NaiveDate) -> Result<Self, Erreur> {
         Self::reprendre(code, debut, fin, 0)
     }
@@ -121,13 +121,19 @@ impl Exercice {
     }
 }
 
-/// Les exercices d'un dossier, en ordre, clos dans l'ordre chronologique.
+/// Tous les exercices d'un dossier, en ordre, clos dans l'ordre chronologique.
+///
+/// Invariant laissé au stockage : le calendrier présenté au contrôle et à la
+/// validation est celui qu'il conserve, avec ses périodes closes. Le domaine n'a
+/// pas de mémoire des clôtures en dehors de cette valeur.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Calendrier {
     exercices: Vec<Exercice>,
 }
 
 impl Calendrier {
+    /// Le plus ancien est le premier exercice. Refuse un trou, un chevauchement
+    /// et une durée contraire à l'article 7 (la liquidation n'est pas couverte).
     pub fn nouveau(mut exercices: Vec<Exercice>) -> Result<Self, Erreur> {
         exercices.sort_by_key(|e| e.debut);
         for (i, e) in exercices.iter().enumerate() {
@@ -138,9 +144,12 @@ impl Calendrier {
         for paire in exercices.windows(2) {
             let (a, b) = (&paire[0], &paire[1]);
             let a_ouvert = a.periodes_closes < a.nombre_de_periodes();
-            if b.debut <= a.fin || (a_ouvert && b.periodes_closes > 0) {
+            if a.fin.succ_opt() != Some(b.debut) || (a_ouvert && b.periodes_closes > 0) {
                 return Err(Erreur::ExercicesIncompatibles);
             }
+        }
+        for (i, e) in exercices.iter().enumerate() {
+            e.verifier_article_7(i == 0)?;
         }
         Ok(Calendrier { exercices })
     }

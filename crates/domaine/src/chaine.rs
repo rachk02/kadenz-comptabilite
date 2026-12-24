@@ -22,7 +22,8 @@ use sha2::{Digest, Sha256};
 
 use crate::compte::Sens;
 use crate::ecriture::{
-    CodeExercice, CodeJournal, DonneesEcriture, EcritureControlee, EcritureValidee,
+    CodeExercice, CodeJournal, DonneesEcriture, EcritureControlee, EcritureValidee, Ligne,
+    RefEcriture,
 };
 use crate::erreur::Erreur;
 use crate::exercice::Calendrier;
@@ -126,20 +127,63 @@ pub struct TeteChaine {
     pub empreinte: Empreinte,
 }
 
-/// Derniers numéros donnés et tête de la chaîne. Le stockage le reprend et le
-/// conserve dans la transaction de validation.
+/// Ce qu'il faut garder d'une écriture pour juger sa correction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Trace {
+    date_valeur: NaiveDate,
+    date_enregistrement: NaiveDate,
+    lignes: Vec<Ligne>,
+    /// Faux pour une correction et pour une écriture déjà corrigée.
+    corrigeable: bool,
+}
+
+/// La chaîne vue par la validation : tête, derniers numéros et écritures.
+///
+/// Il se relit des écritures conservées ([`Registre::reprendre`]). Si la
+/// transaction qui conserve une écriture échoue après [`Registre::valider`], le
+/// stockage reprend le registre : celui en mémoire a déjà avancé.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Registre {
     tete: TeteChaine,
     numeros: BTreeMap<(CodeExercice, CodeJournal), u64>,
+    traces: BTreeMap<RefEcriture, Trace>,
 }
 
 impl Registre {
-    pub fn reprendre(
-        tete: TeteChaine,
-        numeros: BTreeMap<(CodeExercice, CodeJournal), u64>,
-    ) -> Self {
-        Registre { tete, numeros }
+    /// Relit toute la chaîne, dans l'ordre des rangs, et s'arrête à la première
+    /// rupture : rang, numéro en double ou à trou, empreinte, correction.
+    /// Sans `attendue`, des écritures retirées à la fin ne se voient pas.
+    pub fn reprendre<'a>(
+        ecritures: impl IntoIterator<Item = &'a EcritureValidee>,
+        attendue: Option<TeteChaine>,
+    ) -> Result<Self, Rupture> {
+        let mut registre = Registre::default();
+        for e in ecritures {
+            let d = e.donnees();
+            let rang = registre.tete.rang + 1;
+            let rupture = |motif| Rupture { rang, motif };
+            if e.rang() != rang {
+                return Err(rupture(MotifRupture::Rang));
+            }
+            let numero = registre.dernier_numero(&d.exercice, &d.journal) + 1;
+            if e.numero() != numero {
+                return Err(rupture(MotifRupture::Numero));
+            }
+            if empreinte(registre.tete.empreinte, d, numero, rang) != e.empreinte() {
+                return Err(rupture(MotifRupture::Empreinte));
+            }
+            if !registre.correction_admise(d) {
+                return Err(rupture(MotifRupture::Correction));
+            }
+            registre.inscrire(d, numero, rang, e.empreinte());
+        }
+        match attendue {
+            Some(tete) if tete != registre.tete => Err(Rupture {
+                rang: registre.tete.rang + 1,
+                motif: MotifRupture::Fin,
+            }),
+            _ => Ok(registre),
+        }
     }
 
     pub fn tete(&self) -> TeteChaine {
@@ -151,8 +195,49 @@ impl Registre {
         self.numeros.get(&cle).copied().unwrap_or(0)
     }
 
+    /// Vrai pour une écriture ordinaire. Une correction cite une écriture
+    /// antérieure de la chaîne, encore corrigeable, datée au plus tard comme
+    /// elle, et en oppose exactement les lignes.
+    fn correction_admise(&self, d: &DonneesEcriture) -> bool {
+        let Some(cible) = d.lignes.first().and_then(|l| l.corrige.as_ref()) else {
+            return true;
+        };
+        self.traces.get(cible).is_some_and(|t| {
+            t.corrigeable
+                && d.date_valeur >= t.date_valeur
+                && d.date_enregistrement >= t.date_enregistrement
+                && d.lignes.len() == t.lignes.len()
+                && d.lignes.iter().zip(&t.lignes).all(|(n, o)| {
+                    n.compte == o.compte && n.sens == o.sens && o.montant.oppose() == Ok(n.montant)
+                })
+        })
+    }
+
+    fn inscrire(&mut self, d: &DonneesEcriture, numero: u64, rang: u64, empreinte: Empreinte) {
+        let cible = d.lignes.first().and_then(|l| l.corrige.as_ref());
+        if let Some(trace) = cible.and_then(|c| self.traces.get_mut(c)) {
+            trace.corrigeable = false;
+        }
+        let trace = Trace {
+            date_valeur: d.date_valeur,
+            date_enregistrement: d.date_enregistrement,
+            lignes: d.lignes.clone(),
+            corrigeable: cible.is_none(),
+        };
+        let reference = RefEcriture {
+            exercice: d.exercice.clone(),
+            journal: d.journal.clone(),
+            numero,
+        };
+        self.traces.insert(reference, trace);
+        self.numeros
+            .insert((d.exercice.clone(), d.journal.clone()), numero);
+        self.tete = TeteChaine { rang, empreinte };
+    }
+
     /// Donne numéro, rang et empreinte. Refuse une écriture dont la période a
-    /// été close depuis son contrôle ; un refus ne consomme aucun numéro.
+    /// été close depuis son contrôle, et une correction qui n'annule pas une
+    /// écriture de la chaîne ; un refus ne consomme aucun numéro.
     pub fn valider(
         &mut self,
         ecriture: EcritureControlee,
@@ -162,15 +247,16 @@ impl Registre {
         if calendrier.date_enregistrement(d.date_valeur)? != (&d.exercice, d.date_enregistrement) {
             return Err(Erreur::PeriodeChangee);
         }
+        if !self.correction_admise(&d) {
+            return Err(Erreur::CorrectionRefusee);
+        }
         let numero = self
             .dernier_numero(&d.exercice, &d.journal)
             .checked_add(1)
             .ok_or(Erreur::Depassement)?;
         let rang = self.tete.rang.checked_add(1).ok_or(Erreur::Depassement)?;
         let empreinte = empreinte(self.tete.empreinte, &d, numero, rang);
-        self.numeros
-            .insert((d.exercice.clone(), d.journal.clone()), numero);
-        self.tete = TeteChaine { rang, empreinte };
+        self.inscrire(&d, numero, rang, empreinte);
         Ok(EcritureValidee::assembler(d, numero, rang, empreinte))
     }
 }
@@ -183,6 +269,8 @@ pub enum MotifRupture {
     Numero,
     /// Contenu ou chaînage modifié.
     Empreinte,
+    /// Correction qui n'annule pas une écriture antérieure encore corrigeable.
+    Correction,
     /// La chaîne ne finit pas sur la tête conservée.
     Fin,
 }
@@ -194,40 +282,10 @@ pub struct Rupture {
     pub motif: MotifRupture,
 }
 
-/// Refait toute la chaîne, les écritures étant données dans l'ordre des rangs.
-/// Sans `attendue`, des écritures retirées à la fin ne se voient pas.
+/// Refait toute la chaîne : voir [`Registre::reprendre`].
 pub fn verifier_chaine<'a>(
     ecritures: impl IntoIterator<Item = &'a EcritureValidee>,
     attendue: Option<TeteChaine>,
 ) -> Result<TeteChaine, Rupture> {
-    let mut registre = Registre::default();
-    for e in ecritures {
-        let d = e.donnees();
-        let rang = registre.tete.rang + 1;
-        let rupture = |motif| Rupture { rang, motif };
-        if e.rang() != rang {
-            return Err(rupture(MotifRupture::Rang));
-        }
-        let numero = registre.dernier_numero(&d.exercice, &d.journal) + 1;
-        if e.numero() != numero {
-            return Err(rupture(MotifRupture::Numero));
-        }
-        if empreinte(registre.tete.empreinte, d, numero, rang) != e.empreinte() {
-            return Err(rupture(MotifRupture::Empreinte));
-        }
-        registre
-            .numeros
-            .insert((d.exercice.clone(), d.journal.clone()), numero);
-        registre.tete = TeteChaine {
-            rang,
-            empreinte: e.empreinte(),
-        };
-    }
-    match attendue {
-        Some(tete) if tete != registre.tete => Err(Rupture {
-            rang: registre.tete.rang + 1,
-            motif: MotifRupture::Fin,
-        }),
-        _ => Ok(registre.tete),
-    }
+    Registre::reprendre(ecritures, attendue).map(|r| r.tete)
 }

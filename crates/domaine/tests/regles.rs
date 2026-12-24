@@ -1,7 +1,5 @@
 //! Mentions, numérotation, chaîne et correction.
 
-use std::collections::BTreeMap;
-
 use chrono::NaiveDate;
 use compta_domaine::chaine::MotifRupture;
 use compta_domaine::{
@@ -198,21 +196,13 @@ fn la_chaine_voit_la_premiere_rupture() {
     assert_eq!(rupture(&relue[..3], Some(tete)), (4, MotifRupture::Fin));
 
     // La reprise continue la même chaîne.
-    let numeros = BTreeMap::from([(key("2027", "VT"), 2), (key("2027", "AC"), 2)]);
-    let mut reprise = Registre::reprendre(tete, numeros);
+    let mut reprise = Registre::reprendre(&relue, Some(tete)).unwrap();
     let mut suite = relue.clone();
     suite.push(valider(&mut reprise, "VT"));
     assert_eq!(
         verifier_chaine(&suite, Some(reprise.tete())),
         Ok(reprise.tete())
     );
-}
-
-fn key(exercice: &str, journal: &str) -> (CodeExercice, CodeJournal) {
-    (
-        CodeExercice::nouveau(exercice).unwrap(),
-        CodeJournal::nouveau(journal).unwrap(),
-    )
 }
 
 /// Vecteur calculé hors du code Rust (Python, hashlib) d'après la forme

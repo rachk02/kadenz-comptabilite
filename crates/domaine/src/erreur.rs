@@ -17,6 +17,10 @@ pub enum Erreur {
     MentionManquante(&'static str),
     MoinsDeDeuxLignes,
     UnSeulCompte,
+    SansEffet,
+    CaractereInvisible(&'static str),
+    CodeNonCanonique,
+    CorrectionRefusee,
     CorrectionAnterieure,
     MontantNul,
     MontantNegatif,
@@ -53,6 +57,14 @@ impl Erreur {
             MoinsDeDeuxLignes => m("Une écriture demande au moins deux lignes."),
             UnSeulCompte => m("Une écriture demande au moins deux comptes différents."),
             CorrectionAnterieure => m("La correction ne peut pas précéder l'écriture corrigée."),
+            SansEffet => m("L'écriture est sans effet : chaque compte s'annule lui-même."),
+            CaractereInvisible(champ) => {
+                MessageCompose::new("Caractère invisible à retirer : {}.", &[champ])
+            }
+            CodeNonCanonique => m("Code conservé avec des espaces autour : il a été modifié."),
+            CorrectionRefusee => m(
+                "La correction doit annuler exactement une écriture antérieure de la chaîne, non déjà corrigée.",
+            ),
             MontantNul => m("Une ligne ne peut pas avoir un montant nul."),
             MontantNegatif => m("Un montant négatif est réservé à la correction d'une écriture."),
             Desequilibre { debit, credit } => MessageCompose::new(

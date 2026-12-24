@@ -18,18 +18,40 @@ pub struct Cumuls {
 }
 
 impl Cumuls {
-    fn ajouter(&mut self, sens: Sens, montant: Montant) -> Result<(), Erreur> {
+    /// Débit moins crédit : positif si le solde est débiteur.
+    pub fn solde(self) -> Result<Montant, Erreur> {
+        self.debit.moins(self.credit)
+    }
+}
+
+fn montant(unites: i128) -> Result<Montant, Erreur> {
+    i64::try_from(unites)
+        .map(Montant::new)
+        .map_err(|_| Erreur::Depassement)
+}
+
+/// Cumuls en cours d'addition, en i128 : une correction peut ramener dans les
+/// bornes un total qui en est sorti, seul le résultat doit tenir.
+#[derive(Debug, Clone, Copy, Default)]
+struct Somme {
+    debit: i128,
+    credit: i128,
+}
+
+impl Somme {
+    fn ajouter(&mut self, sens: Sens, ajout: Montant) {
         let total = match sens {
             Sens::Debit => &mut self.debit,
             Sens::Credit => &mut self.credit,
         };
-        *total = total.plus(montant)?;
-        Ok(())
+        *total += i128::from(ajout.unites());
     }
 
-    /// Débit moins crédit : positif si le solde est débiteur.
-    pub fn solde(self) -> Result<Montant, Erreur> {
-        self.debit.moins(self.credit)
+    fn cumuls(self) -> Result<Cumuls, Erreur> {
+        Ok(Cumuls {
+            debit: montant(self.debit)?,
+            credit: montant(self.credit)?,
+        })
     }
 }
 
@@ -37,13 +59,13 @@ impl Cumuls {
 pub fn totaux_journal<'a>(
     ecritures: impl IntoIterator<Item = &'a EcritureValidee>,
 ) -> Result<Cumuls, Erreur> {
-    let mut totaux = Cumuls::default();
+    let mut totaux = Somme::default();
     for e in ecritures {
         let (debit, credit) = totaux_lignes(e.lignes())?;
-        totaux.debit = totaux.debit.plus(debit)?;
-        totaux.credit = totaux.credit.plus(credit)?;
+        totaux.ajouter(Sens::Debit, debit);
+        totaux.ajouter(Sens::Credit, credit);
     }
-    Ok(totaux)
+    totaux.cumuls()
 }
 
 /// Livre-journal : dans l'ordre d'enregistrement puis de date de valeur
@@ -81,13 +103,13 @@ pub struct CompteGrandLivre {
 pub fn grand_livre<'a>(
     ecritures: impl IntoIterator<Item = &'a EcritureValidee>,
 ) -> Result<BTreeMap<NumeroCompte, CompteGrandLivre>, Erreur> {
-    let mut livre: BTreeMap<NumeroCompte, CompteGrandLivre> = BTreeMap::new();
+    let mut comptes: BTreeMap<NumeroCompte, (Somme, Vec<Mouvement>)> = BTreeMap::new();
     for e in livre_journal(ecritures) {
         let d = e.donnees();
         for l in e.lignes() {
-            let compte = livre.entry(l.compte.clone()).or_default();
-            compte.cumuls.ajouter(l.sens, l.montant)?;
-            compte.mouvements.push(Mouvement {
+            let (somme, mouvements) = comptes.entry(l.compte.clone()).or_default();
+            somme.ajouter(l.sens, l.montant);
+            mouvements.push(Mouvement {
                 date_enregistrement: d.date_enregistrement,
                 date_valeur: d.date_valeur,
                 ecriture: e.reference(),
@@ -98,7 +120,13 @@ pub fn grand_livre<'a>(
             });
         }
     }
-    Ok(livre)
+    comptes
+        .into_iter()
+        .map(|(numero, (somme, mouvements))| {
+            let cumuls = somme.cumuls()?;
+            Ok((numero, CompteGrandLivre { mouvements, cumuls }))
+        })
+        .collect()
 }
 
 /// Balance générale. Le solde d'ouverture est la balance des écritures
@@ -110,15 +138,18 @@ impl Balance {
     pub fn de<'a>(
         ecritures: impl IntoIterator<Item = &'a EcritureValidee>,
     ) -> Result<Self, Erreur> {
-        let mut balance = Balance::default();
+        let mut sommes: BTreeMap<NumeroCompte, Somme> = BTreeMap::new();
         for l in ecritures.into_iter().flat_map(EcritureValidee::lignes) {
-            balance
-                .0
+            sommes
                 .entry(l.compte.clone())
                 .or_default()
-                .ajouter(l.sens, l.montant)?;
+                .ajouter(l.sens, l.montant);
         }
-        Ok(balance)
+        sommes
+            .into_iter()
+            .map(|(numero, somme)| Ok((numero, somme.cumuls()?)))
+            .collect::<Result<_, Erreur>>()
+            .map(Balance)
     }
 
     /// Cumuls d'un compte, nuls s'il est absent.
@@ -127,15 +158,20 @@ impl Balance {
     }
 
     pub fn totaux(&self) -> Result<Cumuls, Erreur> {
-        Ok(Cumuls {
-            debit: Montant::somme(self.0.values().map(|c| c.debit))?,
-            credit: Montant::somme(self.0.values().map(|c| c.credit))?,
-        })
+        let mut totaux = Somme::default();
+        for c in self.0.values() {
+            totaux.ajouter(Sens::Debit, c.debit);
+            totaux.ajouter(Sens::Credit, c.credit);
+        }
+        totaux.cumuls()
     }
 
     pub fn somme_des_soldes(&self) -> Result<Montant, Erreur> {
-        self.0
-            .values()
-            .try_fold(Montant::ZERO, |somme, c| somme.plus(c.solde()?))
+        montant(
+            self.0
+                .values()
+                .map(|c| i128::from(c.debit.unites()) - i128::from(c.credit.unites()))
+                .sum(),
+        )
     }
 }

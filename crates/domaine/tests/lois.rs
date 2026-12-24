@@ -117,6 +117,15 @@ proptest! {
             && b.lignes.iter().any(|l| l.compte != b.lignes[0].compte)
             && b.lignes.iter().all(|l| l.montant.unites() > 0)
             && total(Sens::Debit) == total(Sens::Credit)
+            && b.lignes.iter().any(|a| {
+                let net: i128 = b.lignes.iter().filter(|l| l.compte == a.compte)
+                    .map(|l| match l.sens {
+                        Sens::Debit => i128::from(l.montant.unites()),
+                        Sens::Credit => -i128::from(l.montant.unites()),
+                    })
+                    .sum();
+                net != 0
+            })
             && total(Sens::Debit) <= i128::from(i64::MAX);
         prop_assert_eq!(b.controler(&calendrier()).is_ok(), juste);
     }
