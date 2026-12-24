@@ -7,6 +7,7 @@ export enum Ecran {
     assistant,
     choix,
     connexion,
+    restauration,
     application,
 }
 
@@ -48,12 +49,36 @@ export struct DossierListe {
     nom: string,
     // Raison pour laquelle le dossier ne s'ouvre pas.
     erreur: string,
+    // Exercice et dernière ouverture.
+    detail: string,
 }
 
 export struct Compte {
+    id: int,
     nom: string,
     identifiant: string,
     role: string,
+    // Rang dans Administrateur, Comptable, Saisie, Consultation.
+    role-rang: int,
+    actif: bool,
+    // Le compte connecté.
+    soi: bool,
+    dernier-admin: bool,
+}
+
+export struct FicheSaisie {
+    raison: string,
+    forme: string,
+    adresse: string,
+    rccm: string,
+    ifu: string,
+}
+
+export struct SauvegardeListe {
+    chemin: string,
+    date: string,
+    detail: string,
+    entreprise: string,
 }
 
 // Fiche et cadre comptable du dossier ouvert, à lire.
@@ -90,8 +115,10 @@ export global SessionApi {
     in-out property <string> alerte-sauvegarde;
     in-out property <bool> peut-sauvegarder;
     in-out property <bool> sauvegarde-prete;
-    in-out property <string> retour-sauvegarde;
+    in-out property <string> retour;
     in-out property <bool> retour-erreur;
+    // Le résultat vient du bloc de restauration : il s'affiche près de lui.
+    in-out property <bool> retour-restauration;
     callback regler-sauvegardes(string, string, string);
     callback sauvegarder();
     in property <string> exercice-debut;
@@ -109,4 +136,48 @@ export global SessionApi {
     callback changer-dossier();
     callback connecter(string, string);
     callback deconnecter();
+
+    // Choix d'un dossier : liste filtrée par la recherche.
+    in-out property <[DossierListe]> dossiers-filtres;
+    callback filtrer(string);
+
+    // Information à l'écran de connexion.
+    in-out property <string> avis;
+
+    // Restauration : sauvegardes proposées, ligne choisie et travail en cours.
+    in-out property <[SauvegardeListe]> sauvegardes;
+    in-out property <string> sauvegarde-choisie;
+    in-out property <string> message-restauration;
+    in-out property <bool> restauration-en-cours;
+    in-out property <float> avancement;
+    callback ouvrir-restauration();
+    // Fin d'un chemin long, coupée à un séparateur.
+    pure callback abreger(string, int) -> string;
+    callback chercher-sauvegardes(string);
+    callback apercu-restauration(string, string);
+    callback restaurer();
+    callback annuler-restauration();
+    // Boîte de Windows : fichier (vrai) ou dossier, à partir d'un chemin ; vide
+    // si rien n'est choisi.
+    callback parcourir(bool, string) -> string;
+
+    // Fiche en cours de saisie, gardée d'une rubrique à l'autre.
+    in-out property <bool> peut-parametrer;
+    in-out property <string> fiche-raison;
+    in-out property <string> fiche-forme;
+    in-out property <string> fiche-adresse;
+    in-out property <string> fiche-rccm;
+    in-out property <string> fiche-ifu;
+    callback enregistrer-fiche(FicheSaisie);
+
+    // Utilisateurs : compte ouvert (0 aucun, -1 nouveau) et saisie du nouveau.
+    in-out property <bool> peut-gerer;
+    in-out property <int> compte-choisi;
+    in-out property <string> nouveau-nom;
+    in-out property <string> nouvel-identifiant;
+    in-out property <int> nouveau-role: 2;
+    callback ajouter-utilisateur(string, string, int, string, string);
+    callback changer-role(int, int);
+    callback activer-compte(int, bool);
+    callback changer-mot-de-passe(int, string, string, string);
 }

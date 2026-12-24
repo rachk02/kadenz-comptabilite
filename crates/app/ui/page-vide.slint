@@ -1,0 +1,50 @@
+import { Onglets, Theme, Titre } from "composants.slint";
+
+// Écran d'une page dont le contenu n'existe pas encore.
+export component PageVide inherits Rectangle {
+    in property <string> titre;
+    in property <image> icone;
+    in property <[string]> onglets;
+    property <int> onglet;
+
+    // Marges des pages de Kadenz (Stock, Comptabilité).
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        Titre {
+            text: root.titre;
+        }
+
+        if root.onglets.length > 0: Onglets {
+            titres: root.onglets;
+            courant <=> root.onglet;
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: center;
+
+                Image {
+                    width: 36px;
+                    height: 36px;
+                    source: root.icone;
+                    colorize: Theme.texte-desactive;
+                }
+            }
+
+            Text {
+                horizontal-alignment: center;
+                text: @tr("Cet écran n'est pas encore disponible.");
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

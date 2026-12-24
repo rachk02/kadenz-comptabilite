@@ -1,0 +1,14 @@
+// Écran en cours de construction : un seul propriétaire par fichier.
+import { PageVide } from "page-vide.slint";
+import { Page, Pages } from "navigation.slint";
+
+export global ClotureApi {
+    // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
+    callback oublier();
+}
+
+export component PageCloture inherits PageVide {
+    titre: Pages.libelle(Page.cloture);
+    icone: Pages.icone(Page.cloture);
+    onglets: Pages.onglets(Page.cloture);
+}

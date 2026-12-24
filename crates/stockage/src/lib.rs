@@ -33,7 +33,11 @@ pub use ecritures::SortBrouillon;
 pub use erreur::{Erreur, Resultat};
 pub use import::{ControleImport, empreinte_fichier, est_un_reglement};
 pub use lecture::{Filtre, LigneLivre, Tranche};
-pub use sauvegarde::{AUTOMATIQUES_GARDEES, Genre, InfoSauvegarde, Reglage, liste_sauvegardes};
+pub use rapprochement::JOURNAL_A_NOUVEAUX;
+pub use sauvegarde::{
+    AUTOMATIQUES_GARDEES, ApercuRestauration, Genre, InfoSauvegarde, Pertes, Reglage,
+    SauvegardeTrouvee, chercher_sauvegardes, liste_sauvegardes,
+};
 pub use structure::{Compte, JOURNAUX_PAR_DEFAUT, Journal};
 pub use suivi::Suivi;
 pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};

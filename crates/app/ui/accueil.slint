@@ -1,8 +1,10 @@
 // Écrans d'avant l'application : premier lancement, choix du dossier et connexion.
 // Repris d'assistant.slint et de connexion.slint de Kadenz (docs/origine-kadenz.md).
-import { Affichage, Apparition, Bouton, Champ, ChampLigne, Feuille, FondCadre, MessageErreur, Rangee, Theme } from "composants.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Affichage, Apparition, Bouton, Champ, ChampLigne, Confirmation, Feuille, FondCadre, MessageErreur, Rangee, Theme } from "composants.slint";
 import { CorpsReglage, Groupe, Reglage, ReglageValeur } from "reglage.slint";
-import { Ecran, Saisie, SessionApi } from "session.slint";
+import { DossierListe, Ecran, Saisie, SessionApi } from "session.slint";
+import { BlocRestauration, ReglageChemin } from "restauration.slint";
 import { Produit } from "produit.slint";
 
 // Ligne de saisie de l'assistant : l'erreur du champ prend la place de l'explication.
@@ -94,12 +96,37 @@ component EcranAssistant inherits Rectangle {
         SessionApi.suivant(root.saisie());
     }
 
+    property <bool> saisi: root.raison != "" || root.forme != "" || root.adresse != "" || root.rccm != ""
+        || root.ifu != "" || root.nom != "" || root.identifiant != "" || root.dossier != "";
+    property <bool> abandon-demande;
+    property <int> reponses: Confirmation.reponses;
+    changed reponses => {
+        if (self.abandon-demande) {
+            self.abandon-demande = false;
+            if (Confirmation.accepte) {
+                SessionApi.changer-dossier();
+            }
+        }
+    }
+
+    function abandonner() {
+        if (!root.saisi) {
+            SessionApi.changer-dossier();
+            return;
+        }
+        root.abandon-demande = true;
+        Confirmation.demander(SessionApi.dossier-cree
+                ? @tr("Revenir au choix du dossier ? Le dossier est créé ; ses sauvegardes se régleront dans les Paramètres.")
+                : @tr("Abandonner ce nouveau dossier ? Ce qui a été saisi est perdu."),
+            @tr("Abandonner"), true);
+    }
+
     function introduction(e: int) -> string {
         if (e == 2) {
             return @tr("Ce compte administre l'installation : utilisateurs, droits, sauvegardes.");
         }
         if (e == 3) {
-            return @tr("Sans ce mot de passe, aucune sauvegarde ne peut être restaurée, et l'éditeur ne peut pas le retrouver : notez-le en lieu sûr.");
+            return @tr("Sans ce mot de passe, aucune sauvegarde ne se restaure, et l'éditeur ne peut pas le retrouver : notez-le.");
         }
         return "";
     }
@@ -236,6 +263,23 @@ component EcranAssistant inherits Rectangle {
                             }
                         }
 
+                        if e == 0 && !SessionApi.dossier-cree: Groupe {
+                            titre: @tr("Ou reprendre un dossier existant");
+
+                            Reglage {
+                                titre: @tr("Restaurer une sauvegarde");
+                                note: @tr("Ordinateur neuf ou remis en service.");
+
+                                Bouton {
+                                    text: @tr("Restaurer");
+                                    enabled: !SessionApi.occupe;
+                                    clicked => {
+                                        SessionApi.ouvrir-restauration();
+                                    }
+                                }
+                            }
+                        }
+
                         if e == 1: Groupe {
                             titre: @tr("Dossier");
 
@@ -310,9 +354,9 @@ component EcranAssistant inherits Rectangle {
                             titre: @tr("Sauvegardes");
                             note: @tr("Un dossier au nom de l'entreprise y est créé.");
 
-                            LigneChamp {
+                            ReglageChemin {
                                 titre: @tr("Dossier des sauvegardes");
-                                aide: @tr("De préférence sur un autre disque (externe ou partage réseau).");
+                                note: @tr("De préférence sur un autre disque (externe ou partage réseau).");
                                 erreur: SessionApi.erreurs.dossier;
                                 premier: true;
                                 valeur <=> root.dossier;
@@ -393,10 +437,11 @@ component EcranAssistant inherits Rectangle {
                         }
                     }
 
-                    if SessionApi.etape == 0 && root.autres: Bouton {
-                        text: @tr("Revenir");
+                    if root.autres || SessionApi.dossier-cree: Bouton {
+                        text: @tr("Abandonner");
+                        enabled: !SessionApi.occupe;
                         clicked => {
-                            SessionApi.changer-dossier();
+                            root.abandonner();
                         }
                     }
 
@@ -517,6 +562,13 @@ component EcranConnexion inherits EcranCarte {
         VerticalLayout {
             spacing: 14px;
 
+            if SessionApi.avis != "": Text {
+                horizontal-alignment: Theme.debut;
+                text: SessionApi.avis;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+
             premier := Champ {
                 libelle: @tr("Identifiant");
                 valeur <=> root.identifiant;
@@ -567,7 +619,80 @@ component EcranConnexion inherits EcranCarte {
     }
 }
 
+// Une ligne par dossier : nom, puis exercice et dernière ouverture.
+component LigneDossier inherits Rectangle {
+    in property <DossierListe> dossier;
+    property <bool> ouvrable: root.dossier.erreur == "" && !SessionApi.occupe;
+
+    function choisir() {
+        if (root.ouvrable) {
+            SessionApi.choisir(root.dossier.identifiant);
+        }
+    }
+
+    height: textes.preferred-height + 16px;
+    border-radius: Theme.rayon;
+    border-width: clavier.has-focus ? 2px : 1px;
+    border-color: clavier.has-focus ? Theme.focus : Theme.contour;
+    background: zone.has-hover && root.ouvrable ? Theme.doux : Theme.champ;
+    animate background { duration: Affichage.duree; }
+
+    accessible-role: button;
+    accessible-label: root.dossier.nom;
+    accessible-action-default => {
+        root.choisir();
+    }
+
+    // Sous la zone de clic : au-dessus, il la prendrait pour lui.
+    clavier := FocusScope {
+        enabled: root.ouvrable;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                root.choisir();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    zone := TouchArea {
+        clicked => {
+            root.choisir();
+        }
+    }
+
+    textes := VerticalLayout {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: self.preferred-height;
+        spacing: 2px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: root.dossier.nom;
+            font-weight: 500;
+            color: Theme.texte;
+            overflow: elide;
+        }
+
+        if root.dossier.detail != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: root.dossier.detail;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+
+        if root.dossier.erreur != "": MessageErreur {
+            text: root.dossier.erreur;
+        }
+    }
+}
+
 component EcranChoix inherits EcranCarte {
+    property <string> recherche;
+
     VerticalLayout {
         alignment: start;
         spacing: 8px;
@@ -578,19 +703,35 @@ component EcranChoix inherits EcranCarte {
 
         Rectangle { height: 8px; }
 
-        for d in SessionApi.dossiers: VerticalLayout {
-            spacing: 4px;
-
-            Bouton {
-                text: d.nom;
-                enabled: d.erreur == "" && !SessionApi.occupe;
-                clicked => {
-                    SessionApi.choisir(d.identifiant);
-                }
+        if SessionApi.dossiers.length > 8: ChampLigne {
+            placeholder-text: @tr("Rechercher");
+            discret: true;
+            text <=> root.recherche;
+            edited(texte) => {
+                SessionApi.filtrer(texte);
             }
+            init => {
+                self.focus();
+            }
+        }
 
-            if d.erreur != "": MessageErreur {
-                text: d.erreur;
+        if SessionApi.dossiers.length > 0: defile := ScrollView {
+            height: min(lignes.preferred-height, max(110px, root.height - 360px));
+
+            lignes := VerticalLayout {
+                width: defile.visible-width;
+                alignment: start;
+                spacing: 6px;
+
+                for d in SessionApi.dossiers-filtres: LigneDossier {
+                    dossier: d;
+                }
+
+                if SessionApi.dossiers-filtres.length == 0: Text {
+                    horizontal-alignment: Theme.debut;
+                    text: @tr("Aucun dossier ne porte ce nom.");
+                    color: Theme.texte-secondaire;
+                }
             }
         }
 
@@ -610,11 +751,73 @@ component EcranChoix inherits EcranCarte {
         }
 
         Bouton {
+            text: @tr("Restaurer une sauvegarde");
+            enabled: !SessionApi.occupe;
+            clicked => {
+                SessionApi.ouvrir-restauration();
+            }
+        }
+
+        Bouton {
             text: @tr("Nouveau dossier");
             primary: true;
             enabled: !SessionApi.occupe;
             clicked => {
                 SessionApi.nouveau-dossier();
+            }
+        }
+    }
+}
+
+// Restauration avant toute connexion : ordinateur neuf ou dossier en panne.
+component EcranRestauration inherits Rectangle {
+    FondCadre { }
+
+    VerticalLayout {
+        padding: 8px;
+        padding-top: 40px;
+
+        Feuille {
+            vertical-stretch: 1;
+
+            Apparition {
+                width: parent.width;
+                height: parent.height - 66px;
+                y: 0px;
+
+                CorpsReglage {
+                    titre: @tr("Restaurer une sauvegarde");
+                    texte: @tr("Choisissez le dossier où vos sauvegardes sont rangées, puis la sauvegarde à reprendre.");
+
+                    BlocRestauration {
+                        titre: @tr("Sauvegarde");
+                        seul: true;
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 66px;
+                height: 1px;
+                background: Theme.bordure;
+            }
+
+            Rangee {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - 50px;
+                width: max(280px, min(680px, parent.width - 64px));
+                height: 34px;
+                spacing: 8px;
+
+                Bouton {
+                    text: @tr("Revenir");
+                    enabled: !SessionApi.occupe;
+                    clicked => {
+                        SessionApi.changer-dossier();
+                    }
+                }
+
+                Rectangle { }
             }
         }
     }
@@ -627,6 +830,8 @@ export component Accueil inherits Rectangle {
     if SessionApi.ecran == Ecran.attente: FondCadre { }
 
     if SessionApi.ecran == Ecran.assistant: EcranAssistant { }
+
+    if SessionApi.ecran == Ecran.restauration: EcranRestauration { }
 
     if SessionApi.ecran == Ecran.choix: EcranChoix {
         version-logiciel: root.version-logiciel;

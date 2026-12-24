@@ -26,7 +26,7 @@ use crate::structure::{date, iso};
 /// Code du journal des à-nouveaux : convention du logiciel. Passé le premier
 /// exercice du dossier, ses écritures reportent un détail déjà là : les compter
 /// doublerait les soldes, et la ligne d'origine garde sa date.
-pub(crate) const JOURNAL_A_NOUVEAUX: &str = "AN";
+pub const JOURNAL_A_NOUVEAUX: &str = "AN";
 
 /// Action d'audit qui marque une écriture comme report d'à-nouveaux : seuls la
 /// clôture et le report la posent. Une ouverture saisie à la main n'en a pas et
