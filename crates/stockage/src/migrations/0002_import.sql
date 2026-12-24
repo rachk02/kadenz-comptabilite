@@ -22,3 +22,6 @@ BEGIN SELECT RAISE(ABORT, 'une pièce importée ne se modifie pas'); END;
 
 CREATE TRIGGER import_lot_suppression BEFORE DELETE ON import_lot
 BEGIN SELECT RAISE(ABORT, 'une pièce importée ne se supprime pas'); END;
+
+-- Recherche d'une pièce déjà enregistrée, à chaque import.
+CREATE INDEX ecriture_piece ON ecriture (reference_piece, journal, date_valeur);

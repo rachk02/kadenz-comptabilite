@@ -33,6 +33,29 @@ fn concorder(e: &Essai, ouverture: &[CodeJournal]) -> BalanceGenerale {
     assert_eq!(e.dossier.centralisation(&e.admin, &exercice).unwrap(), mois);
     let grand = grand_livre(&tout).unwrap();
     assert_eq!(somme(grand.values().map(|c| c.cumuls).collect()), journal);
+    let filtre = Filtre {
+        exercice: Some(exercice.clone()),
+        ..Filtre::default()
+    };
+    for tranche in [
+        e.dossier.journal(&e.admin, &filtre, 0, 1_000_000).unwrap(),
+        e.dossier
+            .grand_livre(&e.admin, &filtre, 0, 1_000_000)
+            .unwrap(),
+    ] {
+        assert_eq!(tranche.total, tranche.lignes.len());
+        let lignes = tranche.lignes.iter().map(|l| match l.sens {
+            Sens::Debit => Cumuls {
+                debit: l.montant,
+                ..Cumuls::default()
+            },
+            Sens::Credit => Cumuls {
+                credit: l.montant,
+                ..Cumuls::default()
+            },
+        });
+        assert_eq!(somme(lignes.collect()), journal);
+    }
     let balance = Balance::de(&tout).unwrap();
     assert_eq!(balance.totaux().unwrap(), journal);
     for (compte, c) in &grand {

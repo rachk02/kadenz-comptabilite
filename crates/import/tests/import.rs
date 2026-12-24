@@ -225,3 +225,23 @@ fn apercu_des_correspondances_sans_rien_ecrire() {
     .unwrap();
     assert_eq!(v[0].donnees().journal.as_str(), "VT");
 }
+
+#[test]
+fn piece_repetee_signalee_mais_importable() {
+    let e = neuf();
+    let facture = facture("05/01/2027", "F-1", 100, 18);
+    let reglement = reglement("06/01/2027", "F-1", 50);
+    let simple = format!("{EN_TETE}{facture}{reglement}");
+    let double = format!("{simple}{facture}{reglement}");
+    let c = e.correspondances();
+    let repetees = |texte: &str| {
+        let vu = apercu(&e.dossier, &e.admin, "j.csv", texte.as_bytes(), &c).unwrap();
+        assert!(vu.importable());
+        vu.pieces
+            .iter()
+            .map(|p| p.lignes_repetees)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(repetees(&simple), [false, false]);
+    assert_eq!(repetees(&double), [true, true]);
+}

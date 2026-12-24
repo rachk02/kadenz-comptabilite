@@ -31,6 +31,10 @@ pub struct PieceApercue {
     /// Diffère de la date de la pièce si sa période est close (article 22).
     pub date_enregistrement: Option<NaiveDate>,
     pub deja_presente: bool,
+    /// Une même ligne (compte, tiers, montants) revient dans la pièce : soit
+    /// deux règlements identiques le même jour, soit une pièce en double dans
+    /// le fichier. À montrer avant d'importer ; n'empêche rien.
+    pub lignes_repetees: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -184,7 +188,13 @@ pub fn apercu(
                 }),
             }
         }
+        let mut vues = BTreeSet::new();
+        let lignes_repetees = !piece
+            .lignes
+            .iter()
+            .all(|l| vues.insert((&l.compte, &l.compte_tiers, l.debit, l.credit)));
         apercu.pieces.push(PieceApercue {
+            lignes_repetees,
             piece,
             saisie,
             date_enregistrement,
