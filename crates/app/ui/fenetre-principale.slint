@@ -1,7 +1,7 @@
 // Fenêtre principale, reprise de Kadenz (docs/origine-kadenz.md) : la navigation
 // (bandeau ou barre latérale, navigation.slint) et ses pages.
 import { Palette } from "std-widgets.slint";
-import { Affichage, Alerte, Bouton, MessageErreur, Apparition, Glissement, Confirmation, FenetreAlerte, FenetreConfirmation, Grain, Onglets, Theme, Titre } from "composants.slint";
+import { Affichage, Alerte, Bouton, MessageErreur, Apparition, Glissement, Confirmation, FenetreAlerte, FenetreConfirmation, Grain, Theme } from "composants.slint";
 import { BandeFenetre, BarreFenetreApi, BoutonsFenetre } from "barre-fenetre.slint";
 import { BandeauHaut, BoutonIcone, ContenuBarre, Infobulle, InfobulleFenetre, Menu, Page, Pages, PanneauFlottant, Pied } from "navigation.slint";
 import { PageReglages, SommaireReglages, ReglagesApi, Rubrique } from "reglages.slint";
@@ -10,58 +10,22 @@ import { Accueil } from "accueil.slint";
 import { Ecran, SessionApi } from "session.slint";
 import { LivresApi, PageBalance, PageGrandLivre, PageJournaux, LigneFicheUi, RangeeUi } from "livres.slint";
 import { PageBrouillard, PageSaisie, SaisieApi } from "saisie.slint";
+import { PageVide } from "page-vide.slint";
+import { EtatsApi, PageEtats } from "etats.slint";
+import { ClotureApi, PageCloture } from "cloture.slint";
+import { TvaApi, PageTva } from "tva.slint";
+import { ImportKadenzApi, PageImportKadenz } from "import-kadenz.slint";
+import { TableauDeBordApi, PageTableauDeBord } from "tableau-de-bord.slint";
+import { TiersApi, PageTiers } from "tiers.slint";
 
 export { LigneFicheUi, LivresApi, RangeeUi }
+export { EtatsApi }
+export { ClotureApi }
+export { TvaApi }
+export { ImportKadenzApi }
+export { TableauDeBordApi }
+export { TiersApi }
 export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
-
-// Écran d'une page dont le contenu n'existe pas encore.
-component PageVide inherits Rectangle {
-    in property <string> titre;
-    in property <image> icone;
-    in property <[string]> onglets;
-    property <int> onglet;
-
-    // Marges des pages de Kadenz (Stock, Comptabilité).
-    VerticalLayout {
-        padding: 24px;
-        padding-top: 14px;
-        padding-bottom: 14px;
-        spacing: 8px;
-
-        Titre {
-            text: root.titre;
-        }
-
-        if root.onglets.length > 0: Onglets {
-            titres: root.onglets;
-            courant <=> root.onglet;
-        }
-
-        VerticalLayout {
-            vertical-stretch: 1;
-            alignment: center;
-            spacing: 10px;
-
-            HorizontalLayout {
-                alignment: center;
-
-                Image {
-                    width: 36px;
-                    height: 36px;
-                    source: root.icone;
-                    colorize: Theme.texte-desactive;
-                }
-            }
-
-            Text {
-                horizontal-alignment: center;
-                text: @tr("Cet écran n'est pas encore disponible.");
-                color: Theme.texte-secondaire;
-                wrap: word-wrap;
-            }
-        }
-    }
-}
 
 export component FenetrePrincipale inherits Window {
     // Les widgets standard (champs, cases, barres de défilement) suivent le mode de
@@ -114,6 +78,12 @@ export component FenetrePrincipale inherits Window {
             root.barre-flottante = false;
             ReglagesApi.rubrique = Rubrique.navigation;
             LivresApi.oublier();
+            EtatsApi.oublier();
+            ClotureApi.oublier();
+            TvaApi.oublier();
+            ImportKadenzApi.oublier();
+            TableauDeBordApi.oublier();
+            TiersApi.oublier();
         }
     }
 
@@ -312,12 +282,18 @@ export component FenetrePrincipale inherits Window {
                         for courante in [root.page]: Apparition {
                             if courante == Page.saisir-ecriture: PageSaisie { }
                             if courante == Page.brouillard: PageBrouillard { }
-                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard && courante != Page.journaux && courante != Page.grand-livre && courante != Page.balance: PageVide {
+                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard && courante != Page.journaux && courante != Page.grand-livre && courante != Page.balance && courante != Page.etats-financiers && courante != Page.cloture && courante != Page.tva && courante != Page.import-kadenz && courante != Page.tableau-de-bord && courante != Page.tiers: PageVide {
                                 titre: Pages.libelle(courante);
                                 icone: Pages.icone(courante);
                                 onglets: Pages.onglets(courante);
                             }
 
+                            if courante == Page.etats-financiers: PageEtats { }
+                            if courante == Page.cloture: PageCloture { }
+                            if courante == Page.tva: PageTva { }
+                            if courante == Page.import-kadenz: PageImportKadenz { }
+                            if courante == Page.tableau-de-bord: PageTableauDeBord { }
+                            if courante == Page.tiers: PageTiers { }
                             if courante == Page.journaux: PageJournaux { }
                             if courante == Page.grand-livre: PageGrandLivre { }
                             if courante == Page.balance: PageBalance { }

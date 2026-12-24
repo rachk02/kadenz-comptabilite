@@ -5,16 +5,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod barre_fenetre;
+mod cloture;
 mod diagnostic;
 mod donnees;
 #[cfg(debug_assertions)]
 mod essai_ecran;
+mod etats;
+mod import_kadenz;
 mod instance;
 mod livres;
 mod produit;
 mod saisie;
 mod session;
+mod tableau_de_bord;
 mod theme;
+mod tiers;
+mod tva;
 
 use std::time::Duration;
 
@@ -70,6 +76,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(fil) = &fil {
         saisie::installer(&fenetre, fil.envoi());
+        etats::installer(&fenetre, fil.envoi());
+        cloture::installer(&fenetre, fil.envoi());
+        tva::installer(&fenetre, fil.envoi());
+        import_kadenz::installer(&fenetre, fil.envoi());
+        tableau_de_bord::installer(&fenetre, fil.envoi());
+        tiers::installer(&fenetre, fil.envoi());
         // Une ligne illisible retient la fermeture et dit pourquoi.
         let faible = fenetre.as_weak();
         fenetre.window().on_close_requested(move || {

@@ -1,0 +1,14 @@
+// Écran en cours de construction : un seul propriétaire par fichier.
+import { PageVide } from "page-vide.slint";
+import { Page, Pages } from "navigation.slint";
+
+export global ImportKadenzApi {
+    // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
+    callback oublier();
+}
+
+export component PageImportKadenz inherits PageVide {
+    titre: Pages.libelle(Page.import-kadenz);
+    icone: Pages.icone(Page.import-kadenz);
+    onglets: Pages.onglets(Page.import-kadenz);
+}

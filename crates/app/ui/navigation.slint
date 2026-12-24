@@ -16,6 +16,7 @@ export enum Page {
     grand-livre,
     balance,
     plan-comptes,
+    import-kadenz,
     tiers,
     lettrage,
     banque,
@@ -33,7 +34,7 @@ export struct GroupeMenu {
 // Rubriques du menu, rangées par groupe.
 export global Menu {
     out property <[GroupeMenu]> groupes: [
-        { libelle: @tr("Saisie"), pages: [Page.saisir-ecriture, Page.brouillard] },
+        { libelle: @tr("Saisie"), pages: [Page.saisir-ecriture, Page.brouillard, Page.import-kadenz] },
         { libelle: @tr("Livres"), pages: [Page.journaux, Page.grand-livre, Page.balance, Page.plan-comptes] },
         { libelle: @tr("Suivi"), pages: [Page.tiers, Page.lettrage, Page.banque] },
         { libelle: @tr("Fin de période"), pages: [Page.cloture, Page.etats-financiers, Page.tva] },
@@ -46,6 +47,7 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @tr("Tableau de bord"); }
         if (p == Page.saisir-ecriture) { return @tr("Saisir une écriture"); }
         if (p == Page.brouillard) { return @tr("Brouillard"); }
+        if (p == Page.import-kadenz) { return @tr("Import de Kadenz"); }
         if (p == Page.journaux) { return @tr("Journaux"); }
         if (p == Page.grand-livre) { return @tr("Grand-livre"); }
         if (p == Page.balance) { return @tr("Balance"); }
@@ -63,6 +65,7 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord.svg"); }
         if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture.svg"); }
         if (p == Page.brouillard) { return @image-url("icones/menu/brouillard.svg"); }
+        if (p == Page.import-kadenz) { return @image-url("icones/menu/saisir-ecriture.svg"); }
         if (p == Page.journaux) { return @image-url("icones/menu/journaux.svg"); }
         if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre.svg"); }
         if (p == Page.balance) { return @image-url("icones/menu/balance.svg"); }

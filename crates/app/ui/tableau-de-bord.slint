@@ -1,0 +1,14 @@
+// Écran en cours de construction : un seul propriétaire par fichier.
+import { PageVide } from "page-vide.slint";
+import { Page, Pages } from "navigation.slint";
+
+export global TableauDeBordApi {
+    // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
+    callback oublier();
+}
+
+export component PageTableauDeBord inherits PageVide {
+    titre: Pages.libelle(Page.tableau-de-bord);
+    icone: Pages.icone(Page.tableau-de-bord);
+    onglets: Pages.onglets(Page.tableau-de-bord);
+}
