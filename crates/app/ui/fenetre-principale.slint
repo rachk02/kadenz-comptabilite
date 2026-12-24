@@ -1,0 +1,313 @@
+// Fenêtre principale, reprise de Kadenz (docs/origine-kadenz.md) : la navigation
+// (bandeau ou barre latérale, navigation.slint) et ses pages.
+import { Palette } from "std-widgets.slint";
+import { Affichage, Alerte, Apparition, Glissement, Confirmation, FenetreAlerte, FenetreConfirmation, Grain, Theme, Titre } from "composants.slint";
+import { BandeFenetre, BarreFenetreApi, BoutonsFenetre } from "barre-fenetre.slint";
+import { BandeauHaut, BoutonIcone, ContenuBarre, Infobulle, InfobulleFenetre, Menu, Page, Pages, PanneauFlottant } from "navigation.slint";
+import { PageReglages, SommaireReglages, ReglagesApi, Rubrique } from "reglages.slint";
+import { Produit } from "produit.slint";
+
+export { Affichage, Alerte, BarreFenetreApi, Confirmation, Menu, Page, Produit, ReglagesApi, Rubrique, Theme }
+
+// Écran d'une page dont le contenu n'existe pas encore.
+component PageVide inherits Rectangle {
+    in property <string> titre;
+    in property <image> icone;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+
+        Titre {
+            text: root.titre;
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: center;
+
+                Image {
+                    width: 36px;
+                    height: 36px;
+                    source: root.icone;
+                    colorize: Theme.texte-desactive;
+                }
+            }
+
+            Text {
+                horizontal-alignment: center;
+                text: @tr("Cet écran n'est pas encore disponible.");
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component FenetrePrincipale inherits Window {
+    // Les widgets standard (champs, cases, barres de défilement) suivent le mode de
+    // Theme, et non celui de Windows : sinon un champ resterait clair en mode sombre forcé.
+    property <bool> theme-sombre: Theme.sombre;
+    init => {
+        Palette.color-scheme = Theme.sombre ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed theme-sombre => {
+        Palette.color-scheme = root.theme-sombre ? ColorScheme.dark : ColorScheme.light;
+    }
+    in property <string> version-logiciel;
+
+    // Page affichée.
+    in-out property <Page> page: Page.tableau-de-bord;
+
+    // Barre latérale : épinglée (dans la mise en page) ou repliée ; repliée, le
+    // panneau flottant s'ouvre au survol du bouton et repart quand le pointeur s'en va.
+    property <bool> barre-epinglee: true;
+    // Fenêtre étroite : la barre latérale se replie d'elle-même et laisse la place
+    // à la page ; elle revient quand la fenêtre s'élargit.
+    property <bool> large: root.width >= 1120px;
+    changed large => {
+        root.barre-epinglee = root.large;
+        root.barre-flottante = false;
+    }
+    property <length> largeur-barre: root.barre && root.barre-epinglee ? 240px : 0px;
+    animate largeur-barre {
+        duration: Affichage.duree-longue;
+        easing: ease-out;
+    }
+    property <bool> barre-flottante: false;
+    property <bool> survol-bascule;
+    property <bool> barre: Affichage.navigation == 1;
+
+    changed survol-bascule => {
+        if (root.survol-bascule && !root.barre-epinglee) {
+            root.barre-flottante = true;
+        }
+    }
+
+    // Page à retrouver en quittant les Paramètres.
+    property <Page> page-precedente: Page.tableau-de-bord;
+
+    function choisir(p: Page) {
+        if (p == Page.parametres && root.page != Page.parametres) {
+            root.page-precedente = root.page;
+        }
+        root.page = p;
+        root.barre-flottante = false;
+    }
+
+    title: Produit.nom;
+    icon: @image-url("icones/kadenz-64.png");
+    default-font-family: Theme.police-texte;
+    default-font-size: 13px;
+    preferred-width: 1200px;
+    preferred-height: 790px;
+    min-width: 900px;
+    min-height: 640px;
+    background: Theme.cadre;
+
+    // Ctrl+B replie ou déplie la barre latérale (mode barre seulement).
+    FocusScope {
+        init => {
+            self.focus();
+        }
+        // Fenêtre de confirmation refermée : le focus revient ici, pour Ctrl+B.
+        property <bool> confirmation-ouverte: Confirmation.ouverte;
+        changed confirmation-ouverte => {
+            if (!self.confirmation-ouverte) {
+                self.focus();
+            }
+        }
+        key-pressed(e) => {
+            if (root.barre && !Confirmation.ouverte && e.modifiers.control && (e.text == "b" || e.text == "B")) {
+                root.barre-epinglee = !root.barre-epinglee;
+                root.barre-flottante = false;
+                // L'infobulle du bouton de bascule ne correspond plus à son état.
+                Infobulle.texte = "";
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            background: Theme.cadre;
+        }
+
+        Grain {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Le haut du menu, du bandeau et de la page déplace la fenêtre.
+        BandeFenetre {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: BarreFenetreApi.active ? 50px : 0px;
+        }
+
+        VerticalLayout {
+            if !root.barre: BandeauHaut {
+                largeur-fenetre: root.width;
+                nom: Produit.nom;
+                page: root.page;
+                choisi(p) => {
+                    root.choisir(p);
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+
+                // Barre épinglée : sa largeur s'anime quand on la replie ou la déplie.
+                if root.barre: Rectangle {
+                    x: 0px;
+                    width: root.largeur-barre;
+                    height: parent.height;
+                    clip: true;
+
+                    // Paramètres : leur sommaire prend la place du menu, en glissant.
+                    if root.page == Page.parametres: Glissement {
+                        x: 0px;
+                        width: 240px;
+                        height: parent.height;
+
+                        SommaireReglages {
+                            revenir => {
+                                root.choisir(root.page-precedente);
+                            }
+                        }
+                    }
+
+                    if root.page != Page.parametres: ContenuBarre {
+                        x: 0px;
+                        width: 240px;
+                        height: parent.height;
+                        nom: Produit.nom;
+                        page: root.page;
+                        infobulle-bascule: @tr("Replier la barre latérale (Ctrl+B)");
+                        choisi(p) => {
+                            root.choisir(p);
+                        }
+                        basculer => {
+                            root.barre-epinglee = false;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    x: root.largeur-barre;
+                    width: parent.width - root.largeur-barre;
+                    height: parent.height;
+                    // La page est une feuille posée sur le cadre, à 8 px des bords.
+                    padding: 8px;
+                    padding-top: root.barre && root.barre-epinglee ? max(8px, BarreFenetreApi.hauteur) : 0px;
+                    padding-left: root.barre && root.barre-epinglee ? 0px : 8px;
+
+                    // Barre repliée : une ligne mince garde le bouton qui la rouvre.
+                    if root.barre && !root.barre-epinglee: HorizontalLayout {
+                        height: 40px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        padding-left: 2px;
+                        padding-right: 2px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        BoutonIcone {
+                            icone: @image-url("icones/actions/barre.svg");
+                            infobulle: @tr("Afficher la barre latérale (Ctrl+B)");
+                            changed survol => {
+                                root.survol-bascule = self.survol;
+                            }
+                            clique => {
+                                root.barre-epinglee = true;
+                                root.barre-flottante = false;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.fond;
+                        border-radius: Theme.rayon-grand;
+                        border-width: Theme.sombre ? 1px : 0px;
+                        border-color: Theme.bordure;
+                        clip: true;
+
+                        // Un écran par page, recréé à chaque changement pour son apparition.
+                        for courante in [root.page]: Apparition {
+                            if courante != Page.parametres: PageVide {
+                                titre: Pages.libelle(courante);
+                                icone: Pages.icone(courante);
+                            }
+
+                            if courante == Page.parametres: PageReglages {
+                                sommaire-a-part: root.barre && root.barre-epinglee;
+                                version-logiciel: root.version-logiciel;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Panneau flottant de la barre repliée, par-dessus le contenu.
+    if root.barre && !root.barre-epinglee: panneau := PanneauFlottant {
+        y: 8px;
+        height: root.height - 16px;
+        largeur-fenetre: root.width;
+        ouvert: root.barre-flottante;
+
+        ContenuBarre {
+            width: parent.width;
+            height: parent.height;
+            nom: Produit.nom;
+            page: root.page;
+            infobulle-bascule: @tr("Épingler la barre latérale (Ctrl+B)");
+            choisi(p) => {
+                root.choisir(p);
+            }
+            basculer => {
+                root.barre-epinglee = true;
+                root.barre-flottante = false;
+            }
+        }
+
+        // Le panneau repart quand le pointeur a quitté le bouton et le panneau.
+        Timer {
+            interval: 300ms;
+            running: root.barre-flottante && !root.survol-bascule && !panneau.survol;
+            triggered => {
+                root.barre-flottante = false;
+            }
+        }
+    }
+
+    // Réduire, agrandir, fermer : par-dessus tous les écrans.
+    if BarreFenetreApi.active: BoutonsFenetre {
+        x: Theme.rtl ? 0px : root.width - self.width;
+        y: 0px;
+    }
+
+    InfobulleFenetre {
+        largeur-fenetre: root.width;
+    }
+
+    // Alerte brève de réussite, en bas de la fenêtre.
+    FenetreAlerte {
+        largeur-fenetre: root.width;
+        hauteur-fenetre: root.height;
+    }
+
+    // Demande de confirmation commune, au-dessus de tout.
+    FenetreConfirmation {
+        width: root.width;
+        height: root.height;
+    }
+
+}

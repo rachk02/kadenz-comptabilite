@@ -1,0 +1,246 @@
+// Pièces des Paramètres (refonte du 2026-12-24, sur le modèle de Yorg) : une colonne
+// centrée, des groupes en cartes, une ligne par réglage : titre et explication au début,
+// contrôle à la fin. Les colonnes d'une ligne s'échangent de droite à gauche.
+import { ScrollView } from "std-widgets.slint";
+import { Affichage, ChampLigne, Interrupteur, Theme, Titre } from "composants.slint";
+
+// Page d'une rubrique : titre, phrase d'introduction, puis les groupes.
+export component CorpsReglage inherits ScrollView {
+    in property <string> titre;
+    in property <string> texte;
+    in property <length> largeur: 680px;
+
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 20px;
+        padding-bottom: 40px;
+
+        VerticalLayout {
+            width: max(280px, min(root.largeur, root.width - 64px));
+            alignment: start;
+
+            Titre {
+                text: root.titre;
+            }
+
+            if root.texte != "": Text {
+                horizontal-alignment: Theme.debut;
+                text: root.texte;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+
+            @children
+        }
+    }
+}
+
+// Petit titre au-dessus d'une carte.
+export component TitreGroupe inherits Text {
+    horizontal-alignment: Theme.debut;
+    font-size: 12px;
+    font-weight: 500;
+    color: Theme.texte-secondaire;
+}
+
+// Groupe de réglages : titre, explication, carte, puis une note dessous.
+export component Groupe inherits VerticalLayout {
+    in property <string> titre;
+    in property <string> texte;
+    in property <string> note;
+
+    padding-top: 22px;
+    spacing: 8px;
+
+    if root.titre != "": TitreGroupe {
+        text: root.titre;
+    }
+
+    if root.texte != "": Text {
+        horizontal-alignment: Theme.debut;
+        text: root.texte;
+        font-size: 12px;
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+
+    carte := Rectangle {
+        height: corps.preferred-height - 1px;
+        background: Theme.surface;
+        border-radius: 10px;
+        clip: true;
+
+        // Remonté d'un pixel : le filet de la première ligne sort de la carte.
+        corps := VerticalLayout {
+            y: -1px;
+            width: parent.width;
+            height: self.preferred-height;
+
+            @children
+        }
+
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.bordure;
+            border-radius: 10px;
+        }
+    }
+
+    if root.note != "": Text {
+        horizontal-alignment: Theme.debut;
+        text: root.note;
+        font-size: 12px;
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+}
+
+// Ligne de réglage : le contrôle est l'enfant.
+export component Reglage inherits Rectangle {
+    in property <string> titre;
+    in property <string> note;
+    in property <color> couleur-note: Theme.texte-secondaire;
+
+    // Places données : une grille compte la hauteur des textes sur toute la largeur.
+    height: max(50px, textes.preferred-height + 18px, controle.preferred-height + 16px);
+    vertical-stretch: 0;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+
+    textes := VerticalLayout {
+        x: Theme.rtl ? root.width - self.width - 16px : 16px;
+        y: (root.height - self.height) / 2;
+        width: root.width - 48px - controle.preferred-width;
+        height: self.preferred-height;
+        spacing: 2px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: root.titre;
+            color: Theme.texte;
+            wrap: word-wrap;
+        }
+
+        if root.note != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: root.note;
+            font-size: 12px;
+            color: root.couleur-note;
+            wrap: word-wrap;
+        }
+    }
+
+    controle := VerticalLayout {
+        x: Theme.rtl ? 16px : root.width - self.width - 16px;
+        y: (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+
+        @children
+    }
+}
+
+// Réglage dont le contrôle prend toute la largeur, sous son titre.
+export component ReglageLarge inherits Rectangle {
+    in property <string> titre;
+    in property <string> note;
+
+    vertical-stretch: 0;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.bordure;
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 13px;
+        spacing: 8px;
+
+        if root.titre != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: root.titre;
+            color: Theme.texte;
+            wrap: word-wrap;
+        }
+
+        if root.note != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: root.note;
+            font-size: 12px;
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+
+        @children
+    }
+}
+
+// Réglage à lire : la valeur est écrite à la fin de la ligne.
+export component ReglageValeur inherits Reglage {
+    in property <string> valeur;
+    in property <color> couleur: Theme.texte-secondaire;
+
+    mot := Text {
+        width: min(self.preferred-width, root.width * 0.6);
+        horizontal-alignment: Theme.fin;
+        text: root.valeur;
+        color: root.couleur;
+        overflow: elide;
+    }
+}
+
+// Réglage à écrire : mêmes propriétés que Champ, le champ à la fin de la ligne.
+export component ReglageChamp inherits Reglage {
+    in property <string> libelle;
+    in property <bool> secret: false;
+    in property <bool> lecture-seule: false;
+    in property <string> exemple;
+    in property <length> largeur: 300px;
+    in-out property <string> valeur <=> saisie.text;
+    callback modifie(string);
+    callback valide();
+
+    titre: root.libelle;
+
+    saisie := ChampLigne {
+        width: min(root.largeur, root.width * 0.55);
+        placeholder-text: root.exemple;
+        input-type: root.secret ? InputType.password : InputType.text;
+        read-only: root.lecture-seule;
+        edited(texte) => {
+            root.modifie(texte);
+        }
+        accepted => {
+            root.valide();
+        }
+    }
+}
+
+// Réglage à deux états. Mêmes propriétés que Case.
+export component ReglageBascule inherits Reglage {
+    in-out property <bool> checked <=> bouton.checked;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    bouton := Interrupteur {
+        libelle: root.titre;
+        enabled: root.enabled;
+        toggled => {
+            root.toggled();
+        }
+    }
+}
+
+// Boutons d'un groupe, dans la carte ou sous elle : rangés à la fin.
+export component PiedReglage inherits HorizontalLayout {
+    padding-top: 16px;
+    spacing: 8px;
+    alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+    @children
+}

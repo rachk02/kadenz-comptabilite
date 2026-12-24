@@ -1,0 +1,545 @@
+// Paramètres en rubriques, repris de Kadenz (docs/origine-kadenz.md) : une liste de
+// rubriques, chacune ouvrant sa page.
+import { ScrollView } from "std-widgets.slint";
+import { MaquetteMode, MaquetteNavigation, Vignette } from "vignettes.slint";
+import { Affichage, Apparition, ElementNavigation, Grain, MessageErreur, Rangee, Segments, Theme, Titre } from "composants.slint";
+import { CorpsReglage, Groupe, Reglage, ReglageBascule, ReglageLarge, ReglageValeur } from "reglage.slint";
+import { BoutonIcone, Infobulle } from "navigation.slint";
+import { Produit } from "produit.slint";
+
+export enum Rubrique {
+    navigation,
+    a-propos,
+}
+
+export global ReglagesApi {
+    out property <[Rubrique]> rubriques: [Rubrique.navigation, Rubrique.a-propos];
+    in-out property <Rubrique> rubrique: Rubrique.navigation;
+
+    // Réglages de ce poste ; faux si le choix n'a pas pu être enregistré.
+    // Navigation (0 bandeau, 1 barre) et animations.
+    callback changer-affichage(int, bool) -> bool;
+    // Mode (0 comme Windows, 1 clair, 2 sombre) et palette sombre (0 Graphite, 1 Ardoise,
+    // 2 Anthracite).
+    callback changer-mode(int, int) -> bool;
+    // Couleur principale (rang dans Theme.teinte-claire).
+    callback changer-couleur(int) -> bool;
+    // Grain du cadre : motif, puis quantité (Theme.grain, Theme.quantite-grain).
+    callback changer-grain(int, int) -> bool;
+}
+
+// Libellé et icône de chaque rubrique.
+global Rubriques {
+    public pure function libelle(r: Rubrique) -> string {
+        if (r == Rubrique.navigation) { return @tr("Navigation et affichage"); }
+        return @tr("À propos");
+    }
+
+    public pure function icone(r: Rubrique) -> image {
+        if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation.svg"); }
+        return @image-url("icones/menu/a-propos.svg");
+    }
+
+    // Version de l'icône pour la rubrique active : silhouette teintée.
+    public pure function icone-active(r: Rubrique) -> image {
+        if (r == Rubrique.navigation) { return @image-url("icones/menu/navigation-actif.svg"); }
+        return @image-url("icones/menu/a-propos-actif.svg");
+    }
+}
+
+// Choix de la couleur principale : un rond de la couleur, coché quand il est choisi.
+component PastilleCouleur inherits Rectangle {
+    in property <int> rang;
+    in property <string> nom;
+    property <bool> choisie: Theme.couleur == root.rang;
+
+    width: 68px;
+    height: 74px;
+    border-radius: Theme.rayon;
+    background: root.choisie ? Theme.accent-survol : zone.has-hover ? Theme.doux : transparent;
+    animate background { duration: Affichage.duree; }
+
+    accessible-role: button;
+    accessible-label: root.nom;
+    accessible-checkable: true;
+    accessible-checked: root.choisie;
+    accessible-action-default => {
+        ReglagesApi.changer-couleur(root.rang);
+    }
+
+    Rectangle {
+        y: 10px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        // Le cadre tout autour, le bouton principal au milieu.
+        background: Theme.sombre ? Theme.cadre-sombre(root.rang) : Theme.cadre-clair(root.rang);
+        border-width: 1px;
+        border-color: Theme.sombre ? #ffffff24 : #00000018;
+
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: Theme.sombre ? Theme.teinte-sombre(root.rang, Theme.palette) : Theme.teinte-claire(root.rang);
+        }
+
+        if root.choisie: Image {
+            width: 18px;
+            height: 18px;
+            source: @image-url("icones/actions/valider.svg");
+            colorize: Theme.texte-sur-accent;
+        }
+    }
+
+    Text {
+        y: 50px;
+        width: parent.width;
+        horizontal-alignment: center;
+        text: root.nom;
+        font-size: 12px;
+        color: root.choisie ? Theme.texte : Theme.texte-secondaire;
+        overflow: elide;
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            ReglagesApi.changer-couleur(root.rang);
+        }
+    }
+}
+
+component PageNavigation inherits CorpsReglage {
+    property <string> erreur;
+
+    function noter(enregistre: bool) {
+        root.erreur = enregistre ? "" : @tr("Le réglage n'a pas pu être enregistré sur ce poste.");
+    }
+
+    titre: @tr("Navigation et affichage");
+    texte: @tr("La navigation, les animations, le mode, la couleur et le grain sont propres à ce poste.");
+
+    Groupe {
+        titre: @tr("Thème");
+
+        ReglageLarge {
+            Rangee {
+                alignment: start;
+                spacing: 16px;
+                flex-wrap: FlexboxLayoutWrap.wrap;
+
+                Vignette {
+                    nom: @tr("Comme Windows");
+                    choisie: Theme.mode == 0;
+                    clique => {
+                        root.noter(ReglagesApi.changer-mode(0, Theme.palette));
+                    }
+
+                    MaquetteMode {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width / 2;
+                        height: parent.height;
+                    }
+
+                    MaquetteMode {
+                        x: parent.width / 2;
+                        y: 0px;
+                        width: parent.width / 2;
+                        height: parent.height;
+                        decale: self.x;
+                        sombre: true;
+                    }
+                }
+
+                Vignette {
+                    nom: @tr("Clair");
+                    choisie: Theme.mode == 1;
+                    clique => {
+                        root.noter(ReglagesApi.changer-mode(1, Theme.palette));
+                    }
+
+                    MaquetteMode { }
+                }
+
+                Vignette {
+                    nom: @tr("Sombre");
+                    choisie: Theme.mode == 2;
+                    clique => {
+                        root.noter(ReglagesApi.changer-mode(2, Theme.palette));
+                    }
+
+                    MaquetteMode {
+                        sombre: true;
+                    }
+                }
+            }
+        }
+
+        Reglage {
+            titre: @tr("Palette du mode sombre");
+
+            Segments {
+                model: [@tr("Graphite"), @tr("Ardoise"), @tr("Anthracite")];
+                current-index: Theme.palette;
+                selected(r) => {
+                    root.noter(ReglagesApi.changer-mode(Theme.mode, r));
+                }
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Couleur et grain");
+
+        ReglageLarge {
+            Rangee {
+                alignment: space-between;
+                spacing: 0px;
+                flex-wrap: FlexboxLayoutWrap.wrap;
+
+                for nom[r] in [@tr("Indigo"), @tr("Gris"), @tr("Prune"), @tr("Rose"), @tr("Lavande"), @tr("Bleu"), @tr("Menthe"), @tr("Sable"), @tr("Ardoise")]: PastilleCouleur {
+                    rang: r;
+                    nom: nom;
+                }
+            }
+        }
+
+        ReglageLarge {
+            Rangee {
+                alignment: start;
+                spacing: 7px;
+                flex-wrap: FlexboxLayoutWrap.wrap;
+
+                for nom[r] in [@tr("Aucun"), @tr("Grain"), @tr("Sable"), @tr("Denim"), @tr("Tweed")]: Vignette {
+                    width: 122px;
+                    nom: nom;
+                    choisie: Theme.grain == r;
+                    clique => {
+                        root.noter(ReglagesApi.changer-grain(r, Theme.quantite-grain));
+                    }
+
+                    Rectangle {
+                        background: Theme.cadre;
+
+                        Grain {
+                            motif: r;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+                }
+            }
+        }
+
+        if Theme.grain > 0: Reglage {
+            titre: @tr("Quantité de grain");
+
+            Segments {
+                model: [@tr("Léger"), @tr("Moyen"), @tr("Fort")];
+                current-index: Theme.quantite-grain;
+                selected(r) => {
+                    root.noter(ReglagesApi.changer-grain(Theme.grain, r));
+                }
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Navigation");
+
+        ReglageLarge {
+            note: Affichage.navigation == 1
+                ? @tr("Menu sur le côté, repliable avec Ctrl+B ; repliée, elle s'ouvre au survol de son bouton.")
+                : @tr("Menus déroulants en haut de la fenêtre.");
+
+            Rangee {
+                alignment: start;
+                spacing: 16px;
+
+                Vignette {
+                    nom: @tr("Barre latérale");
+                    choisie: Affichage.navigation == 1;
+                    clique => {
+                        root.noter(ReglagesApi.changer-affichage(1, Affichage.animations));
+                    }
+
+                    MaquetteNavigation {
+                        barre: true;
+                    }
+                }
+
+                Vignette {
+                    nom: @tr("Bandeau en haut");
+                    choisie: Affichage.navigation == 0;
+                    clique => {
+                        root.noter(ReglagesApi.changer-affichage(0, Affichage.animations));
+                    }
+
+                    MaquetteNavigation { }
+                }
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Mouvement");
+
+        ReglageBascule {
+            titre: @tr("Animations");
+            note: @tr("Animer les transitions, les survols et l'ouverture des panneaux");
+            checked: Affichage.animations;
+            toggled => {
+                root.noter(ReglagesApi.changer-affichage(Affichage.navigation, self.checked));
+            }
+        }
+    }
+
+    if root.erreur != "": MessageErreur {
+        text: root.erreur;
+    }
+}
+
+component PageAPropos inherits CorpsReglage {
+    in property <string> version-logiciel;
+    titre: @tr("À propos");
+
+    HorizontalLayout {
+        padding-top: 16px;
+        spacing: 16px;
+
+        Image {
+            width: 72px;
+            height: 72px;
+            source: @image-url("icones/kadenz-icone.svg");
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            Text {
+                horizontal-alignment: Theme.debut;
+                text: Produit.nom;
+                font-family: Theme.police-titre;
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.texte;
+                wrap: word-wrap;
+            }
+
+            Text {
+                horizontal-alignment: Theme.debut;
+                text: @tr("Version {}", root.version-logiciel);
+                font-size: 12px;
+                color: Theme.texte-secondaire;
+            }
+        }
+    }
+
+    Groupe {
+        titre: @tr("Comptabilité");
+
+        Reglage {
+            titre: Produit.mention-comptable;
+        }
+    }
+
+    Groupe {
+        Reglage {
+            titre: @tr("Composants");
+            note: @tr("Interface Slint, icônes Hugeicons (licence MIT)");
+        }
+    }
+}
+
+// Rubrique de la liste compacte : l'icône seule, le libellé en infobulle à côté.
+component EntreeCompacte inherits Rectangle {
+    in property <string> libelle;
+    in property <image> icone;
+    in property <bool> actif;
+    callback clique();
+
+    height: 36px;
+    border-radius: Theme.rayon;
+    background: root.actif ? Theme.accent-survol : zone.has-hover ? Theme.doux-survol : transparent;
+    animate background { duration: Affichage.duree; }
+
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    Image {
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: root.actif ? Theme.accent : Theme.texte-secondaire;
+    }
+
+    zone := TouchArea {
+        clicked => {
+            Infobulle.texte = "";
+            root.clique();
+        }
+        changed has-hover => {
+            if (!self.has-hover && Infobulle.texte == root.libelle) {
+                Infobulle.texte = "";
+            }
+        }
+    }
+
+    // De droite à gauche, Infobulle.x est le bord droit de l'infobulle.
+    Timer {
+        interval: 450ms;
+        running: zone.has-hover && Infobulle.texte != root.libelle;
+        triggered => {
+            Infobulle.x = Theme.rtl ? root.absolute-position.x - 8px : root.absolute-position.x + root.width + 8px;
+            Infobulle.y = root.absolute-position.y + 5px;
+            Infobulle.texte = root.libelle;
+        }
+    }
+}
+
+// Paramètres ouverts : le menu de gauche devient leur sommaire, comme dans Yorg. La flèche
+// ramène à la page d'où l'on vient.
+export component SommaireReglages inherits VerticalLayout {
+    callback revenir();
+
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 4px;
+    padding-bottom: 12px;
+    spacing: 2px;
+
+    Rangee {
+        height: 34px;
+        spacing: 4px;
+        alignment: start;
+
+        BoutonIcone {
+            icone: Theme.rtl ? @image-url("icones/actions/suivant.svg") : @image-url("icones/actions/precedent.svg");
+            infobulle: @tr("Quitter les paramètres");
+            clique => {
+                root.revenir();
+            }
+        }
+
+        Text {
+            height: 34px;
+            vertical-alignment: center;
+            text: @tr("Paramètres");
+            font-weight: 500;
+            color: Theme.texte-secondaire;
+        }
+    }
+
+    Rectangle {
+        height: 6px;
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 2px;
+
+            for r in ReglagesApi.rubriques: ElementNavigation {
+                sur-cadre: true;
+                libelle: Rubriques.libelle(r);
+                icone: ReglagesApi.rubrique == r ? Rubriques.icone-active(r) : Rubriques.icone(r);
+                actif: ReglagesApi.rubrique == r;
+                clique => {
+                    ReglagesApi.rubrique = r;
+                }
+            }
+        }
+    }
+}
+
+// Liste des rubriques au début du sens de lecture, page de la rubrique à côté.
+// Fenêtre étroite : la liste ne garde que les icônes ; page étroite : les rubriques
+// larges (Entreprise, Impression, Utilisateurs) se réorganisent.
+export component PageReglages inherits Rectangle {
+    in property <string> version-logiciel;
+
+    // Vrai quand le menu de gauche montre déjà le sommaire (SommaireReglages).
+    in property <bool> sommaire-a-part;
+    property <bool> liste-compacte: root.width < 860px;
+    property <length> marge-liste: root.liste-compacte ? 8px : 12px;
+    property <length> largeur-liste: root.sommaire-a-part ? 0px : root.liste-compacte ? 72px : 288px;
+
+    // Liste des rubriques : panneau blanc détaché, à bordure égale, pour la distinguer
+    // de la barre de l'application (fond gris) ; déconnexion en bas du panneau.
+    if !root.sommaire-a-part: Rectangle {
+        x: Theme.rtl ? parent.width - self.width - root.marge-liste : root.marge-liste;
+        y: root.marge-liste;
+        width: root.largeur-liste - root.marge-liste;
+        height: parent.height - 2 * root.marge-liste;
+        background: Theme.fond-lateral;
+        border-radius: Theme.rayon-grand;
+
+        VerticalLayout {
+            padding: root.liste-compacte ? 9px : 10px;
+            spacing: 2px;
+
+            if !root.liste-compacte: Titre {
+                text: @tr("Paramètres");
+            }
+
+            Rectangle {
+                height: 10px;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+
+                    for r in ReglagesApi.rubriques: VerticalLayout {
+                        if !root.liste-compacte: ElementNavigation {
+                            libelle: Rubriques.libelle(r);
+                            icone: ReglagesApi.rubrique == r ? Rubriques.icone-active(r) : Rubriques.icone(r);
+                            actif: ReglagesApi.rubrique == r;
+                            clique => {
+                                ReglagesApi.rubrique = r;
+                            }
+                        }
+
+                        if root.liste-compacte: EntreeCompacte {
+                            libelle: Rubriques.libelle(r);
+                            icone: ReglagesApi.rubrique == r ? Rubriques.icone-active(r) : Rubriques.icone(r);
+                            actif: ReglagesApi.rubrique == r;
+                            clique => {
+                                ReglagesApi.rubrique = r;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Page de la rubrique ; elle apparaît en fondu et monte de quelques pixels.
+    contenu := Rectangle {
+        x: Theme.rtl ? 0px : root.largeur-liste;
+        width: parent.width - root.largeur-liste;
+        height: parent.height;
+
+        if ReglagesApi.rubrique == Rubrique.navigation: Apparition {
+            PageNavigation { }
+        }
+
+        if ReglagesApi.rubrique == Rubrique.a-propos: Apparition {
+            PageAPropos {
+                version-logiciel: root.version-logiciel;
+            }
+        }
+    }
+}

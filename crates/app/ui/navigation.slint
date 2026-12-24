@@ -1,0 +1,697 @@
+// Navigation reprise de Kadenz (docs/origine-kadenz.md) : deux modes au choix.
+// - Barre latérale repliable (par défaut) : Ctrl+B ou le bouton du haut la replie ;
+//   repliée, le survol du bouton fait glisser un panneau détaché, avec ombre, par-dessus
+//   le contenu ; il repart quand le pointeur s'en va sans clic.
+// - Bandeau en haut : un menu déroulant par groupe.
+import { ScrollView } from "std-widgets.slint";
+import { Affichage, ElementNavigation, Symbole, Theme, Grain } from "composants.slint";
+import { BarreFenetreApi } from "barre-fenetre.slint";
+
+// Pages de travail, plus les Paramètres (rubriques, voir reglages.slint).
+export enum Page {
+    tableau-de-bord,
+    saisir-ecriture,
+    brouillard,
+    modeles,
+    journaux,
+    grand-livre,
+    balance,
+    clients,
+    fournisseurs,
+    lettrage,
+    rapprochement,
+    periodes,
+    inventaire,
+    exercice,
+    bilan,
+    resultat,
+    flux-tresorerie,
+    notes-annexes,
+    tva,
+    plan-comptes,
+    parametres,
+}
+
+export struct GroupeMenu {
+    libelle: string,
+    pages: [Page],
+}
+
+// Rubriques du menu, rangées par groupe.
+export global Menu {
+    out property <[GroupeMenu]> groupes: [
+        { libelle: @tr("Saisie"), pages: [Page.saisir-ecriture, Page.brouillard, Page.modeles] },
+        { libelle: @tr("Livres"), pages: [Page.journaux, Page.grand-livre, Page.balance] },
+        { libelle: @tr("Tiers"), pages: [Page.clients, Page.fournisseurs, Page.lettrage] },
+        { libelle: @tr("Banque"), pages: [Page.rapprochement] },
+        { libelle: @tr("Clôture"), pages: [Page.periodes, Page.inventaire, Page.exercice] },
+        { libelle: @tr("États"), pages: [Page.bilan, Page.resultat, Page.flux-tresorerie, Page.notes-annexes, Page.tva] },
+    ];
+}
+
+// Libellés et icônes des pages.
+export global Pages {
+    public pure function libelle(p: Page) -> string {
+        if (p == Page.tableau-de-bord) { return @tr("Tableau de bord"); }
+        if (p == Page.saisir-ecriture) { return @tr("Saisir une écriture"); }
+        if (p == Page.brouillard) { return @tr("Brouillard"); }
+        if (p == Page.modeles) { return @tr("Modèles"); }
+        if (p == Page.journaux) { return @tr("Journaux"); }
+        if (p == Page.grand-livre) { return @tr("Grand-livre"); }
+        if (p == Page.balance) { return @tr("Balance"); }
+        if (p == Page.clients) { return @tr("Clients"); }
+        if (p == Page.fournisseurs) { return @tr("Fournisseurs"); }
+        if (p == Page.lettrage) { return @tr("Lettrage"); }
+        if (p == Page.rapprochement) { return @tr("Rapprochement"); }
+        if (p == Page.periodes) { return @tr("Périodes"); }
+        if (p == Page.inventaire) { return @tr("Inventaire"); }
+        if (p == Page.exercice) { return @tr("Exercice"); }
+        if (p == Page.bilan) { return @tr("Bilan"); }
+        if (p == Page.resultat) { return @tr("Compte de résultat"); }
+        if (p == Page.flux-tresorerie) { return @tr("Flux de trésorerie"); }
+        if (p == Page.notes-annexes) { return @tr("Notes annexes"); }
+        if (p == Page.tva) { return @tr("TVA"); }
+        if (p == Page.plan-comptes) { return @tr("Plan de comptes"); }
+        return @tr("Paramètres");
+    }
+
+    public pure function icone(p: Page) -> image {
+        if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord.svg"); }
+        if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture.svg"); }
+        if (p == Page.brouillard) { return @image-url("icones/menu/brouillard.svg"); }
+        if (p == Page.modeles) { return @image-url("icones/menu/modeles.svg"); }
+        if (p == Page.journaux) { return @image-url("icones/menu/journaux.svg"); }
+        if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre.svg"); }
+        if (p == Page.balance) { return @image-url("icones/menu/balance.svg"); }
+        if (p == Page.clients) { return @image-url("icones/menu/clients.svg"); }
+        if (p == Page.fournisseurs) { return @image-url("icones/menu/fournisseurs.svg"); }
+        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage.svg"); }
+        if (p == Page.rapprochement) { return @image-url("icones/menu/rapprochement.svg"); }
+        if (p == Page.periodes) { return @image-url("icones/menu/periodes.svg"); }
+        if (p == Page.inventaire) { return @image-url("icones/menu/inventaire.svg"); }
+        if (p == Page.exercice) { return @image-url("icones/menu/exercice.svg"); }
+        if (p == Page.bilan) { return @image-url("icones/menu/bilan.svg"); }
+        if (p == Page.resultat) { return @image-url("icones/menu/resultat.svg"); }
+        if (p == Page.flux-tresorerie) { return @image-url("icones/menu/flux-tresorerie.svg"); }
+        if (p == Page.notes-annexes) { return @image-url("icones/menu/notes-annexes.svg"); }
+        if (p == Page.tva) { return @image-url("icones/menu/tva.svg"); }
+        if (p == Page.plan-comptes) { return @image-url("icones/menu/plan-comptes.svg"); }
+        return @image-url("icones/menu/parametres.svg");
+    }
+
+    // Version de l'icône pour l'entrée active : silhouette teintée.
+    public pure function icone-active(p: Page) -> image {
+        if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord-actif.svg"); }
+        if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture-actif.svg"); }
+        if (p == Page.brouillard) { return @image-url("icones/menu/brouillard-actif.svg"); }
+        if (p == Page.modeles) { return @image-url("icones/menu/modeles-actif.svg"); }
+        if (p == Page.journaux) { return @image-url("icones/menu/journaux-actif.svg"); }
+        if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre-actif.svg"); }
+        if (p == Page.balance) { return @image-url("icones/menu/balance-actif.svg"); }
+        if (p == Page.clients) { return @image-url("icones/menu/clients-actif.svg"); }
+        if (p == Page.fournisseurs) { return @image-url("icones/menu/fournisseurs-actif.svg"); }
+        if (p == Page.lettrage) { return @image-url("icones/menu/lettrage-actif.svg"); }
+        if (p == Page.rapprochement) { return @image-url("icones/menu/rapprochement-actif.svg"); }
+        if (p == Page.periodes) { return @image-url("icones/menu/periodes-actif.svg"); }
+        if (p == Page.inventaire) { return @image-url("icones/menu/inventaire-actif.svg"); }
+        if (p == Page.exercice) { return @image-url("icones/menu/exercice-actif.svg"); }
+        if (p == Page.bilan) { return @image-url("icones/menu/bilan-actif.svg"); }
+        if (p == Page.resultat) { return @image-url("icones/menu/resultat-actif.svg"); }
+        if (p == Page.flux-tresorerie) { return @image-url("icones/menu/flux-tresorerie-actif.svg"); }
+        if (p == Page.notes-annexes) { return @image-url("icones/menu/notes-annexes-actif.svg"); }
+        if (p == Page.tva) { return @image-url("icones/menu/tva-actif.svg"); }
+        if (p == Page.plan-comptes) { return @image-url("icones/menu/plan-comptes-actif.svg"); }
+        return @image-url("icones/menu/parametres-actif.svg");
+    }
+
+    // Rang du groupe d'une page dans Menu.groupes ; -1 hors groupe.
+    public pure function groupe(p: Page) -> int {
+        if (p == Page.saisir-ecriture || p == Page.brouillard || p == Page.modeles) { return 0; }
+        if (p == Page.journaux || p == Page.grand-livre || p == Page.balance) { return 1; }
+        if (p == Page.clients || p == Page.fournisseurs || p == Page.lettrage) { return 2; }
+        if (p == Page.rapprochement) { return 3; }
+        if (p == Page.periodes || p == Page.inventaire || p == Page.exercice) { return 4; }
+        if (p == Page.bilan || p == Page.resultat || p == Page.flux-tresorerie || p == Page.notes-annexes || p == Page.tva) { return 5; }
+        return -1;
+    }
+}
+
+// Infobulle commune, dessinée au-dessus de tout par la fenêtre (InfobulleFenetre).
+export global Infobulle {
+    in-out property <string> texte;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+export component InfobulleFenetre inherits Rectangle {
+    in property <length> largeur-fenetre;
+
+    // De droite à gauche, Infobulle.x est le bord droit du bouton.
+    x: max(4px, min(Theme.rtl ? Infobulle.x - self.width : Infobulle.x, root.largeur-fenetre - self.width - 4px));
+    y: Infobulle.y;
+    width: etiquette.preferred-width + 16px;
+    height: 28px;
+    opacity: Infobulle.texte != "" ? 1 : 0;
+    animate opacity { duration: Affichage.duree; }
+    visible: self.opacity > 0;
+    background: Theme.fond;
+    border-width: 1px;
+    border-color: Theme.bordure-champ;
+    border-radius: Theme.rayon;
+
+    etiquette := Text {
+        text: Infobulle.texte;
+        color: Theme.texte;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// Petit bouton carré à icône ; l'infobulle apparaît après un court survol.
+export component BoutonIcone inherits Rectangle {
+    in property <image> icone;
+    in property <string> infobulle;
+    out property <bool> survol: zone.has-hover;
+    callback clique();
+
+    in property <bool> enabled: true;
+    // Icône rouge des actions qui suppriment ou annulent.
+    in property <bool> danger: false;
+
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.rayon;
+    background: zone.pressed ? Theme.doux-presse : zone.has-hover ? Theme.doux-survol : transparent;
+    animate background { duration: Affichage.duree; easing: ease-out; }
+    accessible-enabled: root.enabled;
+
+    accessible-role: button;
+    accessible-label: root.infobulle;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    Image {
+        width: 18px;
+        height: 18px;
+        source: root.icone;
+        colorize: !root.enabled ? Theme.texte-desactive : root.danger ? Theme.erreur : zone.has-hover ? Theme.texte : Theme.texte-secondaire;
+    }
+
+    zone := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            Infobulle.texte = "";
+            root.clique();
+        }
+        changed has-hover => {
+            if (!self.has-hover && Infobulle.texte == root.infobulle) {
+                Infobulle.texte = "";
+            }
+        }
+    }
+
+    Timer {
+        interval: 450ms;
+        running: zone.has-hover && Infobulle.texte != root.infobulle;
+        triggered => {
+            Infobulle.x = Theme.rtl ? root.absolute-position.x + root.width : root.absolute-position.x;
+            Infobulle.y = root.absolute-position.y + root.height + 6px;
+            Infobulle.texte = root.infobulle;
+        }
+    }
+}
+
+// Élément de taille fixe centré en hauteur dans une rangée.
+component PileCentree inherits VerticalLayout {
+    alignment: center;
+    @children
+}
+
+component Legende inherits VerticalLayout {
+    in property <string> text;
+
+    padding-top: 14px;
+    padding-bottom: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+
+    Text {
+        horizontal-alignment: Theme.debut;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.texte-secondaire;
+    }
+}
+
+// Entrée du menu latéral d'une page.
+component EntreeMenu inherits ElementNavigation {
+    in property <Page> cible;
+    in property <Page> page;
+    sur-cadre: true;
+    libelle: Pages.libelle(root.cible);
+    icone: root.page == root.cible ? Pages.icone-active(root.cible) : Pages.icone(root.cible);
+    actif: root.page == root.cible;
+}
+
+// Entrées du menu, par groupe : pour la barre latérale et son panneau flottant.
+component ListeMenu inherits VerticalLayout {
+    in property <Page> page;
+    callback choisi(Page);
+
+    alignment: start;
+    spacing: 2px;
+
+    EntreeMenu {
+        cible: Page.tableau-de-bord;
+        page: root.page;
+        clique => {
+            root.choisi(Page.tableau-de-bord);
+        }
+    }
+
+    for g in Menu.groupes: VerticalLayout {
+        spacing: 2px;
+
+        Legende {
+            text: g.libelle;
+        }
+
+        for p in g.pages: EntreeMenu {
+            cible: p;
+            page: root.page;
+            clique => {
+                root.choisi(p);
+            }
+        }
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    EntreeMenu {
+        cible: Page.plan-comptes;
+        page: root.page;
+        clique => {
+            root.choisi(Page.plan-comptes);
+        }
+    }
+}
+
+// Contenu de la barre latérale, épinglée ou flottante : marque et bouton de repli en
+// haut, menu au milieu, Paramètres en bas.
+export component ContenuBarre inherits VerticalLayout {
+    in property <string> nom;
+    in property <Page> page;
+    // Libellé du bouton du haut : replier (barre épinglée) ou épingler (panneau flottant).
+    in property <string> infobulle-bascule;
+    callback choisi(Page);
+    callback basculer();
+
+    padding: 10px;
+    padding-top: BarreFenetreApi.active ? 4px : 12px;
+    spacing: 6px;
+
+    HorizontalLayout {
+        height: 34px;
+        spacing: 6px;
+        alignment: stretch;
+
+        BoutonIcone {
+            icone: @image-url("icones/actions/barre.svg");
+            infobulle: root.infobulle-bascule;
+            clique => {
+                root.basculer();
+            }
+        }
+
+        PileCentree {
+            Symbole {
+                width: 22px;
+                height: 22px;
+            }
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            vertical-alignment: center;
+            text: root.nom;
+            font-family: Theme.police-titre;
+            font-size: 14px;
+            font-weight: 700;
+            color: Theme.texte;
+            overflow: elide;
+        }
+    }
+
+    // Fenêtre basse : le menu défile, et sa barre de défilement, très fine, passe
+    // inaperçue. Tant que des entrées restent cachées en bas, un fondu et une flèche
+    // le signalent ; un clic sur la flèche descend d'une page.
+    Rectangle {
+        vertical-stretch: 1;
+
+        // Hauteur du contenu donnée d'après la hauteur voulue du menu, sans compter
+        // sur celle que Slint déduit : la flèche et le défilement s'y fient.
+        defile := ScrollView {
+            width: 100%;
+            height: 100%;
+            content-height: max(self.visible-height, menu.preferred-height);
+
+            menu := ListeMenu {
+                page: root.page;
+                choisi(p) => {
+                    root.choisi(p);
+                }
+            }
+        }
+
+        if menu.preferred-height + defile.content-y > defile.visible-height + 1px: Rectangle {
+            y: parent.height - self.height;
+            height: 44px;
+            background: @linear-gradient(180deg, Theme.cadre.transparentize(100%) 0%, Theme.cadre 60%);
+
+            suite := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    defile.content-y = max(defile.visible-height - defile.content-height, defile.content-y - defile.visible-height * 0.8);
+                }
+                scroll-event(evenement) => {
+                    defile.content-y = min(0px, max(defile.visible-height - defile.content-height, defile.content-y + evenement.delta-y));
+                    accept
+                }
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height - 4px;
+                width: 28px;
+                height: 20px;
+                border-radius: Theme.rayon;
+                background: suite.has-hover ? Theme.accent-survol : transparent;
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    stroke: Theme.texte-secondaire;
+                    stroke-width: 1.5px;
+                    commands: "M 2 4 L 6 8 L 10 4";
+                }
+            }
+        }
+    }
+
+    EntreeMenu {
+        cible: Page.parametres;
+        page: root.page;
+        clique => {
+            root.choisi(Page.parametres);
+        }
+    }
+}
+
+// Panneau flottant de la barre repliée : détaché du bord, avec ombre.
+export component PanneauFlottant inherits Rectangle {
+    in property <bool> ouvert;
+    in property <length> largeur-fenetre;
+    out property <bool> survol: zone.has-hover;
+
+    width: 264px;
+    // Fermé, il attend hors de la fenêtre, ombre comprise.
+    x: Theme.rtl ? (root.ouvert ? root.largeur-fenetre - self.width - 8px : root.largeur-fenetre + 40px)
+        : (root.ouvert ? 8px : -self.width - 40px);
+    opacity: root.ouvert ? 1 : 0;
+    animate x, opacity {
+        duration: Affichage.duree-longue;
+        easing: ease-out;
+    }
+    background: Theme.cadre;
+    border-radius: Theme.rayon-grand;
+    border-width: 1px;
+    border-color: Theme.bordure;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #0f172a38;
+
+    // En retrait des coins arrondis.
+    Grain {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+    }
+
+    // Garde le survol sur tout le panneau, entrées comprises ; les clics passent aux entrées.
+    zone := TouchArea {
+        @children
+    }
+}
+
+// Groupe du bandeau : bouton à libellé et chevron, liste déroulante des pages.
+component GroupeBandeau inherits Rectangle {
+    in property <string> libelle;
+    in property <[Page]> pages;
+    in property <bool> actif;
+    in property <Page> page;
+    callback choisi(Page);
+
+    width: etiquette.preferred-width + 40px;
+    height: 34px;
+    border-radius: Theme.rayon;
+    background: root.actif ? Theme.surface : zone.has-hover ? Theme.doux-survol : transparent;
+    animate background { duration: Affichage.duree; }
+
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => {
+        liste.show();
+    }
+
+    etiquette := Text {
+        x: Theme.rtl ? parent.width - 12px - self.width : 12px;
+        text: root.libelle;
+        color: root.actif || zone.has-hover ? Theme.texte : Theme.texte-secondaire;
+        font-weight: root.actif ? 500 : 400;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    Image {
+        x: Theme.rtl ? 8px : parent.width - 8px - self.width;
+        width: 12px;
+        height: 12px;
+        source: @image-url("icones/actions/bas.svg");
+        colorize: root.actif ? Theme.accent : Theme.texte-secondaire;
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            liste.show();
+        }
+    }
+
+    liste := PopupWindow {
+        x: Theme.rtl ? root.width - 260px : 0px;
+        y: root.height + 4px;
+        width: 260px;
+        // Hauteur donnée : sans elle la zone cliquable est vide et le menu se referme sans agir.
+        height: contenu-groupe.preferred-height;
+
+        Rectangle {
+            property <bool> montre;
+            init => {
+                self.montre = true;
+            }
+            height: contenu-groupe.preferred-height;
+            y: self.montre ? 0px : -6px;
+            opacity: self.montre ? 1 : 0;
+            animate y { duration: Affichage.duree; easing: ease-out; }
+            animate opacity { duration: Affichage.duree / 2; }
+            background: Theme.fond;
+            border-radius: Theme.rayon-grand;
+            border-width: 1px;
+            border-color: Theme.bordure;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0f172a30;
+
+            contenu-groupe := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+
+                for p in root.pages: ElementNavigation {
+                    libelle: Pages.libelle(p);
+                    icone: root.page == p ? Pages.icone-active(p) : Pages.icone(p);
+                    actif: root.page == p;
+                    clique => {
+                        root.choisi(p);
+                        liste.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Entrée directe du bandeau (Tableau de bord, Plan de comptes, Paramètres). Fenêtre
+// étroite : l'icône seule, le libellé en infobulle.
+component EntreeBandeau inherits Rectangle {
+    in property <Page> cible;
+    in property <Page> page;
+    in property <bool> compacte;
+    property <bool> actif: root.page == root.cible;
+    property <string> libelle: Pages.libelle(root.cible);
+    callback clique();
+
+    width: root.compacte ? 38px : etiquette.preferred-width + 44px;
+    height: 34px;
+    border-radius: Theme.rayon;
+    background: root.actif ? Theme.surface : zone.has-hover ? Theme.doux-survol : transparent;
+    animate background { duration: Affichage.duree; }
+
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => {
+        root.clique();
+    }
+
+    Image {
+        x: 10px;
+        width: 18px;
+        height: 18px;
+        source: root.actif ? Pages.icone-active(root.cible) : Pages.icone(root.cible);
+        colorize: root.actif ? Theme.accent : Theme.texte-secondaire;
+    }
+
+    etiquette := Text {
+        visible: !root.compacte;
+        x: 32px;
+        text: root.libelle;
+        color: root.actif || zone.has-hover ? Theme.texte : Theme.texte-secondaire;
+        font-weight: root.actif ? 500 : 400;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Infobulle.texte = "";
+            root.clique();
+        }
+        changed has-hover => {
+            if (!self.has-hover && Infobulle.texte == root.libelle) {
+                Infobulle.texte = "";
+            }
+        }
+    }
+
+    Timer {
+        interval: 450ms;
+        running: root.compacte && zone.has-hover && Infobulle.texte != root.libelle;
+        triggered => {
+            Infobulle.x = root.absolute-position.x;
+            Infobulle.y = root.absolute-position.y + root.height + 6px;
+            Infobulle.texte = root.libelle;
+        }
+    }
+}
+
+// Bandeau du haut : marque, pages et groupes, Paramètres.
+export component BandeauHaut inherits Rectangle {
+    in property <string> nom;
+    in property <Page> page;
+    callback choisi(Page);
+
+    // Fenêtre étroite : symbole seul et entrées directes réduites à leur icône.
+    // Largeur de la fenêtre : celle du bandeau dépend de son contenu.
+    in property <length> largeur-fenetre;
+    property <bool> serre: root.largeur-fenetre < 1360px;
+
+    height: 52px;
+
+    HorizontalLayout {
+        // Places données : la largeur voulue des entrées ne remonte pas à la fenêtre.
+        x: 0px;
+        width: root.width;
+        // Place des boutons de la fenêtre, à la fin.
+        padding-left: 14px;
+        padding-right: 14px + BarreFenetreApi.largeur-boutons;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: root.serre ? 4px : 16px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            PileCentree {
+                Symbole {
+                    width: 24px;
+                    height: 24px;
+                }
+            }
+
+            if !root.serre: Text {
+                vertical-alignment: center;
+                text: root.nom;
+                font-family: Theme.police-titre;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.texte;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+
+            EntreeBandeau {
+                cible: Page.tableau-de-bord;
+                page: root.page;
+                compacte: root.serre;
+                clique => {
+                    root.choisi(Page.tableau-de-bord);
+                }
+            }
+
+            for g[rang] in Menu.groupes: GroupeBandeau {
+                libelle: g.libelle;
+                pages: g.pages;
+                actif: Pages.groupe(root.page) == rang;
+                page: root.page;
+                choisi(p) => {
+                    root.choisi(p);
+                }
+            }
+
+            EntreeBandeau {
+                cible: Page.plan-comptes;
+                page: root.page;
+                compacte: root.serre;
+                clique => {
+                    root.choisi(Page.plan-comptes);
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        EntreeBandeau {
+            cible: Page.parametres;
+            page: root.page;
+            compacte: root.serre;
+            clique => {
+                root.choisi(Page.parametres);
+            }
+        }
+    }
+}
