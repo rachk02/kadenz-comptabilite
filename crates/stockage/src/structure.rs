@@ -28,6 +28,27 @@ pub struct Journal {
     pub libelle: String,
 }
 
+/// Journaux de tout nouveau dossier ; leurs libellés se modifient.
+pub const JOURNAUX_PAR_DEFAUT: [(&str, &str); 6] = [
+    ("VT", "Ventes"),
+    ("AC", "Achats"),
+    ("BQ", "Banque"),
+    ("CA", "Caisse"),
+    ("OD", "Opérations diverses"),
+    ("AN", "À-nouveaux"),
+];
+
+/// Ajoute les journaux par défaut absents, sans toucher aux autres.
+pub(crate) fn inserer_journaux(conn: &Connection) -> Resultat<()> {
+    for (code, libelle) in JOURNAUX_PAR_DEFAUT {
+        conn.execute(
+            "INSERT OR IGNORE INTO journal VALUES (?1, ?2)",
+            [code, libelle],
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn date(texte: &str) -> Resultat<NaiveDate> {
     NaiveDate::parse_from_str(texte, "%Y-%m-%d")
         .map_err(|_| refus("Date illisible dans la base : {}.", &[&texte]))
@@ -401,6 +422,20 @@ impl Dossier {
                 })
             })
             .collect()
+    }
+
+    /// Remet les journaux par défaut qui manquent (dossier créé sans eux).
+    pub fn creer_journaux_par_defaut(&mut self, acteur: &Utilisateur) -> Resultat<()> {
+        ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            inserer_journaux(tx)?;
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("journal", "defaut", "enregistrement"),
+                None,
+                None,
+            )
+        })
     }
 
     /// Crée un journal, ou change le libellé d'un journal existant.
