@@ -476,3 +476,33 @@ fn rapprochement_sans_les_a_nouveaux_automatiques() {
     assert!(etat.livres_en_suspens.is_empty());
     assert_eq!(etat.ecart, Montant::ZERO);
 }
+
+/// La chaîne est relue dans la transaction de clôture : une ligne falsifiée
+/// après la dernière validation l'arrête.
+#[test]
+fn cloture_refusee_sur_chaine_falsifiee() {
+    let mut e = avec_exercices(2028);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    e.brute()
+        .execute_batch("DROP TRIGGER ligne_modification; UPDATE ligne SET montant = 900")
+        .unwrap();
+    assert!(matches!(cloturer(&mut e, 2027), Err(Erreur::Chaine(_))));
+}
+
+#[test]
+fn brouillard_d_a_nouveau_en_attente_bloque() {
+    let mut e = avec_exercices(2028);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    let mut brouillard = e.saisie("OUV-1", 800);
+    brouillard.journal = "AN".into();
+    brouillard.date_valeur = Some(le(2028, 1, 1));
+    e.dossier
+        .enregistrer_brouillon(&e.admin, None, &brouillard)
+        .unwrap();
+    assert!(bloquants(&e, 2027).contains("brouillards du journal AN"));
+    assert!(cloturer(&mut e, 2027).is_err());
+}

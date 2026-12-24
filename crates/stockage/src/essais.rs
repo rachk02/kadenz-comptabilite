@@ -1078,6 +1078,7 @@ mod livres;
 mod rapprochement;
 mod relecture_a;
 mod relecture_banque_a;
+mod relecture_cloture_a;
 
 mod relecture_livres_a;
 mod relecture_livres_b;

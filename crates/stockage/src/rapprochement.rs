@@ -27,6 +27,13 @@ use crate::structure::{date, iso};
 /// doublerait les soldes, et la ligne d'origine garde sa date.
 pub(crate) const JOURNAL_A_NOUVEAUX: &str = "AN";
 
+/// Exercices dont les à-nouveaux sont des reports : des écritures les
+/// précèdent. Ceux du premier exercice mouvementé sont des soldes d'ouverture,
+/// même après l'ajout d'un exercice antérieur vide.
+pub(crate) const EXERCICES_REPORTES: &str = "SELECT x.code FROM exercice x
+     WHERE EXISTS (SELECT 1 FROM exercice a JOIN ecriture p ON p.exercice = a.code
+                   WHERE a.debut < x.debut)";
+
 /// Écriture désignée comme son numéro la désigne : exercice, journal, numéro.
 type Cible = (String, String, i64);
 
@@ -138,7 +145,7 @@ fn numero(texte: String) -> Resultat<NumeroCompte> {
 /// à-nouveaux de report écartés.
 fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
     let corrigees = corrections(conn)?;
-    let mut requete = conn.prepare(
+    let mut requete = conn.prepare(&format!(
         "SELECT l.ecriture, l.ordre, e.date_enregistrement, e.date_valeur, e.reference_piece,
              e.libelle, l.compte, l.sens, l.montant,
              (SELECT t.lettrage FROM lettrage_ligne t
@@ -146,10 +153,9 @@ fn lignes(conn: &Connection, prefixe: &str) -> Resultat<Vec<Lue>> {
              e.exercice, e.journal, e.numero, l.corrige_numero IS NOT NULL
          FROM ligne l JOIN ecriture e ON e.rang = l.ecriture
          WHERE l.compte >= ?1 AND l.compte < ?1 || ':'
-             AND NOT (e.journal = ?2
-                 AND e.exercice <> (SELECT code FROM exercice ORDER BY debut LIMIT 1))
+             AND NOT (e.journal = ?2 AND e.exercice IN ({EXERCICES_REPORTES}))
          ORDER BY e.date_valeur, l.ecriture, l.ordre",
-    )?;
+    ))?;
     let mut curseur = requete.query([prefixe, JOURNAL_A_NOUVEAUX])?;
     let mut sortie = Vec::new();
     while let Some(r) = curseur.next()? {
