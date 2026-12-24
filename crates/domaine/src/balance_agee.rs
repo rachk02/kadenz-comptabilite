@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 
 use crate::lettrage::LigneTiers;
+use crate::message::MessageCompose;
 use crate::{Erreur, Montant, NumeroCompte};
 
 /// Une ligne, son compte et son lettrage actif.
@@ -23,6 +24,8 @@ pub struct SoldeAge {
     /// Une case par borne, plus une au-delà de la dernière. Débit positif.
     pub tranches: Vec<Montant>,
     pub total: Montant,
+    /// Ce qui rend le solde douteux, à montrer avec lui.
+    pub anomalie: Option<MessageCompose>,
 }
 
 /// `bornes` : âges en jours, croissants, compris (30, 60, 90 donne 0 à 30, 31 à
@@ -57,6 +60,7 @@ pub fn balance_agee(
             compte: l.compte.clone(),
             tranches: vec![Montant::ZERO; bornes.len() + 1],
             total: Montant::ZERO,
+            anomalie: None,
         });
         s.tranches[case] = s.tranches[case].plus(l.ligne.solde)?;
         s.total = s.total.plus(l.ligne.solde)?;

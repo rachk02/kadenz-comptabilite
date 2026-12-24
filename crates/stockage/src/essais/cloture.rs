@@ -558,3 +558,63 @@ fn ouverture_saisie_remplacee_par_le_report() {
     );
     e.verifier();
 }
+
+/// Une ouverture saisie après un exercice mouvementé se voit dans la balance
+/// âgée et l'état de rapprochement, jusqu'à sa correction.
+#[test]
+fn ouverture_saisie_en_double_signalee() {
+    let mut e = avec_exercices(2028);
+    let banque = e.banque.clone();
+    let client = e.client.clone();
+    let vente = e.vente.clone();
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    passer(&mut e, le(2027, 3, 6), &banque, &client, 300);
+    let releve = Releve {
+        ouverture: Montant::ZERO,
+        cloture: Montant::new(300),
+        lignes: vec![LigneReleve {
+            date: le(2027, 3, 6),
+            libelle: "Virement".into(),
+            reference: String::new(),
+            montant: Montant::new(300),
+        }],
+    };
+    e.dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"mars", &releve)
+        .unwrap();
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("AN"), "À-nouveaux")
+        .unwrap();
+    let signalees = |e: &Essai| {
+        let au = le(2028, 1, 31);
+        let agee = e.dossier.balance_agee(&e.admin, "41", au, &[30]).unwrap();
+        let etat = e
+            .dossier
+            .etat_rapprochement(&e.admin, &e.banque, au)
+            .unwrap();
+        (agee[0].anomalie.is_some(), etat.anomalie.is_some())
+    };
+    assert_eq!(signalees(&e), (false, false));
+    let mut saisie = e.saisie("OUV-1", 100);
+    saisie.journal = "AN".into();
+    saisie.date_valeur = Some(le(2028, 1, 1));
+    saisie.lignes[0].compte = banque.clone();
+    saisie.lignes[1].compte = client.clone();
+    let ouverture = e
+        .dossier
+        .valider(&e.admin, &[saisie], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(signalees(&e), (true, true));
+    e.dossier
+        .corriger(
+            &e.admin,
+            &ouverture.reference(),
+            le(2028, 1, 2),
+            "COR-1",
+            "Ouverture en double",
+            "saisie",
+        )
+        .unwrap();
+    assert_eq!(signalees(&e), (false, false));
+}
