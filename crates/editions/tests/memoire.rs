@@ -33,7 +33,9 @@ fn cinq_cents_pages_sous_500_mo() {
     let livre = livre_journal(&edition, "Livre-journal", &jeu.ecritures).unwrap();
     let pages = MiseEnPage::nouvelle(&livre, &edition, &polices).nombre_de_pages();
     assert!(pages >= 500, "{pages} pages");
+    let debut = std::time::Instant::now();
     let octets = pdf(&livre, &edition, &polices).unwrap();
+    println!("pages : PDF produit en {:?}", debut.elapsed());
     let pic = pic_memoire();
     println!(
         "{pages} pages, PDF de {} Ko, pic de {} Mo",

@@ -153,6 +153,11 @@ impl<'a> MiseEnPage<'a> {
         m
     }
 
+    /// Ordonnée où commence le corps d'une page, sous les titres des colonnes.
+    pub fn haut_corps(&self) -> f32 {
+        self.haut_corps
+    }
+
     pub fn nombre_de_pages(&self) -> usize {
         self.pages.len()
     }
@@ -492,7 +497,8 @@ impl<'a> MiseEnPage<'a> {
         }
     }
 
-    fn bas_corps(&self) -> f32 {
+    /// Ordonnée que le corps d'une page ne dépasse pas.
+    pub fn bas_corps(&self) -> f32 {
         self.hauteur - MARGE - H_PIED
     }
 
@@ -571,7 +577,14 @@ impl<'a> MiseEnPage<'a> {
         let page = &self.pages[k];
         let report_de = |groupe: usize| {
             let tranche = &self.tranches[self.groupes.get(groupe)?.start];
-            self.livre.rangees[tranche.rangee].report.as_ref()
+            let mut rangee = tranche.rangee;
+            // Les montants d'une ligne coupée sont déjà imprimés avec sa
+            // première tranche : le report les compte.
+            let corps = &self.livre.rangees[rangee].corps;
+            if tranche.debut > 0 && matches!(corps, Corps::Detail(_)) {
+                rangee += 1;
+            }
+            self.livre.rangees.get(rangee)?.report.as_ref()
         };
         if k > 0
             && let Some(report) = report_de(page.lignes.start)

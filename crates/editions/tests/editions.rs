@@ -14,7 +14,7 @@ use compta_editions::pdf::{MARGE, MiseEnPage, Trace, pdf};
 use compta_editions::tableur::csv;
 use compta_editions::texte::Polices;
 use compta_editions::{
-    Corps, Edition, Erreur, Livre, MENTION_COMPTABLE, balance, empreinte, grand_livre,
+    Corps, Edition, Erreur, Livre, MENTION_COMPTABLE, Valeur, balance, empreinte, grand_livre,
     livre_journal,
 };
 
@@ -170,6 +170,15 @@ fn compacter(t: &str) -> String {
     t.chars().filter(|c| !matches!(c, ' ' | '\n')).collect()
 }
 
+/// Chiffres d'un montant tels qu'imprimés, sans signe ni unité.
+fn chiffres(edition: &Edition, m: i64) -> String {
+    let ecrit = edition.monnaie.ecrire(Montant::new(m.abs()));
+    ecrit
+        .trim_end_matches("F CFA")
+        .trim_end_matches('\u{a0}')
+        .to_owned()
+}
+
 #[test]
 fn aucun_texte_coupe_ni_chevauche() {
     let polices = Polices::embarquees();
@@ -179,6 +188,9 @@ fn aucun_texte_coupe_ni_chevauche() {
         let mise = MiseEnPage::nouvelle(&livre, &edition, &polices);
         assert!(mise.nombre_de_pages() > 1, "{}", livre.titre);
         let mut tout = String::new();
+        // Texte de chaque colonne (abscisse de départ), page après page : une
+        // cellule coupée en lignes s'y retrouve d'un seul tenant.
+        let mut colonnes: BTreeMap<i32, String> = BTreeMap::new();
         for k in 0..mise.nombre_de_pages() {
             let mut lignes: BTreeMap<i32, Vec<(f32, f32)>> = BTreeMap::new();
             for trace in mise.page(k) {
@@ -200,6 +212,22 @@ fn aucun_texte_coupe_ni_chevauche() {
                     "{texte}"
                 );
                 assert!(base <= mise.hauteur - MARGE + 0.01, "{texte}");
+                // Sous le corps, il n'y a que le pied.
+                let pied = [MENTION_COMPTABLE, "Empreinte"]
+                    .iter()
+                    .any(|p| texte.starts_with(p))
+                    || texte.ends_with(&format!("/ {}", mise.nombre_de_pages()));
+                assert!(pied || base <= mise.bas_corps(), "page {k} : {texte}");
+                // Les montants sont calés à droite : repérés par leur fin.
+                let montant = texte
+                    .trim_end_matches([' ', 'D', 'C', '\u{a0}'])
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '-' || c == '\u{a0}');
+                let repere = if montant { fin } else { x };
+                colonnes
+                    .entry((repere * 10.0).round() as i32)
+                    .or_default()
+                    .push_str(&compacter(&texte));
                 lignes
                     .entry((base * 10.0) as i32)
                     .or_default()
@@ -214,13 +242,62 @@ fn aucun_texte_coupe_ni_chevauche() {
                 }
             }
         }
-        // Chaque montant paraît entier, d'un seul tenant.
+        // Chaque titre et chaque cellule imprimée paraît entière, dans sa
+        // colonne. L'en-tête et le pied, répétés, sont retirés par page dans
+        // `corps` pour qu'une cellule à cheval sur deux pages reste d'un tenant.
+        let corps: Vec<String> = {
+            let mut par_colonne: BTreeMap<i32, String> = BTreeMap::new();
+            for k in 0..mise.nombre_de_pages() {
+                for trace in mise.page(k) {
+                    if let Trace::Texte {
+                        gras,
+                        taille,
+                        x,
+                        base,
+                        texte,
+                        ..
+                    } = trace
+                        && base > mise.haut_corps()
+                        && base <= mise.bas_corps()
+                        && !texte.starts_with("Report")
+                        && texte != "À reporter"
+                    {
+                        let police = if gras { &polices.gras } else { &polices.texte };
+                        let fin = x + police.largeur(&texte, taille);
+                        let colonne = par_colonne.entry((x * 10.0).round() as i32);
+                        colonne.or_default().push_str(&compacter(&texte));
+                        let colonne = par_colonne.entry(-((fin * 10.0).round() as i32));
+                        colonne.or_default().push_str(&compacter(&texte));
+                    }
+                }
+            }
+            par_colonne.into_values().collect()
+        };
+        let present = |attendu: &str| corps.iter().any(|c| c.contains(&compacter(attendu)));
+        for r in &livre.rangees {
+            match &r.corps {
+                Corps::Titre(t) => assert!(present(t), "titre perdu : {t}"),
+                Corps::Detail(cellules) => {
+                    for (v, c) in cellules.iter().zip(&livre.colonnes) {
+                        match v {
+                            Valeur::Texte(t) if c.pdf => assert!(present(t), "perdu : {t}"),
+                            Valeur::Montant(m) if c.pdf => {
+                                let chiffres = chiffres(&edition, *m);
+                                assert!(present(&chiffres), "montant perdu : {chiffres}");
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Corps::Total(_) => {}
+            }
+        }
+        // Chaque montant de total paraît entier, d'un seul tenant.
         for r in &livre.rangees {
             if let Corps::Total(t) = &r.corps {
                 for (_, m) in &t.montants {
-                    let ecrit = edition.monnaie.ecrire(Montant::new(m.abs()));
-                    let chiffres = ecrit.trim_end_matches("F CFA").trim_end_matches('\u{a0}');
-                    assert!(tout.contains(&compacter(chiffres)), "{chiffres}");
+                    let chiffres = chiffres(&edition, *m);
+                    assert!(tout.contains(&compacter(&chiffres)), "{chiffres}");
                 }
             }
         }
@@ -336,4 +413,34 @@ fn apercus() {
         let octets = pdf(&livre, &edition, &polices).unwrap();
         std::fs::write(dossier.join(format!("{nom}.pdf")), octets).unwrap();
     }
+}
+
+#[test]
+fn le_report_compte_la_ligne_coupee_entre_deux_pages() {
+    let polices = Polices::embarquees();
+    let mut jeu = Jeu::nouveau();
+    let enorme = "libellé très détaillé ".repeat(700);
+    jeu.ecrire(
+        "OD",
+        jour(2027, 2, 2),
+        "P-1",
+        "Pièce courte",
+        &[("521000", Sens::Debit, 5), ("701100", Sens::Credit, 5)],
+    );
+    jeu.intitules
+        .insert(compte("521000"), enorme.trim().to_owned());
+    let edition = jeu.edition();
+    let [journal, ..] = livres(&jeu, &edition, &Balance::default());
+    let mise = MiseEnPage::nouvelle(&journal, &edition, &polices);
+    assert!(mise.nombre_de_pages() > 1);
+    let textes: Vec<String> = mise
+        .page(0)
+        .into_iter()
+        .filter_map(|t| match t {
+            Trace::Texte { texte, .. } => Some(texte),
+            _ => None,
+        })
+        .collect();
+    let rang = textes.iter().position(|t| t == "À reporter").unwrap();
+    assert_eq!(textes[rang + 1], "5", "le débit déjà imprimé est reporté");
 }

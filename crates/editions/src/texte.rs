@@ -71,6 +71,10 @@ impl Police {
     /// au caractère seulement s'il n'en a pas. L'espace insécable ne coupe pas.
     pub fn couper(&self, texte: &str, taille: f32, largeur_max: f32) -> Vec<String> {
         let tient = |t: &str| self.largeur(t, taille) <= largeur_max;
+        // Le cas courant, façonné une seule fois.
+        if !texte.contains('\n') && tient(texte) {
+            return vec![texte.to_owned()];
+        }
         let mut lignes = Vec::new();
         let mut courante = String::new();
         for mot in texte.split([' ', '\n']).filter(|m| !m.is_empty()) {
