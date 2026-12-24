@@ -812,6 +812,8 @@ export global Confirmation {
     in-out property <string> message;
     in-out property <string> bouton;
     in-out property <bool> danger;
+    // Geste sans retour : le clavier commence sur « Revenir ».
+    in-out property <bool> prudent;
     in-out property <bool> accepte;
     in-out property <int> reponses;
     // La question, puis ce qu'elle entraîne : le message coupé après son point
@@ -823,6 +825,7 @@ export global Confirmation {
         root.message = message;
         root.bouton = bouton;
         root.danger = danger;
+        root.prudent = false;
         root.ouverte = true;
     }
 
@@ -840,7 +843,7 @@ export component FenetreConfirmation inherits Rectangle {
     property <bool> ouverte: Confirmation.ouverte;
     changed ouverte => {
         if (self.ouverte) {
-            if (Confirmation.danger) {
+            if (Confirmation.danger || Confirmation.prudent) {
                 revenir.focaliser();
             } else {
                 confirmer.focaliser();

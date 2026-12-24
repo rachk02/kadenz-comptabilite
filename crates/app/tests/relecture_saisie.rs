@@ -180,7 +180,7 @@ const REPRENDRE: [&str; 4] = [
     "touche Entree",
     "attendre 1500",
 ];
-const TOUT_VALIDER: [&str; 9] = [
+const TOUT_VALIDER: [&str; 10] = [
     BROUILLARD,
     "attendre 2000",
     "ctrl a",
@@ -188,6 +188,7 @@ const TOUT_VALIDER: [&str; 9] = [
     "ctrl s",
     "attendre 500",
     "image confirmation",
+    "touche Tab",
     "touche Entree",
     "attendre 6000",
 ];

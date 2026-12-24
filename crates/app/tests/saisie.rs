@@ -216,7 +216,8 @@ fn cent_pieces_au_clavier_sans_perte_ni_doublon() {
     o("ctrl s");
     o("attendre 500");
     o("image confirmation");
-    // Le bouton de la confirmation a le clavier.
+    // Le clavier commence sur « Revenir » : Tab mène à « Valider ».
+    o("touche Tab");
     o("touche Entree");
     o("attendre 8000");
     o("image refus");

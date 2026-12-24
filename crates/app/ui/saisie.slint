@@ -1,8 +1,9 @@
 // Saisie d'une écriture et brouillard. L'état est dans SaisieApi et dans saisie.rs :
 // il survit au changement de page. Base et contrôles se font hors de l'interface.
 import { ListView } from "std-widgets.slint";
-import { Bouton, Case, ChampLigne, Confirmation, EntreeAction, MessageErreur, Onglets, Theme, Titre } from "composants.slint";
+import { Bouton, Case, ChampLigne, Confirmation, EntreeAction, MessageErreur, Segments, Onglets, Theme, Titre } from "composants.slint";
 import { ChampCompletion } from "completion.slint";
+import { BoutonIcone } from "navigation.slint";
 
 export struct LigneSaisie {
     compte: string,
@@ -68,6 +69,12 @@ export global SaisieApi {
     in property <bool> bilan-erreur;
     // La première réponse du brouillard est arrivée.
     in property <bool> lu;
+    in property <int> refusees;
+    in property <bool> filtre-refusees;
+    callback filtrer(bool);
+    callback tout-decocher();
+    callback retirer-ligne(int);
+    callback lire-journaux();
     in property <string> monnaie;
 
     callback ouvrir();
@@ -180,7 +187,7 @@ component Saisie inherits FocusScope {
             spacing: 8px;
 
             VerticalLayout {
-                width: 240px;
+                width: 200px;
                 spacing: 3px;
                 Libelle { text: @tr("Journal"); }
                 journal := ChampCompletion {
@@ -196,7 +203,7 @@ component Saisie inherits FocusScope {
             }
 
             VerticalLayout {
-                width: 130px;
+                width: 120px;
                 spacing: 3px;
                 Libelle { text: @tr("Date"); }
                 date := ChampLigne {
@@ -208,7 +215,7 @@ component Saisie inherits FocusScope {
             }
 
             VerticalLayout {
-                width: 170px;
+                width: 140px;
                 spacing: 3px;
                 Libelle { text: @tr("Référence de la pièce"); }
                 reference := ChampLigne {
@@ -233,21 +240,22 @@ component Saisie inherits FocusScope {
                     accepted => { origine.focus(); origine.select-all(); }
                 }
             }
-        }
 
-        VerticalLayout {
-            spacing: 3px;
-            Libelle { text: @tr("Origine"); }
-            origine := ChampLigne {
-                key-pressed(e) => { root.raccourci(e) }
-                text <=> SaisieApi.origine;
-                accepted => { compte.saisir(); }
+            VerticalLayout {
+                width: 150px;
+                spacing: 3px;
+                Libelle { text: @tr("Origine"); }
+                origine := ChampLigne {
+                    key-pressed(e) => { root.raccourci(e) }
+                    text <=> SaisieApi.origine;
+                    accepted => { compte.saisir(); }
+                }
             }
         }
 
         HorizontalLayout {
             spacing: 8px;
-            padding-right: 18px;
+            padding-right: 52px;
             Libelle { text: @tr("Compte"); horizontal-stretch: 1; }
             Libelle { width: 140px; text: @tr("Débit ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
             Libelle { width: 140px; text: @tr("Crédit ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
@@ -282,13 +290,14 @@ component Saisie inherits FocusScope {
                 height: 30px;
                 background: i == SaisieApi.ligne-choisie ? Theme.accent-survol : transparent;
 
-                TouchArea {
+                zone := TouchArea {
+                    mouse-cursor: pointer;
                     clicked => { SaisieApi.reprendre-ligne(i); }
                 }
 
                 HorizontalLayout {
                     spacing: 8px;
-                    padding-right: 18px;
+                    padding-right: 52px;
                     Text {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
@@ -298,6 +307,15 @@ component Saisie inherits FocusScope {
                     }
                     Montant { text: ligne.debit; }
                     Montant { text: ligne.credit; }
+                }
+
+                croix := BoutonIcone {
+                    x: parent.width - 48px;
+                    height: 30px;
+                    icone: @image-url("icones/actions/fermer.svg");
+                    infobulle: @tr("Retirer la ligne");
+                    opacity: zone.has-hover || self.survol ? 1 : 0;
+                    clique => { SaisieApi.retirer-ligne(i); }
                 }
             }
         }
@@ -309,7 +327,7 @@ component Saisie inherits FocusScope {
 
             HorizontalLayout {
                 spacing: 8px;
-                padding-right: 18px;
+                padding-right: 52px;
 
                 compte := ChampCompletion {
                     vers-le-haut: SaisieApi.lignes.length >= 6;
@@ -318,7 +336,10 @@ component Saisie inherits FocusScope {
                     placeholder-text: @tr("Numéro ou nom du compte");
                     propositions: SaisieApi.comptes-proposes;
                     aucun-resultat: @tr("Aucun compte ne correspond.");
-                    chercher(t) => { SaisieApi.chercher-compte(t); }
+                    chercher(t) => {
+                        if (t != "") { SaisieApi.message = ""; }
+                        SaisieApi.chercher-compte(t);
+                    }
                     choisir(r) => { SaisieApi.choisir-compte(r); }
                     quitter => { SaisieApi.quitter-compte(); }
                     valider => { SaisieApi.valider-compte(); }
@@ -330,7 +351,7 @@ component Saisie inherits FocusScope {
                     horizontal-stretch: 0;
                     horizontal-alignment: Theme.fin;
                     text <=> SaisieApi.debit;
-                    edited => { SaisieApi.credit = ""; }
+                    edited => { SaisieApi.credit = ""; SaisieApi.message = ""; }
                     accepted => { SaisieApi.valider-debit(); }
                 }
 
@@ -340,7 +361,7 @@ component Saisie inherits FocusScope {
                     horizontal-stretch: 0;
                     horizontal-alignment: Theme.fin;
                     text <=> SaisieApi.credit;
-                    edited => { SaisieApi.debit = ""; }
+                    edited => { SaisieApi.debit = ""; SaisieApi.message = ""; }
                     accepted => { SaisieApi.valider-credit(); }
                 }
             }
@@ -349,7 +370,7 @@ component Saisie inherits FocusScope {
         // Les totaux sous leurs colonnes, toujours visibles.
         HorizontalLayout {
             spacing: 8px;
-            padding-right: 18px;
+            padding-right: 52px;
 
             Text {
                 horizontal-stretch: 1;
@@ -372,7 +393,7 @@ component Saisie inherits FocusScope {
         }
 
         Libelle {
-            text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut : reprendre une ligne. Ctrl+Suppr : la retirer.");
+            text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut ou un clic : reprendre une ligne. Ctrl+Suppr ou la croix au survol : la retirer.");
             wrap: word-wrap;
         }
 
@@ -481,6 +502,23 @@ component Journaux inherits VerticalLayout {
     }
 }
 
+// Rubrique « Codes des journaux » des Paramètres.
+export component PageCodesJournaux inherits Rectangle {
+    init => {
+        SaisieApi.lire-journaux();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        Titre { text: @tr("Codes des journaux"); }
+        Journaux { vertical-stretch: 1; }
+    }
+}
+
 export component PageSaisie inherits Rectangle {
     property <int> onglet;
     // Le message d'un onglet ne suit pas sur l'autre.
@@ -502,7 +540,7 @@ export component PageSaisie inherits Rectangle {
             spacing: 8px;
             Titre {
                 horizontal-stretch: 1;
-                text: root.onglet == 1 ? @tr("Journaux") : SaisieApi.reprise ? @tr("Modifier un brouillard") : @tr("Saisir une écriture");
+                text: SaisieApi.reprise ? @tr("Modifier un brouillard") : @tr("Saisir une écriture");
             }
             if root.onglet == 0 && SaisieApi.reprise: Bouton {
                 text: @tr("Nouvelle écriture");
@@ -517,15 +555,19 @@ export component PageSaisie inherits Rectangle {
         }
 
         Onglets {
-            titres: [@tr("Écriture"), @tr("Journaux")];
+            titres: [@tr("Écriture"), @tr("Modèles")];
             courant <=> root.onglet;
         }
 
         if root.onglet == 0: Saisie {
             vertical-stretch: 1;
         }
-        if root.onglet == 1: Journaux {
+        if root.onglet == 1: Text {
             vertical-stretch: 1;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: @tr("Cet écran n'est pas encore disponible.");
+            color: Theme.texte-secondaire;
         }
     }
 }
@@ -559,6 +601,7 @@ export component PageBrouillard inherits Rectangle {
             ? @tr("Valider 1 écriture ? Elle sera numérotée et ne pourra plus être ni modifiée ni supprimée.")
             : @tr("Valider {} écritures ? Elles seront numérotées et ne pourront plus être ni modifiées ni supprimées.", SaisieApi.choisies),
             @tr("Valider"), false);
+        Confirmation.prudent = true;
     }
 
     function demander-suppression() {
@@ -573,11 +616,11 @@ export component PageBrouillard inherits Rectangle {
     }
 
     function montrer-curseur() {
-        if (SaisieApi.curseur * 44px + liste.content-y < 0) {
-            liste.content-y = -SaisieApi.curseur * 44px;
+        if (SaisieApi.curseur * 56px + liste.content-y < 0) {
+            liste.content-y = -SaisieApi.curseur * 56px;
         }
-        if ((SaisieApi.curseur + 1) * 44px + liste.content-y > liste.visible-height) {
-            liste.content-y = liste.visible-height - (SaisieApi.curseur + 1) * 44px;
+        if ((SaisieApi.curseur + 1) * 56px + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (SaisieApi.curseur + 1) * 56px;
         }
         // Près de la fin de ce qui est chargé : la tranche suivante.
         if (SaisieApi.curseur + 20 >= SaisieApi.brouillards.length) {
@@ -621,6 +664,10 @@ export component PageBrouillard inherits Rectangle {
                 SaisieApi.tout-choisir();
                 return accept;
             }
+            if (e.text == Key.Escape) {
+                SaisieApi.tout-decocher();
+                return accept;
+            }
             if (e.text == Key.Return) {
                 SaisieApi.reprendre(SaisieApi.curseur);
                 return accept;
@@ -658,28 +705,39 @@ export component PageBrouillard inherits Rectangle {
                     enabled: SaisieApi.choisies > 0 && SaisieApi.peut-valider && !SaisieApi.validation;
                     clicked => { root.demander-validation(); }
                 }
-                autres := Bouton {
-                    text: "…";
-                    nom: @tr("Autres actions");
+                autres := BoutonIcone {
+                    icone: @image-url("icones/actions/plus.svg");
+                    infobulle: @tr("Autres actions");
                     enabled: SaisieApi.total-brouillards > 0 && !SaisieApi.validation;
-                    clicked => { menu.show(); }
+                    clique => { menu.show(); }
 
                     menu := PopupWindow {
-                        x: autres.width - self.width;
-                        y: autres.height + 4px;
-                        width: 220px;
+                        x: autres.width - 250px;
+                        y: autres.height + 6px;
+                        width: 250px;
+                        // Sans hauteur, la zone cliquable est vide.
+                        height: contenu-menu.preferred-height;
 
                         Rectangle {
+                            height: contenu-menu.preferred-height;
                             background: Theme.fond;
+                            border-radius: Theme.rayon-grand;
                             border-width: 1px;
-                            border-color: Theme.bordure-champ;
-                            border-radius: Theme.rayon;
+                            border-color: Theme.bordure;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: Theme.ombre-liste;
 
-                            VerticalLayout {
-                                padding: 4px;
+                            contenu-menu := VerticalLayout {
+                                padding: 6px;
                                 EntreeAction {
                                     text: @tr("Tout choisir");
                                     clicked => { SaisieApi.tout-choisir(); }
+                                }
+                                EntreeAction {
+                                    text: @tr("Tout décocher");
+                                    enabled: SaisieApi.choisies > 0;
+                                    clicked => { SaisieApi.tout-decocher(); }
                                 }
                                 EntreeAction {
                                     text: @tr("Supprimer");
@@ -699,6 +757,18 @@ export component PageBrouillard inherits Rectangle {
                     : SaisieApi.total-brouillards == 0 ? @tr("Aucun brouillard. Saisissez une écriture : elle attend ici sa validation.")
                     : @tr("Au brouillard : {}. Choisies : {}.", SaisieApi.total-brouillards, SaisieApi.choisies);
                 wrap: word-wrap;
+            }
+
+            if SaisieApi.refusees > 0 || SaisieApi.filtre-refusees: HorizontalLayout {
+                alignment: start;
+                Segments {
+                    model: [@tr("Toutes"), @tr("Refusées")];
+                    current-index: SaisieApi.filtre-refusees ? 1 : 0;
+                    selected(r) => {
+                        SaisieApi.filtrer(r == 1);
+                        clavier.focus();
+                    }
+                }
             }
 
             if !SaisieApi.peut-valider: Libelle { text: @tr("Votre compte ne valide pas les écritures."); }
@@ -727,13 +797,13 @@ export component PageBrouillard inherits Rectangle {
                 vertical-stretch: 1;
 
                 changed content-y => {
-                    if (-self.content-y + self.visible-height > SaisieApi.brouillards.length * 44px - 400px) {
+                    if (-self.content-y + self.visible-height > SaisieApi.brouillards.length * 56px - 400px) {
                         SaisieApi.suite();
                     }
                 }
 
                 for b[i] in SaisieApi.brouillards: Rectangle {
-                    height: 44px;
+                    height: 56px;
                     background: i == SaisieApi.curseur ? Theme.accent-survol : transparent;
 
                     TouchArea {
@@ -773,7 +843,7 @@ export component PageBrouillard inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             Text { horizontal-alignment: Theme.debut; text: b.libelle; overflow: elide; }
-                            if b.refus != "": MessageErreur { text: @tr("Refusée"); }
+                            if b.refus != "": MessageErreur { text: b.refus; overflow: elide; }
                         }
                         Montant { text: b.montant; }
                     }
@@ -787,9 +857,6 @@ export component PageBrouillard inherits Rectangle {
                     text: SaisieApi.brouillards[root.detaillee].reference + " : " + SaisieApi.brouillards[root.detaillee].libelle;
                     horizontal-alignment: Theme.debut;
                     wrap: word-wrap;
-                }
-                if SaisieApi.brouillards[root.detaillee].refus != "": MessageErreur {
-                    text: SaisieApi.brouillards[root.detaillee].refus;
                 }
             }
         }

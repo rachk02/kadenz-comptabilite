@@ -163,6 +163,8 @@ struct Etat {
     /// Change quand on quitte le dossier.
     ouverture: u64,
     calendrier: Option<Calendrier>,
+    /// Le brouillard ne montre que les refusées.
+    filtre: bool,
     /// Pièce de la grille en cours de validation.
     en_lot: Option<i64>,
 }
@@ -761,6 +763,25 @@ fn installer_piece(f: &FenetrePrincipale) {
         montrer_lignes(&f);
         activer(&f, COMPTE);
     });
+    quand!(on_retirer_ligne, |f, rang| {
+        // Une autre ligne en cours de frappe s'ajoute d'abord.
+        if api(&f).get_ligne_choisie() != rang
+            && let Err(e) = poser_ligne(&f)
+        {
+            return dire(&f, &e, true);
+        }
+        etat(|e| {
+            if let Ok(r) = usize::try_from(rang)
+                && r < e.lignes.len()
+            {
+                e.lignes.remove(r);
+            }
+        });
+        vider_ligne(&f);
+        montrer_lignes(&f);
+        dire(&f, "", false);
+        activer(&f, COMPTE);
+    });
     quand!(on_enregistrer, |f| enregistrer(&f));
     quand!(on_nouvelle, |f| {
         match garder(&f) {
@@ -847,6 +868,13 @@ fn ouvrir(f: &FenetrePrincipale) {
                 REFERENCE
             };
             activer(f, champ);
+            if etat(|e| e.journaux.is_empty()) {
+                dire(
+                    f,
+                    "Aucun journal : créez-les dans Paramètres, Codes des journaux.",
+                    true,
+                );
+            }
         }
         Err(e) => dire(f, &e, true),
     });
@@ -897,19 +925,35 @@ fn ligne_brouillard(e: &Etat, (id, b): &(i64, Brouillard)) -> LigneBrouillard {
     }
 }
 
+/// Rangs, dans ce qui est chargé, des lignes à l'écran.
+fn visibles(e: &Etat) -> Vec<usize> {
+    (0..e.brouillons.len())
+        .filter(|&i| !e.filtre || e.refus.contains_key(&e.brouillons[i].0))
+        .collect()
+}
+
+/// Brouillard à l'écran au rang donné.
+fn identifiant(rang: i32) -> Option<i64> {
+    etat(|e| {
+        let i = *visibles(e).get(usize::try_from(rang).ok()?)?;
+        Some(e.brouillons[i].0)
+    })
+}
+
 /// Redessine les lignes changées et les compteurs.
 fn montrer_brouillard(f: &FenetrePrincipale) {
-    let (lignes, total, choisies) = etat(|e| {
-        let lignes: Vec<LigneBrouillard> = e
-            .brouillons
-            .iter()
-            .map(|b| ligne_brouillard(e, b))
+    let (lignes, total, choisies, refusees, filtre) = etat(|e| {
+        let lignes: Vec<LigneBrouillard> = visibles(e)
+            .into_iter()
+            .map(|i| ligne_brouillard(e, &e.brouillons[i]))
             .collect();
-        (lignes, e.total, e.choisies.len())
+        (lignes, e.total, e.choisies.len(), e.refus.len(), e.filtre)
     });
     let a = api(f);
     a.set_total_brouillards(total as i32);
     a.set_choisies(choisies as i32);
+    a.set_refusees(refusees as i32);
+    a.set_filtre_refusees(filtre);
     a.set_curseur(a.get_curseur().min(lignes.len() as i32 - 1).max(0));
     let modele = a.get_brouillards();
     match modele.as_any().downcast_ref::<VecModel<LigneBrouillard>>() {
@@ -963,7 +1007,7 @@ fn relire(voulu: usize) {
 
 fn suite() {
     let demande = etat(|e| {
-        let utile = !e.lecture && e.brouillons.len() < e.total;
+        let utile = !e.filtre && !e.lecture && e.brouillons.len() < e.total;
         e.lecture |= utile;
         utile.then_some(e.brouillons.len())
     });
@@ -1075,7 +1119,17 @@ fn valider(f: &FenetrePrincipale) {
                 Err(e) => format!("Rien n'a été validé. {e}"),
             };
             bilan(f, &texte, erreur);
-            relire(etat(|e| e.brouillons.len()).max(TRANCHE));
+            relire(
+                etat(|e| {
+                    // Filtre : les refusées peuvent être au-delà de la tranche.
+                    if e.filtre {
+                        e.total
+                    } else {
+                        e.brouillons.len()
+                    }
+                })
+                .max(TRANCHE),
+            );
         },
     );
 }
@@ -1084,9 +1138,11 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
     if api(f).get_validation() || !api(f).get_peut_saisir() {
         return;
     }
-    let Some(id) = etat(|e| e.brouillons.get(usize::try_from(rang).ok()?).map(|b| b.0)) else {
+    let Some(id) = identifiant(rang) else {
         return;
     };
+    // Reprise pour correction : son refus ne vaut plus.
+    etat(|e| e.refus.remove(&id));
     // Déjà dans la grille, avec ses changements : ne rien recharger.
     if etat(|e| e.repris == Some(id)) {
         return f.set_page(Page::SaisirEcriture);
@@ -1157,7 +1213,7 @@ fn installer_brouillard(f: &FenetrePrincipale) {
     quand!(on_ouvrir_brouillard, |f| {
         etat(|e| {
             e.choisies.clear();
-            e.refus.clear();
+            e.filtre = false;
         });
         bilan(&f, "", false);
         api(&f).set_lu(false);
@@ -1169,11 +1225,8 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         if api(&f).get_validation() {
             return;
         }
+        let id = identifiant(rang);
         etat(|e| {
-            let id = usize::try_from(rang)
-                .ok()
-                .and_then(|r| e.brouillons.get(r))
-                .map(|b| b.0);
             if let Some(id) = id
                 && !e.choisies.remove(&id)
             {
@@ -1191,7 +1244,12 @@ fn installer_brouillard(f: &FenetrePrincipale) {
             |f, r| match r {
                 Ok(tranche) => {
                     etat(|e| {
-                        e.choisies = tranche.lignes.iter().map(|b| b.0).collect();
+                        e.choisies = tranche
+                            .lignes
+                            .iter()
+                            .map(|b| b.0)
+                            .filter(|id| !e.filtre || e.refus.contains_key(id))
+                            .collect();
                         e.total = tranche.total;
                     });
                     montrer_brouillard(f);
@@ -1201,6 +1259,21 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         );
     });
     quand!(on_reprendre, |f, rang| reprendre(&f, rang));
+    quand!(on_filtrer, |f, filtre| {
+        let total = etat(|e| {
+            e.filtre = filtre;
+            e.total
+        });
+        api(&f).set_curseur(0);
+        montrer_brouillard(&f);
+        if filtre {
+            relire(total.max(TRANCHE));
+        }
+    });
+    quand!(on_tout_decocher, |f| {
+        etat(|e| e.choisies.clear());
+        montrer_brouillard(&f);
+    });
     quand!(on_supprimer, |f| {
         let mut ids: Vec<i64> = etat(|e| e.choisies.drain().collect());
         ids.sort_unstable();
@@ -1236,6 +1309,16 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     let a = api(f);
     a.set_lignes(ModelRc::from(Rc::new(VecModel::<LigneSaisie>::default())));
     a.set_origine(ORIGINE.into());
+    let w = f.as_weak();
+    a.on_lire_journaux(move || {
+        if let Some(f) = w.upgrade() {
+            dire(&f, "", false);
+        }
+        travailler(referentiels, |f, r| match r {
+            Ok(lus) => recevoir(f, lus),
+            Err(e) => dire(f, &e, true),
+        });
+    });
     a.on_journaux_par_defaut(|| changer_journaux(|d, u| d.creer_journaux_par_defaut(u)));
     let w = f.as_weak();
     a.on_enregistrer_journal(move || {
