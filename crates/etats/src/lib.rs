@@ -448,6 +448,11 @@ impl Tables {
             }
             postes.push(contenu.poste(modele.clone(), precedents.is_some())?);
         }
+        if let Some(reference) = contenus.keys().next() {
+            return Err(ErreurEtat::Table(format!(
+                "{reference} n'est pas dans le modèle du compte de résultat"
+            )));
+        }
         Ok(Etat { postes, anomalies })
     }
 }
