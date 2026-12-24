@@ -741,6 +741,69 @@ fn une_restauration_manquee_garde_la_cle() {
 }
 
 #[test]
+fn brouillard_en_attente_bloque_la_cloture_de_sa_periode() {
+    let mut e = Essai::neuf();
+    let mut s = e.saisie("FAC-1", 100);
+    s.date_valeur = Some(jour(1, 20));
+    let janvier = e.dossier.enregistrer_brouillon(&e.admin, None, &s).unwrap();
+    s.date_valeur = Some(jour(2, 10));
+    e.dossier.enregistrer_brouillon(&e.admin, None, &s).unwrap();
+    let refus = e.dossier.clore_periode(&e.admin, jour(3, 1)).unwrap_err();
+    assert!(refus.to_string().contains("brouillards"), "{refus}");
+    e.dossier.supprimer_brouillon(&e.admin, janvier).unwrap();
+    // Celui de février n'empêche pas de clore janvier.
+    e.dossier.clore_periode(&e.admin, jour(3, 1)).unwrap();
+    assert!(e.dossier.clore_periode(&e.admin, jour(3, 1)).is_err());
+}
+
+#[test]
+fn reglage_abime_se_repare() {
+    let mut e = Essai::neuf();
+    let emplacement = e.racine.0.join("Sauvegardes");
+    e.dossier
+        .regler_sauvegarde(&e.admin, &emplacement, MDP_SAUVEGARDE)
+        .unwrap();
+    fs::write(e.dossier.chemin().with_file_name("sauvegarde.reglage"), b"").unwrap();
+    assert!(e.dossier.reglage_sauvegarde().is_err());
+    e.dossier
+        .regler_sauvegarde(&e.admin, &emplacement, MDP_SAUVEGARDE)
+        .unwrap();
+    assert!(e.dossier.reglage_sauvegarde().is_ok());
+}
+
+/// Clé illisible : rien ne se replie, le WAL restant doit suivre la base mise
+/// de côté sous son nom.
+#[test]
+fn wal_mis_de_cote_sous_le_nom_de_la_base() {
+    let mut e = Essai::neuf();
+    let emplacement = e.racine.0.join("Sauvegardes");
+    e.dossier
+        .regler_sauvegarde(&e.admin, &emplacement, MDP_SAUVEGARDE)
+        .unwrap();
+    let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
+    e.valider("FAC-1", 100);
+    let chemin = e.dossier.chemin().to_owned();
+    let wal = PathBuf::from(format!("{}-wal", chemin.display()));
+    let (base_figee, wal_fige) = (fs::read(&chemin).unwrap(), fs::read(&wal).unwrap());
+    e.dossier.fermer().unwrap();
+    fs::write(&chemin, base_figee).unwrap();
+    fs::write(&wal, wal_fige).unwrap();
+    fs::write(chemin_cle(&chemin), b"protegee ailleurs").unwrap();
+    e.depot
+        .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default())
+        .unwrap();
+    let noms: Vec<String> = fs::read_dir(chemin.parent().unwrap())
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(
+        noms.iter()
+            .any(|n| n.starts_with("compta.sqlite.avant-restauration") && n.ends_with("-wal")),
+        "{noms:?}"
+    );
+}
+
+#[test]
 fn sauvegarde_et_restauration_chaine_intacte() {
     let mut e = Essai::neuf();
     e.valider("FAC-1", 100);

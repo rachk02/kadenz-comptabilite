@@ -197,6 +197,7 @@ fn restauration_tracee_avec_son_auteur_et_ce_qu_elle_retire() {
     drop(d);
     drop(racine);
     assert_eq!(nb, 1);
+    assert_eq!(entree.apres.as_ref().unwrap()["ecritures_retirees"], 1);
     assert!(
         !entree.utilisateur.is_empty(),
         "restauration sans auteur dans l'audit, une écriture validée retirée sans mention : {entree:?}"
@@ -230,10 +231,16 @@ fn session_d_un_dossier_refusee_dans_un_autre() {
 
 #[test]
 fn cloture_datee_du_futur_refusee() {
-    let mut e = neuf();
-    // L'exercice d'essai est 2027 ; l'horloge du poste est avant sa fin de janvier.
-    assert!(chrono::Local::now().date_naive() <= jour(2027, 1, 31));
-    let r = e.d.clore_periode(&e.a, jour(2030, 1, 1));
+    let e = neuf();
+    // Exercice de l'an prochain : sa première période n'est jamais terminée.
+    let an = chrono::Datelike::year(&chrono::Local::now()) + 1;
+    let mut nouveau = nouveau_dossier("chloé", MDP).unwrap();
+    nouveau.exercice = compta_domaine::CodeExercice::nouveau(&an.to_string()).unwrap();
+    nouveau.debut = jour(an, 1, 1);
+    nouveau.fin = jour(an, 12, 31);
+    let mut d = e.depot.creer(&nouveau).unwrap();
+    let a = d.connecter("chloé", MDP).unwrap();
+    let r = d.clore_periode(&a, jour(an + 3, 1, 1));
     assert!(
         r.is_err(),
         "période non terminée close définitivement : {r:?}"

@@ -321,6 +321,8 @@ impl Dossier {
                 &[],
             )
         })?;
+        // Un réglage abîmé se remplace : il n'empêche pas d'en choisir un autre.
+        let avant = self.lire_reglage().ok().flatten();
         fs::create_dir_all(&dossier)?;
         let protege = dpapi::proteger(mot_de_passe.as_bytes())
             .ok_or_else(|| refus("Protection du mot de passe par Windows impossible.", &[]))?;
@@ -336,7 +338,7 @@ impl Dossier {
             &self.conn,
             &relu.identifiant,
             ("sauvegarde", &self.identifiant, "reglage"),
-            None,
+            avant.map(|(ancien, _)| json!({ "dossier": ancien.to_string_lossy() })),
             Some(json!({ "dossier": texte })),
         )?;
         Ok(dossier)

@@ -174,8 +174,8 @@ impl Dossier {
                 tx,
                 &a.identifiant,
                 ("periode", &iso(periode.debut), "cloture"),
-                None,
-                Some(json!({ "fin": iso(periode.fin) })),
+                Some(json!({ "fin": iso(periode.fin), "close_le": null })),
+                Some(json!({ "fin": iso(periode.fin), "close_le": close_le })),
             )?;
             Ok(periode)
         })
@@ -279,15 +279,29 @@ impl Dossier {
     ) -> Resultat<()> {
         let numero = numero.as_str();
         ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
-            let modifies = tx.execute(
+            let avant: Option<(String, bool, bool)> = tx
+                .query_row(
+                    "SELECT libelle, officiel, ferme FROM compte WHERE numero = ?1",
+                    [numero],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((libelle, officiel, etait_ferme)) = avant else {
+                return Err(refus("Compte absent du plan : {}.", &[&numero]));
+            };
+            tx.execute(
                 "UPDATE compte SET ferme = ?1 WHERE numero = ?2",
                 params![ferme, numero],
             )?;
-            if modifies == 0 {
-                return Err(refus("Compte absent du plan : {}.", &[&numero]));
-            }
+            let etat = |f: bool| json!({ "libelle": libelle, "officiel": officiel, "ferme": f });
             let action = if ferme { "fermeture" } else { "reouverture" };
-            journaliser(tx, &a.identifiant, ("compte", numero, action), None, None)
+            journaliser(
+                tx,
+                &a.identifiant,
+                ("compte", numero, action),
+                Some(etat(etait_ferme)),
+                Some(etat(ferme)),
+            )
         })
     }
 
@@ -299,11 +313,11 @@ impl Dossier {
     ) -> Resultat<()> {
         let numero = numero.as_str();
         ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
-            let libelle: Option<String> = tx
+            let avant: Option<(String, bool)> = tx
                 .query_row(
-                    "SELECT libelle FROM compte WHERE numero = ?1 AND officiel = 0",
+                    "SELECT libelle, ferme FROM compte WHERE numero = ?1 AND officiel = 0",
                     [numero],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
             let subdivise: bool = tx.query_row(
@@ -311,7 +325,8 @@ impl Dossier {
                 [numero],
                 |r| r.get(0),
             )?;
-            let (Some(libelle), false) = (libelle, subdivise || a_des_mouvements(tx, numero)?)
+            let (Some((libelle, ferme)), false) =
+                (avant, subdivise || a_des_mouvements(tx, numero)?)
             else {
                 return Err(refus(
                     "Le compte {} ne se supprime pas : fermez-le.",
@@ -323,7 +338,7 @@ impl Dossier {
                 tx,
                 &a.identifiant,
                 ("compte", numero, "suppression"),
-                Some(json!({ "libelle": libelle })),
+                Some(json!({ "libelle": libelle, "officiel": false, "ferme": ferme })),
                 None,
             )
         })
