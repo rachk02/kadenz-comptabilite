@@ -145,3 +145,40 @@ fn a_nouveaux_et_plusieurs_journaux() {
     assert_eq!(client.mouvements.credit, Montant::new(300));
     assert_eq!(client.solde, Montant::new(-4_499));
 }
+
+#[test]
+fn le_dernier_mois_se_ferme_avec_l_exercice() {
+    let mut e = Essai::neuf();
+    let apres = NaiveDate::from_ymd_opt(2028, 1, 15).unwrap();
+    let trop_tot = e.dossier.clore_exercice(&e.admin, apres).unwrap_err();
+    assert!(
+        trop_tot.to_string().contains("d'abord les mois"),
+        "{trop_tot}"
+    );
+    for _ in 0..11 {
+        e.dossier.clore_periode(&e.admin, apres).unwrap();
+    }
+    let refus = e.dossier.clore_periode(&e.admin, apres).unwrap_err();
+    assert!(refus.to_string().contains("dernier mois"), "{refus}");
+    // Écriture d'inventaire : décembre est encore ouvert.
+    let mut inventaire = e.saisie("INV-1", 10);
+    inventaire.date_valeur = Some(jour(12, 31));
+    e.dossier
+        .valider(&e.admin, &[inventaire], &Suivi::default())
+        .unwrap();
+    // Un brouillard d'un mois déjà clos bloque la clôture de l'exercice.
+    let attente = e.saisie("FAC-M", 5);
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &attente)
+        .unwrap();
+    let refus = e.dossier.clore_exercice(&e.admin, apres).unwrap_err();
+    assert!(refus.to_string().contains("brouillards"), "{refus}");
+    e.dossier.supprimer_brouillon(&e.admin, id).unwrap();
+    assert!(e.dossier.clore_exercice(&e.admin, jour(12, 31)).is_err());
+    let decembre = e.dossier.clore_exercice(&e.admin, apres).unwrap();
+    assert_eq!(decembre.fin, jour(12, 31));
+    let calendrier = e.dossier.calendrier(&e.admin).unwrap();
+    assert_eq!(calendrier.exercices()[0].periodes_closes(), 12);
+    assert!(calendrier.exercice_a_clore().is_none());
+}
