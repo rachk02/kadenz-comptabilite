@@ -1,0 +1,176 @@
+//! J8 : lettrage et rapprochement sans toucher aux écritures.
+
+use compta_domaine::lettrage::IdLigne;
+use compta_domaine::rapprochement::{IdElement, LigneReleve, Releve};
+use rusqlite::Connection;
+
+use super::*;
+
+/// Encaissement de la banque sur le client.
+fn regler(e: &mut Essai, piece: &str, montant: i64) -> EcritureValidee {
+    let mut s = e.saisie(piece, montant);
+    s.lignes = vec![
+        Ligne::new(e.banque.clone(), Sens::Debit, Montant::new(montant)),
+        Ligne::new(e.client.clone(), Sens::Credit, Montant::new(montant)),
+    ];
+    e.dossier
+        .valider(&e.admin, &[s], &Suivi::default())
+        .unwrap()
+        .remove(0)
+}
+
+/// Ordre de la ligne d'un compte dans une écriture.
+fn ligne_de(e: &Essai, ecriture: &EcritureValidee, compte: &NumeroCompte) -> IdLigne {
+    let l = e.dossier.lignes_a_lettrer(&e.admin, compte).unwrap();
+    l.iter()
+        .find(|l| l.ligne.id.rang == ecriture.rang())
+        .unwrap()
+        .ligne
+        .id
+}
+
+#[test]
+fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
+    let mut e = Essai::neuf();
+    let facture = e.valider("F-1", 1_000);
+    let paiement = regler(&mut e, "F-1", 1_000);
+    let autre = regler(&mut e, "F-2", 300);
+    let avant = e.dossier.ecritures_apres(&e.admin, 0, 100).unwrap();
+    let (client, banque) = (e.client.clone(), e.banque.clone());
+
+    let p = e.dossier.proposer_lettrages(&e.admin, &client).unwrap();
+    let groupe = vec![
+        ligne_de(&e, &facture, &client),
+        ligne_de(&e, &paiement, &client),
+    ];
+    assert_eq!(p.groupes, std::slice::from_ref(&groupe));
+    let seul = ligne_de(&e, &autre, &client);
+    assert!(
+        e.dossier
+            .lettrer(&e.admin, &client, &[groupe[0], seul])
+            .is_err()
+    );
+    let lettrage = e.dossier.lettrer(&e.admin, &client, &groupe).unwrap();
+    assert!(e.dossier.lettrer(&e.admin, &client, &groupe).is_err());
+    let balance = e
+        .dossier
+        .balance_agee(&e.admin, "41", jour(12, 31), &[30, 60, 90])
+        .unwrap();
+    assert_eq!(balance[0].total, Montant::new(-300));
+
+    let (r, o) = (groupe[0].rang, groupe[0].ordre);
+    for sql in [
+        format!("INSERT INTO lettrage_ligne VALUES ({lettrage}, {r}, {o}, 1)"),
+        format!("INSERT OR REPLACE INTO lettrage_ligne VALUES ({lettrage}, {r}, {o}, 1)"),
+        "UPDATE lettrage_ligne SET actif = 0".into(),
+        "DELETE FROM lettrage_ligne".into(),
+        "DELETE FROM lettrage".into(),
+    ] {
+        assert!(e.dossier.conn.execute(&sql, []).is_err(), "{sql}");
+    }
+
+    e.dossier.delettrer(&e.admin, lettrage).unwrap();
+    assert!(e.dossier.delettrer(&e.admin, lettrage).is_err());
+    e.dossier.lettrer(&e.admin, &client, &groupe).unwrap();
+    let traces: i64 = e
+        .dossier
+        .conn
+        .query_row("SELECT count(*) FROM lettrage", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(traces, 2);
+
+    let releve = Releve {
+        ouverture: Montant::new(500),
+        cloture: Montant::new(1_300),
+        lignes: [(1_000, "Virement Kaboré n°7"), (-200, "Frais « tenue » €")]
+            .map(|(m, libelle)| LigneReleve {
+                date: jour(3, 6),
+                libelle: libelle.into(),
+                reference: String::new(),
+                montant: Montant::new(m),
+            })
+            .into(),
+    };
+    let importe = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "relevé é.csv", b"mars", &releve)
+        .unwrap();
+    // Même fichier, puis un relevé qui ne prend pas la suite.
+    for contenu in [b"mars".as_slice(), b"avril"] {
+        assert!(
+            e.dossier
+                .importer_releve(&e.admin, &banque, "r.csv", contenu, &releve)
+                .is_err()
+        );
+    }
+    let livres = IdElement::Livres(ligne_de(&e, &paiement, &banque));
+    let virement = IdElement::Banque {
+        releve: importe,
+        ordre: 1,
+    };
+    let frais = IdElement::Banque {
+        releve: importe,
+        ordre: 2,
+    };
+    assert!(
+        e.dossier
+            .pointer(&e.admin, &banque, &[livres, frais])
+            .is_err()
+    );
+    let pointage = e
+        .dossier
+        .pointer(&e.admin, &banque, &[livres, virement])
+        .unwrap();
+    assert!(e.dossier.annuler_releve(&e.admin, importe).is_err());
+
+    let etat = e
+        .dossier
+        .etat_rapprochement(&e.admin, &banque, jour(3, 31))
+        .unwrap();
+    assert_eq!(etat.solde_livres, Montant::new(1_300));
+    assert_eq!(etat.solde_banque, Montant::new(1_300));
+    let montants = |v: &[compta_domaine::rapprochement::Element]| {
+        v.iter().map(|x| x.montant.unites()).collect::<Vec<_>>()
+    };
+    assert_eq!(montants(&etat.banque_en_suspens), [500, -200]);
+    assert_eq!(montants(&etat.livres_en_suspens), [300]);
+    assert_eq!(etat.ecart, Montant::ZERO);
+    // La veille du relevé, le règlement reste en suspens dans les livres.
+    let veille = e
+        .dossier
+        .etat_rapprochement(&e.admin, &banque, jour(3, 5))
+        .unwrap();
+    assert_eq!(montants(&veille.livres_en_suspens), [1_000, 300]);
+    assert_eq!(veille.ecart, Montant::ZERO);
+
+    let sql = format!("INSERT INTO pointage_element VALUES ({pointage}, 2, {importe}, 1, 1)");
+    for sql in [
+        sql.as_str(),
+        "DELETE FROM releve_ligne",
+        "DELETE FROM pointage",
+    ] {
+        assert!(e.dossier.conn.execute(sql, []).is_err(), "{sql}");
+    }
+    e.dossier.depointer(&e.admin, pointage).unwrap();
+    e.dossier.annuler_releve(&e.admin, importe).unwrap();
+
+    assert_eq!(e.dossier.ecritures_apres(&e.admin, 0, 100).unwrap(), avant);
+    assert_eq!(e.verifier(), 3);
+}
+
+#[test]
+fn migration_depuis_le_schema_2() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    for sql in &crate::base::MIGRATIONS[..2] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", 2).unwrap();
+    conn.execute("INSERT INTO journal VALUES ('BQ', 'Banque « locale »')", [])
+        .unwrap();
+    crate::base::migrer(&mut conn).unwrap();
+    crate::base::verifier_schema(&conn).unwrap();
+    let libelle: String = conn
+        .query_row("SELECT libelle FROM journal", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(libelle, "Banque « locale »");
+}
