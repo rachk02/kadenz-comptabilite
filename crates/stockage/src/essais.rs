@@ -347,6 +347,15 @@ fn le_sql_direct_ne_contourne_rien() {
     e.valider("FAC-1", 100);
     e.dossier.clore_periode(&e.admin, jour(2, 1)).unwrap();
     let conn = e.brute();
+    // Qui connaît la fonction du service passe ce premier barrage : les autres
+    // protections doivent tenir seules.
+    conn.create_scalar_function(
+        "compta_service",
+        0,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        |_| Ok(1),
+    )
+    .unwrap();
     let client = e.client.as_str().to_owned();
     let essais = [
         "UPDATE ecriture SET libelle = 'x'".into(),
@@ -1000,3 +1009,5 @@ fn memoire_de_pointe() -> usize {
 fn memoire_de_pointe() -> usize {
     0
 }
+
+mod relecture_a;

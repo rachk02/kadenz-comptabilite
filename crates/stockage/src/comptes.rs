@@ -21,6 +21,8 @@ pub struct Utilisateur {
     pub identifiant: String,
     pub role: Role,
     pub actif: bool,
+    /// Dossier où le compte existe : la session ne vaut que là.
+    pub(crate) dossier: String,
 }
 
 #[derive(Debug, Clone)]
@@ -31,7 +33,8 @@ pub struct NouvelUtilisateur {
     pub role: Role,
 }
 
-const COLONNES: &str = "id, nom_complet, identifiant, role, actif";
+const COLONNES: &str =
+    "id, nom_complet, identifiant, role, actif, (SELECT identifiant FROM dossier)";
 
 fn depuis_ligne(r: &Row<'_>) -> rusqlite::Result<Utilisateur> {
     let code: String = r.get(3)?;
@@ -48,6 +51,7 @@ fn depuis_ligne(r: &Row<'_>) -> rusqlite::Result<Utilisateur> {
         identifiant: r.get(2)?,
         role,
         actif: r.get(4)?,
+        dossier: r.get(5)?,
     })
 }
 
@@ -63,9 +67,20 @@ fn lire(conn: &Connection, id: i64) -> Resultat<Option<Utilisateur>> {
 
 /// Relit le compte en base : un rôle retiré ou un compte désactivé vaut
 /// aussitôt, quoi que dise la session.
-pub(crate) fn exiger(conn: &Connection, id: i64, droit: Droit) -> Resultat<Utilisateur> {
-    match lire(conn, id)? {
-        Some(u) if u.actif && u.role.autorise(droit) => Ok(u),
+pub(crate) fn exiger(
+    conn: &Connection,
+    acteur: &Utilisateur,
+    droit: Droit,
+) -> Resultat<Utilisateur> {
+    match lire(conn, acteur.id)? {
+        Some(u)
+            if u.actif
+                && u.role.autorise(droit)
+                && u.dossier == acteur.dossier
+                && u.identifiant == acteur.identifiant =>
+        {
+            Ok(u)
+        }
         _ => Err(Erreur::Interdit(droit)),
     }
 }
@@ -91,6 +106,20 @@ fn mot_de_passe_correct(mot_de_passe: &str, hache: &str) -> bool {
     })
 }
 
+/// Numéro du compte de cet identifiant, sans tenir compte de la casse, lettres
+/// accentuées comprises (NOCASE de SQLite s'arrête à l'ASCII).
+fn chercher(conn: &Connection, identifiant: &str) -> Resultat<Option<i64>> {
+    let cherche = identifiant.to_lowercase();
+    let mut requete = conn.prepare("SELECT id, identifiant FROM utilisateur")?;
+    let mut lignes = requete.query([])?;
+    while let Some(r) = lignes.next()? {
+        if r.get::<_, String>(1)?.to_lowercase() == cherche {
+            return Ok(Some(r.get(0)?));
+        }
+    }
+    Ok(None)
+}
+
 /// Création sans contrôle de droit : création du dossier et appel par
 /// [`Dossier::creer_utilisateur`].
 pub(crate) fn inserer(
@@ -109,12 +138,7 @@ pub(crate) fn inserer(
             &[],
         ));
     }
-    let deja_pris: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM utilisateur WHERE identifiant = ?1)",
-        [identifiant],
-        |r| r.get(0),
-    )?;
-    if deja_pris {
+    if chercher(conn, identifiant)?.is_some() {
         return Err(refus(
             "L'identifiant « {} » est déjà pris.",
             &[&identifiant],
@@ -147,14 +171,13 @@ impl Dossier {
     /// Ouvre une session. L'échec ne dit pas si c'est l'identifiant, le mot de
     /// passe ou l'état du compte.
     pub fn connecter(&mut self, identifiant: &str, mot_de_passe: &str) -> Resultat<Utilisateur> {
+        let id = chercher(&self.conn, identifiant.trim())?;
         let trouve: Option<(Utilisateur, String)> = self
             .conn
             .query_row(
-                &format!(
-                    "SELECT {COLONNES}, mot_de_passe_hache FROM utilisateur WHERE identifiant = ?1"
-                ),
-                [identifiant.trim()],
-                |r| Ok((depuis_ligne(r)?, r.get(5)?)),
+                &format!("SELECT {COLONNES}, mot_de_passe_hache FROM utilisateur WHERE id = ?1"),
+                [id],
+                |r| Ok((depuis_ligne(r)?, r.get(6)?)),
             )
             .optional()?;
         match trouve {
@@ -168,7 +191,7 @@ impl Dossier {
     }
 
     pub fn utilisateurs(&self, acteur: &Utilisateur) -> Resultat<Vec<Utilisateur>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let mut requete = self.conn.prepare(&format!(
             "SELECT {COLONNES} FROM utilisateur ORDER BY nom_complet"
         ))?;

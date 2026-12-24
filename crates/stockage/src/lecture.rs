@@ -9,14 +9,14 @@ use compta_domaine::{
     CodeExercice, CodeJournal, Montant, NumeroCompte, RefEcriture, Sens, TeteChaine,
 };
 use rusqlite::types::Value;
-use rusqlite::{Row, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
 use crate::base::{self, plie};
 use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::Dossier;
 use crate::droits::Droit;
 use crate::ecritures::reprendre;
-use crate::erreur::{Erreur, Resultat};
+use crate::erreur::{Erreur, Resultat, refus};
 use crate::structure::{date, iso};
 use crate::suivi::Suivi;
 
@@ -175,7 +175,7 @@ impl Dossier {
         sauter: usize,
         limite: usize,
     ) -> Resultat<Tranche<LigneLivre>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         self.lignes_livre(filtre, ORDRE_JOURNAL, sauter, limite)
     }
 
@@ -188,7 +188,7 @@ impl Dossier {
         sauter: usize,
         limite: usize,
     ) -> Resultat<Tranche<LigneLivre>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let ordre = format!("l.compte, {ORDRE_JOURNAL}");
         self.lignes_livre(filtre, &ordre, sauter, limite)
     }
@@ -196,20 +196,25 @@ impl Dossier {
     /// Cumuls par compte des lignes retenues. La balance entière est petite
     /// (un compte par ligne) : l'écran en prend les tranches qu'il veut.
     pub fn balance(&self, acteur: &Utilisateur, filtre: &Filtre) -> Resultat<Balance> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         // La jointure écarte toute ligne sans en-tête.
         let (conditions, valeurs) = conditions(filtre);
+        // Somme en deux moitiés de 32 bits : un cumul intermédiaire hors bornes
+        // qu'une correction ramène n'est pas une erreur, comme dans le domaine.
         let sql = format!(
-            "SELECT l.compte, l.sens, sum(l.montant){conditions} GROUP BY l.compte, l.sens"
+            "SELECT l.compte, l.sens, sum(l.montant >> 32), sum(l.montant & 4294967295)\
+             {conditions} GROUP BY l.compte, l.sens"
         );
         let mut requete = self.conn.prepare(&sql)?;
         let mut lignes = requete.query(params_from_iter(&valeurs))?;
         let mut comptes: BTreeMap<NumeroCompte, Cumuls> = BTreeMap::new();
-        // Un dépassement de capacité est une erreur de SQLite, pas un arrêt.
         while let Some(r) = lignes.next()? {
             let compte = NumeroCompte::try_from(r.get::<_, String>(0)?)?;
             let cumuls = comptes.entry(compte).or_default();
-            let montant = Montant::new(r.get(2)?);
+            let total = (i128::from(r.get::<_, i64>(2)?) << 32) + i128::from(r.get::<_, i64>(3)?);
+            let montant = Montant::new(
+                i64::try_from(total).map_err(|_| compta_domaine::Erreur::Depassement)?,
+            );
             if r.get::<_, i64>(1)? == 1 {
                 cumuls.debit = montant;
             } else {
@@ -223,14 +228,44 @@ impl Dossier {
     /// déclencheurs, puis toute la chaîne contre la tête conservée. Rend la
     /// tête, ou la première rupture.
     pub fn verifier(&self, acteur: &Utilisateur, suivi: &Suivi<'_>) -> Resultat<TeteChaine> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        base::liberer(&self.conn);
         base::verifier_base(&self.conn)?;
         // Lecture cohérente même si une validation arrive entre-temps.
         let tx = self.conn.unchecked_transaction()?;
-        let registre = reprendre(&tx, suivi);
-        if suivi.annule() {
-            return Err(Erreur::Annule);
-        }
-        Ok(registre?.tete())
+        let resultat = croiser(&tx, suivi);
+        drop(tx);
+        base::liberer(&self.conn);
+        resultat
+    }
+}
+
+/// Chaîne relue contre la tête conservée, puis contre l'audit.
+fn croiser(tx: &Connection, suivi: &Suivi<'_>) -> Resultat<TeteChaine> {
+    let registre = reprendre(tx, suivi);
+    if suivi.annule() {
+        return Err(Erreur::Annule);
+    }
+    let tete = registre?.tete();
+    // L'audit cite chaque validation : une chaîne recoupée à la fin, tête
+    // comprise, ne correspond plus à lui.
+    let ecart: Option<String> = tx
+        .query_row(
+            "SELECT a.entite_id FROM audit a
+                 LEFT JOIN ecriture e ON e.rang = CAST(a.entite_id AS INTEGER)
+                 WHERE a.entite = 'ecriture' AND a.action = 'validation'
+                     AND (e.rang IS NULL
+                         OR lower(hex(e.empreinte)) IS NOT json_extract(a.apres, '$.empreinte'))
+                 LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match ecart {
+        Some(rang) => Err(refus(
+            "Le journal d'audit cite une écriture absente ou différente au rang {}.",
+            &[&rang],
+        )),
+        None => Ok(tete),
     }
 }

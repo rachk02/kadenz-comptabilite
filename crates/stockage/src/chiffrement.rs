@@ -69,7 +69,7 @@ pub(crate) fn nouvelle_cle() -> Resultat<(String, Vec<u8>)> {
 /// Nombre de lignes de chaque table, par ordre de nom.
 pub(crate) fn comptes_par_table(conn: &Connection) -> Resultat<Vec<(String, i64)>> {
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     tables

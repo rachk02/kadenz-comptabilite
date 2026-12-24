@@ -109,7 +109,7 @@ fn a_des_mouvements(conn: &Connection, numero: &str) -> Resultat<bool> {
 
 impl Dossier {
     pub fn calendrier(&self, acteur: &Utilisateur) -> Resultat<Calendrier> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         calendrier(&self.conn)
     }
 
@@ -132,18 +132,36 @@ impl Dossier {
         })
     }
 
-    /// Clôt la plus ancienne période ouverte, si elle est terminée au jour
-    /// `aujourd_hui`.
+    /// Clôt la plus ancienne période ouverte, si elle est terminée et qu'aucun
+    /// brouillard n'y est daté. L'horloge du poste fait foi : `aujourd_hui` ne
+    /// peut que la retarder (les essais unitaires, eux, l'injectent).
     pub fn clore_periode(
         &mut self,
         acteur: &Utilisateur,
         aujourd_hui: NaiveDate,
     ) -> Resultat<Periode> {
+        let aujourd_hui = if cfg!(test) {
+            aujourd_hui
+        } else {
+            aujourd_hui.min(chrono::Local::now().date_naive())
+        };
         ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
             let periode = calendrier(tx)?.clore_periode_suivante()?;
             if periode.fin >= aujourd_hui {
                 return Err(refus(
                     "La période qui finit le {} n'est pas terminée.",
+                    &[&periode.fin.format("%d/%m/%Y")],
+                ));
+            }
+            let attend: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM brouillon
+                 WHERE json_extract(contenu, '$.date_valeur') BETWEEN ?1 AND ?2)",
+                [iso(periode.debut), iso(periode.fin)],
+                |r| r.get(0),
+            )?;
+            if attend {
+                return Err(refus(
+                    "Des brouillards sont datés dans la période qui finit le {} : validez-les ou supprimez-les.",
                     &[&periode.fin.format("%d/%m/%Y")],
                 ));
             }
@@ -165,7 +183,7 @@ impl Dossier {
 
     /// Le plan du dossier, dans l'ordre des numéros.
     pub fn comptes(&self, acteur: &Utilisateur) -> Resultat<Vec<Compte>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let mut requete = self.conn.prepare(
             "SELECT c.numero, c.libelle, c.officiel, c.ferme,
                  NOT EXISTS (SELECT 1 FROM compte s
@@ -312,7 +330,7 @@ impl Dossier {
     }
 
     pub fn journaux(&self, acteur: &Utilisateur) -> Resultat<Vec<Journal>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let mut requete = self
             .conn
             .prepare("SELECT code, libelle FROM journal ORDER BY code")?;

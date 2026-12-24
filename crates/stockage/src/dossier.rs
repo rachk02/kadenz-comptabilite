@@ -26,8 +26,20 @@ pub(crate) fn ecrire<T>(
     droit: Droit,
     action: impl FnOnce(&Transaction<'_>, &Utilisateur) -> Resultat<T>,
 ) -> Resultat<T> {
+    base::liberer(conn);
+    let resultat = transaction(conn, acteur, droit, action);
+    base::liberer(conn);
+    resultat
+}
+
+fn transaction<T>(
+    conn: &mut Connection,
+    acteur: &Utilisateur,
+    droit: Droit,
+    action: impl FnOnce(&Transaction<'_>, &Utilisateur) -> Resultat<T>,
+) -> Resultat<T> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let relu = comptes::exiger(&tx, acteur.id, droit)?;
+    let relu = comptes::exiger(&tx, acteur, droit)?;
     if !acces_ecriture() {
         return Err(refus("Le logiciel est en lecture seule.", &[]));
     }
@@ -283,7 +295,7 @@ impl Dossier {
     }
 
     pub fn fiche(&self, acteur: &Utilisateur) -> Resultat<Fiche> {
-        comptes::exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        comptes::exiger(&self.conn, acteur, Droit::Consulter)?;
         self.lire_fiche()
     }
 
@@ -291,7 +303,16 @@ impl Dossier {
         if fiche.raison_sociale.trim().is_empty() {
             return Err(refus("La raison sociale est obligatoire.", &[]));
         }
-        let avant = self.lire_fiche()?.raison_sociale;
+        let tracer = |f: &Fiche| {
+            json!({
+                "raison_sociale": f.raison_sociale.trim(),
+                "forme_juridique": f.forme_juridique,
+                "adresse": f.adresse,
+                "immatriculation": f.immatriculation,
+                "numero_fiscal": f.numero_fiscal,
+            })
+        };
+        let avant = tracer(&self.lire_fiche()?);
         let identifiant = self.identifiant.clone();
         ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
             tx.execute(
@@ -309,14 +330,8 @@ impl Dossier {
                 tx,
                 &a.identifiant,
                 ("dossier", &identifiant, "modification"),
-                Some(json!({ "raison_sociale": avant })),
-                Some(json!({
-                    "raison_sociale": fiche.raison_sociale.trim(),
-                    "forme_juridique": fiche.forme_juridique,
-                    "adresse": fiche.adresse,
-                    "immatriculation": fiche.immatriculation,
-                    "numero_fiscal": fiche.numero_fiscal,
-                })),
+                Some(avant),
+                Some(tracer(fiche)),
             )
         })
     }
@@ -373,7 +388,7 @@ impl Dossier {
         sauter: usize,
         limite: usize,
     ) -> Resultat<Vec<EntreeAudit>> {
-        comptes::exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        comptes::exiger(&self.conn, acteur, Droit::Consulter)?;
         audit::lister(&self.conn, sauter, limite)
     }
 

@@ -343,6 +343,12 @@ impl Dossier {
                         tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
                     }
                     // Le registre a avancé sans que la base suive : tout arrêter.
+                    // Annulation ou panne de la base : rien n'est un refus du
+                    // brouillard, tout le lot s'arrête.
+                    Err(Erreur::Annule | Erreur::Sqlite(_) | Erreur::Io(_)) => {
+                        return sort.map(|_| sorts);
+                    }
+                    // Le registre a avancé sans que la base suive : tout arrêter.
                     Err(_) if registre.tete() != avant => return sort.map(|_| sorts),
                     Err(_) => {}
                 }
@@ -387,7 +393,7 @@ impl Dossier {
         acteur: &Utilisateur,
         cible: &RefEcriture,
     ) -> Resultat<Option<EcritureValidee>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         lire_reference(&self.conn, cible)
     }
 
@@ -399,7 +405,7 @@ impl Dossier {
         apres: u64,
         limite: u32,
     ) -> Resultat<Vec<EcritureValidee>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let du = i64::try_from(apres).unwrap_or(i64::MAX).saturating_add(1);
         let au = du.saturating_add(i64::from(limite) - 1);
         charger(&self.conn, du, au, &Suivi::default())
@@ -466,7 +472,7 @@ impl Dossier {
         sauter: usize,
         limite: usize,
     ) -> Resultat<crate::lecture::Tranche<(i64, Brouillard)>> {
-        exiger(&self.conn, acteur.id, Droit::Consulter)?;
+        exiger(&self.conn, acteur, Droit::Consulter)?;
         let total: i64 = self
             .conn
             .query_row("SELECT count(*) FROM brouillon", [], |r| r.get(0))?;

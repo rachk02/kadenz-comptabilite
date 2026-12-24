@@ -30,6 +30,13 @@ pub(crate) fn ouvrir_avec_cle(chemin: &Path, cle: &str) -> Resultat<Connection> 
     conn.pragma_update(None, "recursive_triggers", "ON")?;
     // 64 Mo de pages déchiffrées en mémoire : les lire coûte plus que le reste.
     conn.pragma_update(None, "cache_size", -65_536)?;
+    // Exigée par le déclencheur `ecriture_par_le_service`.
+    conn.create_scalar_function(
+        "compta_service",
+        0,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_INNOCUOUS,
+        |_| Ok(1),
+    )?;
     migrer(&mut conn)?;
     // Recherche sans tenir compte de la casse ni des accents.
     conn.create_scalar_function(
@@ -63,6 +70,18 @@ pub(crate) fn plie(texte: &str) -> String {
     sortie
 }
 
+/// Une interruption peut frapper l'annulation elle-même et laisser la
+/// transaction ouverte, avec son verrou : la refaire jusqu'à ce qu'elle passe.
+pub(crate) fn liberer(conn: &Connection) {
+    for _ in 0..1_000 {
+        if conn.is_autocommit() {
+            return;
+        }
+        // Un échec se voit au tour suivant : la connexion n'est pas libérée.
+        let _ = conn.execute_batch("ROLLBACK");
+    }
+}
+
 pub(crate) fn migrer(conn: &mut Connection) -> Resultat<()> {
     let base: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let application = version_schema_application();
@@ -81,7 +100,7 @@ pub(crate) fn migrer(conn: &mut Connection) -> Resultat<()> {
 fn objets(conn: &Connection) -> Resultat<Vec<(String, String, String)>> {
     let mut requete = conn.prepare(
         "SELECT type, name, sql FROM sqlite_master
-         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type, name",
+         WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type, name",
     )?;
     let lignes = requete
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)))?

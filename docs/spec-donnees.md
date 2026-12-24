@@ -61,6 +61,8 @@ Si quoi que ce soit échoue après l'étape 5, le registre en mémoire est jeté
 
 ## 4. Irréversibilité
 
+Les tables protégées n'ont pas de rowid caché. Une écriture ne s'insère que sur une connexion du logiciel (fonction `compta_service`) : un autre outil ne peut pas en forger une qui bloquerait la chaîne. Qui possède la clé et recrée cette fonction le peut encore. L'audit se numérote sans trou.
+
 Des déclencheurs SQL refusent :
 
 - tout `UPDATE`, `DELETE` ou remplacement (`INSERT OR REPLACE`) sur `ecriture`, `ligne` et `audit` ;
@@ -71,7 +73,7 @@ Des déclencheurs SQL refusent :
 - la modification ou la suppression d'un compte officiel (sauf sa fermeture), la suppression ou le renumérotage d'un compte mouvementé ;
 - la suppression ou le changement de code d'un journal mouvementé.
 
-**Limite.** Qui possède la clé peut supprimer un déclencheur puis modifier la base. SQL ne peut pas l'empêcher. La commande « Vérifier le dossier » le voit : elle compare les déclencheurs au schéma attendu, refait la chaîne SHA-256 et la compare à la tête conservée. Une falsification qui recalculerait toute la chaîne et la tête, puis recréerait les déclencheurs, resterait invisible : seule une empreinte notée hors de la base (édition imprimée) la révèle.
+**Limite.** Qui possède la clé peut supprimer un déclencheur puis modifier la base. SQL ne peut pas l'empêcher. La commande « Vérifier le dossier » le voit : elle compare les déclencheurs au schéma attendu, refait la chaîne SHA-256, la compare à la tête conservée, puis vérifie que chaque validation citée par l'audit se retrouve dans la chaîne. Une falsification qui recalculerait toute la chaîne et la tête, puis recréerait les déclencheurs, resterait invisible : seule une empreinte notée hors de la base (édition imprimée) la révèle.
 
 ## 5. Comptes du plan
 
@@ -84,7 +86,7 @@ Des déclencheurs SQL refusent :
 
 - Créer un exercice passe par `Calendrier::nouveau` (contiguïté, article 7) puis écrit ses périodes mensuelles.
 - Le calendrier présenté au domaine est toujours reconstruit des tables, avec les périodes closes.
-- Clore : la plus ancienne période ouverte, et seulement si sa fin est passée.
+- Clore : la plus ancienne période ouverte, seulement si sa fin est passée à l'horloge du poste (la date donnée par l'appelant ne peut que la retarder) et si aucun brouillard n'y est daté.
 
 ## 7. Rôles et droits (proposition)
 
@@ -99,15 +101,15 @@ Des déclencheurs SQL refusent :
 | Sauvegarder | oui | oui | non | non |
 | Gérer les utilisateurs | oui | non | non | non |
 
-La matrice est fixe dans le code. Toute écriture comptable ou de paramétrage passe par un point unique qui relit le rôle en base et appelle `acces_ecriture()`, qui répond oui (décision 14). Restent en dehors : la trace de connexion, le réglage et la trace des sauvegardes (on doit pouvoir sauvegarder en lecture seule) et la restauration.
+La matrice est fixe dans le code. Une session ne vaut que dans le dossier où elle a été ouverte ; les identifiants se comparent sans casse, lettres accentuées comprises. Toute écriture comptable ou de paramétrage passe par un point unique qui relit le rôle en base et appelle `acces_ecriture()`, qui répond oui (décision 14). Restent en dehors : la trace de connexion, le réglage et la trace des sauvegardes (on doit pouvoir sauvegarder en lecture seule) et la restauration.
 
 L'auteur d'une écriture est le compte qui la valide ; qui a saisi le brouillon reste dans le journal d'audit. Un dossier garde au moins un administrateur actif.
 
 ## 8. Sauvegarde et restauration
 
 - Copie par l'API de sauvegarde en ligne, rechiffrée par le mot de passe de sauvegarde (8 caractères au moins), en journal `DELETE`.
-- Chaque entreprise a son propre dossier de sauvegarde. Nom : `compta-<identifiant>-<genre>-AAAAMMJJ-HHMMSS.kcs`. La rotation (10 automatiques) ne touche que les fichiers de cet identifiant.
-- Restauration : la sauvegarde est recopiée à part, puis migrée et vérifiée (intégrité, clés étrangères, déclencheurs, chaîne et tête) **avant** tout échange. La base courante est renommée `.avant-restauration-<horodatage>`, jamais supprimée. Une sauvegarde d'un autre dossier est refusée.
+- Chaque entreprise a son propre dossier de sauvegarde. Nom : `compta-<identifiant>-<genre>-AAAAMMJJ-HHMMSS.kcs`. La rotation (10 automatiques) ne touche que les fichiers de cet identifiant et garde toujours celle qui vient d'être faite. Un réglage abîmé est une erreur dite. Les sauvegardes ne se rangent pas sous les données (chemins comparés sous leur forme réelle, sans casse) ; un partage réseau est accepté.
+- Restauration : la sauvegarde est recopiée à part, puis migrée et vérifiée (intégrité, clés étrangères, déclencheurs, chaîne et tête) **avant** tout échange. Le WAL de la base courante est replié, puis elle est renommée `.avant-restauration-<horodatage>`, jamais supprimée ; un WAL ou SHM restant prend ce nom suivi de `-wal` ou `-shm`. L'audit note le compte Windows et le nombre d'écritures retirées. Une sauvegarde d'un autre dossier est refusée.
 
 ## 9. Migrations
 

@@ -52,7 +52,7 @@ CREATE TABLE exercice (
     code TEXT PRIMARY KEY,
     debut TEXT NOT NULL CHECK (debut IS date(debut)),
     fin TEXT NOT NULL CHECK (fin IS date(fin) AND fin >= debut)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TRIGGER exercice_remplacement BEFORE INSERT ON exercice
 WHEN EXISTS (SELECT 1 FROM exercice WHERE code = NEW.code)
@@ -74,7 +74,7 @@ CREATE TABLE periode (
     CHECK ((close_le IS NULL) = (close_par IS NULL)),
     -- Une période se clôt après son dernier jour.
     CHECK (close_le IS NULL OR substr(close_le, 1, 10) > fin)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TRIGGER periode_insertion BEFORE INSERT ON periode
 WHEN NEW.close_le IS NOT NULL
@@ -99,7 +99,7 @@ CREATE TABLE compte (
     libelle TEXT NOT NULL CHECK (trim(libelle) <> ''),
     officiel INTEGER NOT NULL CHECK (officiel IN (0, 1)),
     ferme INTEGER NOT NULL CHECK (ferme IN (0, 1))
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 -- Le plan officiel se copie avant la fiche du dossier, jamais après.
 CREATE TRIGGER compte_insertion BEFORE INSERT ON compte
@@ -119,7 +119,7 @@ BEGIN SELECT RAISE(ABORT, 'un compte officiel ou mouvementé ne se supprime pas'
 CREATE TABLE journal (
     code TEXT PRIMARY KEY CHECK (trim(code) <> ''),
     libelle TEXT NOT NULL CHECK (trim(libelle) <> '')
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TRIGGER journal_remplacement BEFORE INSERT ON journal
 WHEN EXISTS (SELECT 1 FROM journal WHERE code = NEW.code)
@@ -197,12 +197,19 @@ WHEN NOT EXISTS (
 BEGIN SELECT RAISE(ABORT, 'aucune période ouverte à la date d''enregistrement'); END;
 
 CREATE TRIGGER ecriture_equilibre BEFORE INSERT ON ecriture
-WHEN (SELECT count(*) <> NEW.nombre_lignes
+WHEN NEW.total_debit IS NOT NEW.total_credit
+    OR (SELECT count(*) <> NEW.nombre_lignes
           OR count(DISTINCT compte) < 2
           OR coalesce(sum(iif(sens = 1, montant, 0)), 0) <> NEW.total_debit
           OR coalesce(sum(iif(sens = 2, montant, 0)), 0) <> NEW.total_credit
       FROM ligne WHERE ecriture = NEW.rang)
 BEGIN SELECT RAISE(ABORT, 'lignes incomplètes ou écriture déséquilibrée'); END;
+
+-- compta_service() n'existe que sur les connexions du logiciel : une écriture
+-- ne s'insère pas depuis un autre outil, qui ne sait pas calculer l'empreinte.
+CREATE TRIGGER ecriture_par_le_service BEFORE INSERT ON ecriture
+WHEN compta_service() IS NOT 1
+BEGIN SELECT RAISE(ABORT, 'une écriture s''insère par le logiciel'); END;
 
 CREATE TRIGGER ecriture_tete AFTER INSERT ON ecriture
 BEGIN UPDATE chaine SET rang = NEW.rang, empreinte = NEW.empreinte; END;
@@ -252,7 +259,8 @@ CREATE TRIGGER chaine_suppression BEFORE DELETE ON chaine
 BEGIN SELECT RAISE(ABORT, 'la tête de chaîne ne se supprime pas'); END;
 
 CREATE TABLE audit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- Sans AUTOINCREMENT : la suite ne dépend pas d'un compteur modifiable.
+    id INTEGER PRIMARY KEY,
     date TEXT NOT NULL,
     utilisateur TEXT NOT NULL,
     entite TEXT NOT NULL,
@@ -263,8 +271,15 @@ CREATE TABLE audit (
 ) STRICT;
 
 CREATE TRIGGER audit_remplacement BEFORE INSERT ON audit
-WHEN EXISTS (SELECT 1 FROM audit WHERE id = NEW.id)
+WHEN NEW.id > 0 AND EXISTS (SELECT 1 FROM audit WHERE id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'le journal d''audit est en ajout seul'); END;
+
+-- Avant l'insertion, un identifiant laissé à SQLite vaut -1 : la suite des
+-- numéros se contrôle après, sans quoi une ligne -1 ou très grande bloquerait
+-- toute écriture ultérieure.
+CREATE TRIGGER audit_suite AFTER INSERT ON audit
+WHEN NEW.id IS NOT (SELECT coalesce(max(id), 0) + 1 FROM audit WHERE id <> NEW.id)
+BEGIN SELECT RAISE(ABORT, 'le journal d''audit se numérote sans trou'); END;
 
 CREATE TRIGGER audit_modification BEFORE UPDATE ON audit
 BEGIN SELECT RAISE(ABORT, 'le journal d''audit est en ajout seul'); END;
