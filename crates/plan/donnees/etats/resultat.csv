@@ -1,43 +1,43 @@
-ordre;ref;libelle;note;signe;formule;page_pdf
-1;TA;Ventes de marchandises;21;+;;1007
-2;RA;Achats de marchandises;22;-;;1007
-3;RB;Variation de stocks de marchandises;6;-/+;;1007
-4;XA;MARGE COMMERCIALE (Somme TA à RB);;;TA+RA+RB;1007
-5;TB;Ventes de produits fabriqués;21;+;;1007
-6;TC;Travaux, services vendus;21;+;;1007
-7;TD;Produits accessoires;21;+;;1007
-8;XB;CHIFFRE D'AFFAIRES (A + B + C + D);;;TA+TB+TC+TD;1007
-9;TE;Production stockée (ou déstockage);6;-/+;;1007
-10;TF;Production immobilisée;21;;;1007
-11;TG;Subventions d'exploitation;21;;;1007
-12;TH;Autres produits;21;+;;1007
-13;TI;Transferts de charges d'exploitation;12;+;;1007
-14;RC;Achats de matières premières et fournitures liées;22;-;;1007
-15;RD;Variation de stocks de matières premières et fournitures liées;6;-/+;;1007
-16;RE;Autres achats;22;-;;1007
-17;RF;Variation de stocks d'autres approvisionnements;6;-/+;;1007
-18;RG;Transports;23;-;;1007
-19;RH;Services extérieurs;24;-;;1007
-20;RI;Impôts et taxes;25;-;;1007
-21;RJ;Autres charges;26;-;;1007
-22;XC;VALEUR AJOUTEE (XB +RA+RB) + (somme TE à RJ);;;XB+RA+RB+TE+TF+TG+TH+TI+RC+RD+RE+RF+RG+RH+RI+RJ;1007
-23;RK;Charges de personnel;27;-;;1007
-24;XD;EXCEDENT BRUT D'EXPLOITATION (XC+RK);28;;XC+RK;1007
-25;TJ;Reprises d'amortissements, provisions et dépréciations;28;+;;1007
-26;RL;Dotations aux amortissements, aux provisions et dépréciations;3C&28;-;;1007
-27;XE;RESULTAT D'EXPLOITATION (XD+TJ+ RL);;;XD+TJ+RL;1007
-28;TK;Revenus financiers et assimilés;29;+;;1007
-29;TL;Reprises de provisions et dépréciations financières;28;+;;1007
-30;TM;Transferts de charges financières;12;+;;1007
-31;RM;Frais financiers et charges assimilées;29;-;;1007
-32;RN;Dotations aux provisions et aux dépréciations financières;3C&28;-;;1007
-33;XF;RESULTAT FINANCIER (somme TK à RN);;;TK+TL+TM+RM+RN;1007
-34;XG;RESULTAT DES ACTIVITES ORDINAIRES (XE+XF);;;XE+XF;1007
-35;TN;Produits des cessions d'immobilisations;3D;+;;1007
-36;TO;Autres Produits HAO;30;+;;1007
-37;RO;Valeurs comptables des cessions d'immobilisations;3D;-;;1007
-38;RP;Autres Charges HAO;30;-;;1007
-39;XH;RESULTAT HORS ACTIVITES ORDINAIRES (somme TN à RP);;;TN+TO+RO+RP;1007
-40;RQ;Participation des travailleurs;30;-;;1007
-41;RS;Impôts sur le résultat;;-;;1007
-42;XI;RESULTAT NET (XG+XH+RQ+RS);;;XG+XH+RQ+RS;1007
+ordre;ref;libelle;note;signe;formule;page_pdf;source_signe
+1;TA;Ventes de marchandises;21;+;;1007;
+2;RA;Achats de marchandises;22;-;;1007;
+3;RB;Variation de stocks de marchandises;6;-/+;;1007;
+4;XA;MARGE COMMERCIALE (Somme TA à RB);;;TA+RA+RB;1007;
+5;TB;Ventes de produits fabriqués;21;+;;1007;
+6;TC;Travaux, services vendus;21;+;;1007;
+7;TD;Produits accessoires;21;+;;1007;
+8;XB;CHIFFRE D'AFFAIRES (A + B + C + D);;;TA+TB+TC+TD;1007;
+9;TE;Production stockée (ou déstockage);6;-/+;;1007;
+10;TF;Production immobilisée;21;+;;1007;jo-ohada p.1072, confirmé par texte-integral p.1050
+11;TG;Subventions d'exploitation;21;+;;1007;jo-ohada p.1072, confirmé par texte-integral p.1050
+12;TH;Autres produits;21;+;;1007;
+13;TI;Transferts de charges d'exploitation;12;+;;1007;
+14;RC;Achats de matières premières et fournitures liées;22;-;;1007;
+15;RD;Variation de stocks de matières premières et fournitures liées;6;-/+;;1007;
+16;RE;Autres achats;22;-;;1007;
+17;RF;Variation de stocks d'autres approvisionnements;6;-/+;;1007;
+18;RG;Transports;23;-;;1007;
+19;RH;Services extérieurs;24;-;;1007;
+20;RI;Impôts et taxes;25;-;;1007;
+21;RJ;Autres charges;26;-;;1007;
+22;XC;VALEUR AJOUTEE (XB +RA+RB) + (somme TE à RJ);;;XB+RA+RB+TE+TF+TG+TH+TI+RC+RD+RE+RF+RG+RH+RI+RJ;1007;
+23;RK;Charges de personnel;27;-;;1007;
+24;XD;EXCEDENT BRUT D'EXPLOITATION (XC+RK);28;;XC+RK;1007;
+25;TJ;Reprises d'amortissements, provisions et dépréciations;28;+;;1007;
+26;RL;Dotations aux amortissements, aux provisions et dépréciations;3C&28;-;;1007;
+27;XE;RESULTAT D'EXPLOITATION (XD+TJ+ RL);;;XD+TJ+RL;1007;
+28;TK;Revenus financiers et assimilés;29;+;;1007;
+29;TL;Reprises de provisions et dépréciations financières;28;+;;1007;
+30;TM;Transferts de charges financières;12;+;;1007;
+31;RM;Frais financiers et charges assimilées;29;-;;1007;
+32;RN;Dotations aux provisions et aux dépréciations financières;3C&28;-;;1007;
+33;XF;RESULTAT FINANCIER (somme TK à RN);;;TK+TL+TM+RM+RN;1007;
+34;XG;RESULTAT DES ACTIVITES ORDINAIRES (XE+XF);;;XE+XF;1007;
+35;TN;Produits des cessions d'immobilisations;3D;+;;1007;
+36;TO;Autres Produits HAO;30;+;;1007;
+37;RO;Valeurs comptables des cessions d'immobilisations;3D;-;;1007;
+38;RP;Autres Charges HAO;30;-;;1007;
+39;XH;RESULTAT HORS ACTIVITES ORDINAIRES (somme TN à RP);;;TN+TO+RO+RP;1007;
+40;RQ;Participation des travailleurs;30;-;;1007;
+41;RS;Impôts sur le résultat;;-;;1007;
+42;XI;RESULTAT NET (XG+XH+RQ+RS);;;XG+XH+RQ+RS;1007;
