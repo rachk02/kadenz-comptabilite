@@ -145,12 +145,7 @@ component LigneSauvegarde inherits Rectangle {
         root.choisir();
     }
 
-    zone := TouchArea {
-        clicked => {
-            root.choisir();
-        }
-    }
-
+    // Sous la zone de clic : au-dessus, il la prendrait pour lui.
     clavier := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == " ") {
@@ -158,6 +153,12 @@ component LigneSauvegarde inherits Rectangle {
                 return accept;
             }
             return reject;
+        }
+    }
+
+    zone := TouchArea {
+        clicked => {
+            root.choisir();
         }
     }
 

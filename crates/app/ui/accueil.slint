@@ -643,12 +643,7 @@ component LigneDossier inherits Rectangle {
         root.choisir();
     }
 
-    zone := TouchArea {
-        clicked => {
-            root.choisir();
-        }
-    }
-
+    // Sous la zone de clic : au-dessus, il la prendrait pour lui.
     clavier := FocusScope {
         enabled: root.ouvrable;
         key-pressed(e) => {
@@ -657,6 +652,12 @@ component LigneDossier inherits Rectangle {
                 return accept;
             }
             return reject;
+        }
+    }
+
+    zone := TouchArea {
+        clicked => {
+            root.choisir();
         }
     }
 
