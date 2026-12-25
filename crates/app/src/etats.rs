@@ -403,6 +403,11 @@ fn montrer(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_flux_anomalies(anomalies(Onglet::Flux));
     api.set_bilan_questions(questions_ui(e, &c.questions_bilan));
     api.set_flux_questions(questions_ui(e, &c.questions_flux));
+    let attend = |q: &[lecture::Question]| {
+        i32::try_from(q.iter().filter(|q| !q.repondue).count()).unwrap_or(i32::MAX)
+    };
+    api.set_bilan_a_repondre(attend(&c.questions_bilan));
+    api.set_flux_a_repondre(attend(&c.questions_flux));
     api.set_lecture_seule(if c.peut_saisir { "" } else { SEUL }.into());
     montrer_notes(e, f);
 }

@@ -80,6 +80,9 @@ export global EtatsApi {
     in property <[QuestionUi]> bilan-questions;
     in property <[QuestionUi]> flux-questions;
     in property <string> question-erreur;
+    // Questions encore sans réponse, montrées sur le volet replié.
+    in property <int> bilan-a-repondre;
+    in property <int> flux-a-repondre;
     // Volet sous le titre : 0 replié, 1 à répartir, 2 comptes signalés.
     in-out property <int> volet: 0;
     callback repondre(string, int);
@@ -446,8 +449,12 @@ component Anomalies inherits VerticalLayout {
 component Volet inherits VerticalLayout {
     in property <[QuestionUi]> questions;
     in property <[CompteEtatUi]> anomalies;
+    in property <string> nom-questions;
+    in property <int> a-repondre;
 
-    spacing: 8px;
+    property <bool> questions-ouvertes: EtatsApi.volet == 1 && root.questions.length > 0;
+    property <bool> comptes-ouverts: EtatsApi.volet == 2 && root.anomalies.length > 0;
+
     vertical-stretch: 0;
 
     HorizontalLayout {
@@ -455,8 +462,8 @@ component Volet inherits VerticalLayout {
         spacing: 8px;
 
         if root.questions.length > 0: Bouton {
-            text: @tr("À répartir ({})", root.questions.length);
-            primary: EtatsApi.volet == 1;
+            text: @tr("{} ({})", root.nom-questions, root.a-repondre);
+            icone: root.questions-ouvertes ? @image-url("icones/actions/fermer.svg") : @image-url("icones/actions/bas.svg");
             clicked => {
                 EtatsApi.volet = EtatsApi.volet == 1 ? 0 : 1;
             }
@@ -464,26 +471,45 @@ component Volet inherits VerticalLayout {
 
         if root.anomalies.length > 0: Bouton {
             text: @tr("Comptes signalés ({})", root.anomalies.length);
-            primary: EtatsApi.volet == 2;
+            icone: root.comptes-ouverts ? @image-url("icones/actions/fermer.svg") : @image-url("icones/actions/bas.svg");
             clicked => {
                 EtatsApi.volet = EtatsApi.volet == 2 ? 0 : 2;
             }
         }
     }
 
-    if EtatsApi.volet == 1 && root.questions.length > 0: Flickable {
-        height: min(corps.preferred-height, 220px);
-        content-height: corps.preferred-height;
+    // Toujours là ; sans hauteur ni focus tant que le volet est replié.
+    Rectangle {
+        height: root.questions-ouvertes ? min(corps.preferred-height, 220px) + 8px : 0px;
+        animate height { duration: Affichage.duree; easing: ease-out; }
+        visible: root.questions-ouvertes;
+        clip: true;
 
-        corps := Questions {
-            width: parent.width;
-            alignment: start;
-            questions: root.questions;
+        Flickable {
+            y: 8px;
+            height: min(corps.preferred-height, 220px);
+            content-height: corps.preferred-height;
+
+            corps := Questions {
+                width: parent.width;
+                alignment: start;
+                questions: root.questions;
+            }
         }
     }
 
-    if EtatsApi.volet == 2 && root.anomalies.length > 0: Anomalies {
-        comptes: root.anomalies;
+    Rectangle {
+        height: root.comptes-ouverts ? min(root.anomalies.length, 5) * 42px + 8px : 0px;
+        animate height { duration: Affichage.duree; easing: ease-out; }
+        visible: root.comptes-ouverts;
+        clip: true;
+
+        Anomalies {
+            y: 8px;
+            width: parent.width;
+            height: min(root.anomalies.length, 5) * 42px;
+            comptes: root.anomalies;
+        }
     }
 }
 
@@ -495,6 +521,8 @@ component Etat inherits VerticalLayout {
     in property <[string]> alertes;
     in property <[CompteEtatUi]> anomalies;
     in property <[QuestionUi]> questions;
+    in property <string> nom-questions;
+    in property <int> a-repondre;
 
     spacing: 6px;
     horizontal-stretch: 1;
@@ -506,6 +534,8 @@ component Etat inherits VerticalLayout {
     if root.questions.length > 0 || root.anomalies.length > 0: Volet {
         questions: root.questions;
         anomalies: root.anomalies;
+        nom-questions: root.nom-questions;
+        a-repondre: root.a-repondre;
     }
 
     Tableau {
@@ -1061,6 +1091,8 @@ export component PageEtats inherits FocusScope {
                 alertes: EtatsApi.bilan-alertes;
                 anomalies: EtatsApi.bilan-anomalies;
                 questions: EtatsApi.bilan-questions;
+                nom-questions: @tr("À répartir");
+                a-repondre: EtatsApi.bilan-a-repondre;
             }
 
             if EtatsApi.onglet == 1: Etat {
@@ -1090,6 +1122,8 @@ export component PageEtats inherits FocusScope {
                 alertes: EtatsApi.flux-alertes;
                 anomalies: EtatsApi.flux-anomalies;
                 questions: EtatsApi.flux-questions;
+                nom-questions: @tr("À préciser");
+                a-repondre: EtatsApi.flux-a-repondre;
             }
 
             Fiche { }

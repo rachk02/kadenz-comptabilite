@@ -267,6 +267,8 @@ pub(crate) struct Question {
     pub champs: Vec<(String, String)>,
     /// Solde à répartir, dans le signe des postes.
     pub a_repartir: Montant,
+    /// Réponse gardée et, pour une répartition, toujours égale au solde.
+    pub repondue: bool,
 }
 
 fn saisies(dossier: &Dossier, code: &CodeExercice) -> Resultat<Saisies> {
@@ -437,6 +439,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
                 })
                 .collect(),
             a_repartir,
+            repondue: saisie.is_some_and(|s| compta_etats::repartition_valide(s, a_repartir)),
         });
     }
     let mut a_demander: BTreeSet<String> = flux
@@ -464,6 +467,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             choisi: reponses.get(&compte).map(|oui| usize::from(!oui)),
             champs: Vec::new(),
             a_repartir: Montant::ZERO,
+            repondue: reponses.contains_key(&compte),
             compte,
         })
         .collect();
