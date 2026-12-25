@@ -16,6 +16,7 @@ use compta_import::{Apercu, Correspondances, ErreurImport, PieceApercue, Refus, 
 use compta_stockage::{Dossier, Droit, Suivi, Utilisateur, est_un_reglement};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
+use crate::cloture::Garde;
 use crate::session::{Ordre, Retour, Travail};
 use crate::{
     CompteImportUi, FenetrePrincipale, ImportKadenzApi, JournalImportUi, LigneImportUi, Page,
@@ -30,6 +31,11 @@ const FINI: i32 = 4;
 const CHOISIR_JOURNAL: &str = "Choisir un journal";
 /// Motifs montrés au-dessus de la liste ; les suivants sont comptés.
 const MOTIFS: usize = 4;
+
+const PANNE_APERCU: &str = "La préparation de l'aperçu s'est arrêtée sur une erreur. Fermez le \
+     logiciel puis rouvrez-le.";
+const PANNE_IMPORT: &str = "L'import s'est arrêté sur une erreur : il a pu aboutir ou non. Fermez \
+     le logiciel, rouvrez-le et vérifiez les journaux avant de recommencer.";
 
 struct Fichier {
     nom: String,
@@ -558,6 +564,16 @@ fn travailler<T: Send + 'static>(
 
 type Calcul = Result<(Apercu, Referentiels, Presentation), ErreurImport>;
 
+/// Rend la main à l'écran si le travail panique avant de répondre : le retour,
+/// lui, ne viendra pas.
+fn garder(f: &FenetrePrincipale, panne: impl FnOnce(&FenetrePrincipale) + Send + 'static) -> Garde {
+    let faible = f.as_weak();
+    Garde::new(move || {
+        // Fenêtre déjà fermée : rien à rendre.
+        let _ = faible.upgrade_in_event_loop(move |f| panne(&f));
+    })
+}
+
 /// Demande l'aperçu du fichier avec les correspondances du moment.
 fn calculer(f: &FenetrePrincipale) {
     let Some((fichier, correspondances, tour, calcul)) = etat(|e| {
@@ -568,12 +584,23 @@ fn calculer(f: &FenetrePrincipale) {
         return;
     };
     api(f).set_calcul(true);
+    let garde = garder(f, move |f| {
+        if etat(|e| (e.tour, e.calcul) == (tour, calcul)) {
+            api(f).set_calcul(false);
+            refuser(f, PANNE_APERCU.into());
+        }
+    });
     travailler(
         move |d, u| -> Calcul {
-            let lus = referentiels(d, u)?;
-            let a = apercu(d, u, &fichier.nom, &fichier.octets, &correspondances)?;
-            let p = presenter(&a, &correspondances);
-            Ok((a, lus, p))
+            let calculer = || {
+                let lus = referentiels(d, u)?;
+                let a = apercu(d, u, &fichier.nom, &fichier.octets, &correspondances)?;
+                let p = presenter(&a, &correspondances);
+                Ok((a, lus, p))
+            };
+            let resultat = calculer();
+            garde.repondu();
+            resultat
         },
         move |f, r| {
             if etat(|e| (e.tour, e.calcul) != (tour, calcul)) {
@@ -1022,6 +1049,14 @@ fn lancer(f: &FenetrePrincipale) {
     let faible = f.as_weak();
     let nom = fichier.nom.clone();
     let demande = arret.clone();
+    // Ce total distingue l'avancement de l'import de celui de la relecture du
+    // registre, qui passe par le même rappel.
+    let attendues = vu.pieces.iter().filter(|p| !p.deja_presente).count() as u64;
+    let garde = garder(f, move |f| {
+        if etat(|e| e.tour == tour) {
+            refuser(f, PANNE_IMPORT.into());
+        }
+    });
     travailler(
         move |d, u| {
             let avancement = move |fait: u64, total: u64| {
@@ -1031,7 +1066,12 @@ fn lancer(f: &FenetrePrincipale) {
                         if a.get_etape() == IMPORT && !a.get_annulation() {
                             a.set_avancement(
                                 format!(
-                                    "Import en cours : {} sur {}.",
+                                    "{} : {} sur {}.",
+                                    if total == attendues {
+                                        "Import en cours"
+                                    } else {
+                                        "Vérification du registre"
+                                    },
                                     chiffre(usize::try_from(fait).unwrap_or(0)),
                                     chiffre(usize::try_from(total).unwrap_or(0))
                                 )
@@ -1045,14 +1085,16 @@ fn lancer(f: &FenetrePrincipale) {
                 arret: Some(&arret),
                 avancement: Some(&avancement),
             };
-            importer(
+            let resultat = importer(
                 d,
                 u,
                 &fichier.nom,
                 &fichier.octets,
                 &correspondances,
                 &suivi,
-            )
+            );
+            garde.repondu();
+            resultat
         },
         move |f, r| {
             if etat(|e| e.tour != tour) {
@@ -1091,7 +1133,8 @@ fn lancer(f: &FenetrePrincipale) {
 /// Pendant un import, la fenêtre ne se ferme pas : on attend le compte rendu.
 pub(crate) fn retenir(f: &FenetrePrincipale) -> bool {
     let a = api(f);
-    if a.get_etape() != IMPORT {
+    // Après une panne, la session n'est plus occupée : la fenêtre se ferme.
+    if a.get_etape() != IMPORT || !f.global::<SessionApi>().get_occupe() {
         return false;
     }
     if !a.get_annulation() {
