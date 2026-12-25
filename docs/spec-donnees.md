@@ -19,7 +19,7 @@ Le stockage reçoit un dossier racine de l'application ; il n'en choisit aucun l
 - Moteur : SQLite3 Multiple Ciphers, ChaCha20-Poly1305 (`vendor/libsqlite3-sys`, repris de Kadenz). Journal WAL, `synchronous=FULL` (une validation confirmée survit à une coupure de courant), `foreign_keys=ON`.
 - Un dossier en cours de création est écrit sous `<identifiant>.nouveau` et renommé à la fin : une création interrompue ne laisse pas de demi-dossier listé.
 
-## 2. Tables (migration 0001)
+## 2. Tables
 
 Toutes les tables sont `STRICT`. Les montants sont des `INTEGER` en unités de la monnaie. Les dates sont des textes `AAAA-MM-JJ`.
 
@@ -38,9 +38,33 @@ Toutes les tables sont `STRICT`. Les montants sont des `INTEGER` en unités de l
 | `chaine` | Une seule ligne : rang et empreinte du dernier maillon (la tête, gardée à part) |
 | `audit` | Qui, quand, quoi, avant et après ; ajout seul |
 
-Les tables `tiers`, `piece_jointe`, `modele_ecriture`, `modele_ligne`, `lettrage`, `releve`, `releve_ligne`, `rapprochement`, `edition`, `cloture` et `droit_role` viendront avec leurs jalons, par des migrations suivantes.
+Les tables `piece_jointe`, `modele_ecriture`, `modele_ligne`, `edition`, `cloture` et `droit_role`, prévues à l'origine, n'existent pas à ce jour.
 
 La migration 0002 ajoute `import_lot` (un fichier importé par ligne : empreinte SHA-256 unique, nom, contenu, date, auteur, premier rang et nombre d'écritures ; ajout seul) et l'index `ecriture_piece` sur la référence de pièce et la date de valeur.
+
+La migration 0003 ajoute le lettrage et le rapprochement bancaire, dans des tables à part : aucune écriture ni ligne validée n'est touchée. Rien ne s'y supprime.
+
+| Table | Contenu et règles |
+| --- | --- |
+| `lettrage`, `lettrage_ligne` | Lettrage d'un compte 40 ou 41. Une ligne d'écriture n'a qu'un lettrage actif. Un lettrage ne fait que s'annuler, une fois, ce qui libère ses lignes |
+| `releve`, `releve_ligne` | Relevé d'un compte de classe 5 : fichier gardé, empreinte, période, soldes d'ouverture et de clôture. Un même fichier (empreinte sans les fins de ligne) ne s'importe qu'une fois tant qu'il n'est pas annulé, et un fichier réenregistré aux mêmes soldes et aux mêmes lignes est refusé aussi ; seul le dernier relevé du compte, non pointé, s'annule ; ses lignes ne se modifient pas |
+| `pointage`, `pointage_element` | Pointage entre les lignes des livres et celles du relevé d'un même compte. Un élément n'a qu'un pointage actif. Un pointage ne fait que s'annuler |
+
+La migration 0004 ajoute les fiches de tiers, sans toucher aux écritures.
+
+| Table | Contenu et règles |
+| --- | --- |
+| `tiers` | Nom, type (client, fournisseur ou les deux), adresse, téléphone, localisation, IFU, RCCM, régime d'imposition, actif. Une fiche se désactive et ne se supprime pas |
+| `tiers_compte` | Comptes 40 et 41 rattachés ; un compte appartient à une fiche au plus |
+
+Clés de la table `parametre`. Chaque modification est tracée dans l'audit.
+
+| Clé | Valeur | Absente | Droit pour écrire |
+| --- | --- | --- | --- |
+| `edition_numero` | Numéro de la dernière édition produite | 0 | Consulter |
+| `tva.taux` | Liste des taux de TVA saisis | Aucun taux | Paramétrer |
+| `tva.journaux_de_liquidation` | Liste des codes des journaux dont les écritures liquident la TVA | Aucun journal | Paramétrer |
+| `releve_lecture_<compte>` | Lecture du relevé retenue pour ce compte de banque | Lecture devinée à l'import | Saisir |
 
 **Deux états.** La première intention était une table d'écritures avec un état. Ici les brouillards sont dans leur propre table : `ecriture` et `ligne` ne contiennent que du validé, leurs interdictions sont sans condition et la balance n'a pas d'état à filtrer.
 
@@ -90,6 +114,7 @@ Des déclencheurs SQL refusent :
 - Le calendrier présenté au domaine est toujours reconstruit des tables, avec les périodes closes.
 - Clore : la plus ancienne période ouverte, seulement si sa fin est passée à l'horloge du poste (la date donnée par l'appelant ne peut que la retarder) et si aucun brouillard n'a de date de valeur antérieure ou égale à cette fin.
 - La clôture mensuelle ne ferme jamais le dernier mois d'un exercice : il se ferme par la clôture d'exercice, geste distinct fait après les écritures d'inventaire, les autres mois étant clos.
+- La clôture d'exercice est une seule transaction : contrôles, à-nouveaux au premier jour de l'exercice suivant (journal `AN`, pièce `AN-<code>`), fermeture du dernier mois. Le résultat reste au compte 131 ou 139 : son affectation se saisit. Un exercice clos sans à-nouveaux se reporte ensuite, une seule fois.
 - Balance générale : les écritures des journaux d'à-nouveaux font le solde d'ouverture et comptent selon leur date de valeur, même enregistrées après la date demandée ; les autres comptent selon leur date d'enregistrement.
 
 ## 6 bis. Import du journal de Kadenz
@@ -99,8 +124,9 @@ Des déclencheurs SQL refusent :
 - Retours à la ligne et tabulations d'un libellé deviennent une espace ; le trait d'union conditionnel est retiré.
 - La nature d'une pièce (règlement, sinon facture ou avoir) se lit au début de son libellé, pas au code du journal, réglable dans Kadenz et mis en correspondance ici.
 - Une pièce se reconnaît à sa date de valeur, sa référence et son libellé, hors lignes de correction. Une facture ou un avoir déjà là est ignoré ; les règlements se comparent ligne à ligne (sens et montant), occurrences comptées. L'aperçu montre ce qui est ignoré.
-- Une facture ou un avoir qui répète une ligne dans le fichier est refusé à cette ligne.
+- Une facture ou un avoir neuf qui répète une ligne dans le fichier est signalé : l'import attend que l'utilisateur confirme cette pièce, une par une.
 - Le même fichier, octet pour octet, ou un fichier sans rien de neuf, est refusé.
+- Les correspondances de comptes et de journaux choisies restent d'un fichier à l'autre tant que le dossier reste ouvert ; elles ne sont pas écrites dans la base. La confirmation d'import dit celles qui s'appliquent.
 
 ## 7. Rôles et droits (proposition)
 
@@ -119,11 +145,16 @@ La matrice est fixe dans le code. Une session ne vaut que dans le dossier où el
 
 L'auteur d'une écriture est le compte qui la valide ; qui a saisi le brouillon reste dans le journal d'audit. Un dossier garde au moins un administrateur actif.
 
+Le droit « Exporter » figure dans la matrice, mais le code ne le contrôle nulle part à ce jour : l'édition des livres ne demande que « Consulter ».
+
+Le droit « Saisir un brouillard » couvre aussi le lettrage, l'import et l'annulation d'un relevé, le pointage et les fiches de tiers. La clôture d'exercice et le report des à-nouveaux demandent le droit « Clôturer ».
+
 ## 8. Sauvegarde et restauration
 
 - Copie par l'API de sauvegarde en ligne, rechiffrée par le mot de passe de sauvegarde (8 caractères au moins), en journal `DELETE`.
 - Chaque entreprise a son propre dossier de sauvegarde. Nom : `compta-<identifiant>-<genre>-AAAAMMJJ-HHMMSS.kcs`. La rotation (10 automatiques) ne touche que les fichiers de cet identifiant et garde toujours celle qui vient d'être faite. Un réglage abîmé est une erreur dite. Les sauvegardes ne se rangent pas sous les données (chemins comparés sous leur forme réelle, sans casse) ; un partage réseau est accepté.
 - Restauration : la sauvegarde est recopiée à part, puis migrée et vérifiée (intégrité, clés étrangères, déclencheurs, chaîne et tête) **avant** tout échange. Le WAL de la base courante est replié, puis elle est renommée `.avant-restauration-<horodatage>`, jamais supprimée ; un WAL ou SHM restant prend ce nom suivi de `-wal` ou `-shm`. L'audit note le compte Windows et le nombre d'écritures retirées. Une sauvegarde d'un autre dossier est refusée.
+- Restaurer depuis un dossier ouvert est réservé à l'administrateur, dont le rôle est relu en base. Sans connexion, la restauration ne sert que si le dossier est absent ou illisible sur le poste : un dossier lisible ne s'écrase pas.
 
 ## 9. Migrations
 
@@ -131,7 +162,7 @@ SQL embarqué, rang égal à `PRAGMA user_version`, une transaction par migratio
 
 ## 10. Lectures et tâches longues
 
-- Journal et grand-livre : lignes servies par tranches (`sauter`, `limite`) avec le total. Filtre par exercice, journal, début de compte, dates d'enregistrement et texte (libellé, pièce, compte), sans tenir compte de la casse ni des accents.
+- Journal et grand-livre : lignes servies par tranches (`sauter`, `limite`) avec le total. Filtre par exercice, journal, début de compte, dates d'enregistrement et texte (libellé, pièce, compte et, pour une suite de chiffres, montant), sans tenir compte de la casse ni des accents.
 - Balance : recalculée à chaque lecture, jamais stockée.
 - Validation, vérification, sauvegarde et restauration reçoivent un `Suivi` : avancement et annulation. Une tâche annulée n'écrit rien.
 - Journal, grand-livre, balance et contrôle de la base s'arrêtent par `Dossier::interrupteur()`, depuis un autre fil.

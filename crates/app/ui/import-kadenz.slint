@@ -1,14 +1,647 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
-import { Page, Pages } from "navigation.slint";
+// Import du journal CSV exporté par Kadenz (J7) : fichier choisi, aperçu avant toute
+// écriture, correspondance des comptes et des journaux, confirmation pièce par pièce,
+// compte rendu. Rien n'est calculé ici : textes prêts, servis par import_kadenz.rs.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+import { Infobulle, Page, Pages } from "navigation.slint";
+import { Affichage, Apparition, Bouton, ChampLigne, Confirmation, FicheLaterale, MessageErreur, Section, Theme, Titre, TraitAttente } from "composants.slint";
+
+export struct PieceImportUi {
+    date: string,
+    journal: string,
+    piece: string,
+    libelle: string,
+    montant: string,
+    etat: string,
+    // 0 à écrire, 1 ignorée, 2 à confirmer, 3 confirmée, 4 à compléter ou refusée.
+    ton: int,
+}
+
+export struct LigneImportUi {
+    ligne: string,
+    compte: string,
+    debit: string,
+    credit: string,
+}
+
+export struct CompteImportUi {
+    // Compte et compte tiers tels que le fichier les écrit.
+    source: string,
+    saisi: string,
+    // Libellé du compte du dossier retenu, ou ce qui est attendu.
+    suite: string,
+    retenu: bool,
+}
+
+export struct JournalImportUi {
+    source: string,
+    // 0 : pas encore choisi ; sinon rang dans journaux-dossier.
+    choix: int,
+}
 
 export global ImportKadenzApi {
+    // 0 pas de fichier, 1 lecture, 2 aperçu, 3 import en cours, 4 compte rendu.
+    in property <int> etape: 0;
+    in property <string> fichier;
+    // Fichier refusé ou travail échoué : le motif.
+    in property <string> erreur;
+    in property <string> resume;
+    in property <string> totaux;
+    in property <[string]> empechements;
+    in property <string> reste;
+    in property <[PieceImportUi]> pieces;
+    in property <[CompteImportUi]> comptes;
+    in property <[JournalImportUi]> journaux;
+    in property <[string]> journaux-dossier;
+    in property <int> a-confirmer;
+    in property <bool> calcul;
+    in property <bool> peut-importer;
+    // Pourquoi « Importer » ne répond pas.
+    in property <string> raison;
+    in property <string> question;
+    in property <string> question-tout;
+    in property <bool> annulation;
+    in property <string> avancement;
+    in property <[string]> compte-rendu;
+
+    // Pièce ouverte à côté de la liste ; -1 : aucune.
+    in property <int> choisie: -1;
+    in property <string> detail-titre;
+    in property <[string]> detail-infos;
+    in property <[LigneImportUi]> detail-lignes;
+    in property <bool> detail-confirmable;
+    in-out property <length> defile;
+
+    callback parcourir();
+    // Retour sur la page : le dossier a pu changer depuis l'aperçu.
+    callback actualiser();
+    callback associer-compte(int, string);
+    callback associer-journal(int, int);
+    callback ouvrir(int);
+    callback confirmer(int);
+    callback tout-accepter();
+    callback importer();
+    callback annuler();
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageImportKadenz inherits PageVide {
-    titre: Pages.libelle(Page.import-kadenz);
-    icone: Pages.icone(Page.import-kadenz);
-    onglets: Pages.onglets(Page.import-kadenz);
+component Cellule inherits Text {
+    in property <bool> nombre;
+    vertical-alignment: center;
+    horizontal-alignment: root.nombre ? Theme.fin : Theme.debut;
+    color: Theme.texte;
+    font-size: Theme.taille-courante;
+    wrap: word-wrap;
+    overflow: elide;
+}
+
+component LignePiece inherits Rectangle {
+    in property <PieceImportUi> piece;
+    in property <bool> entete;
+    // Fiche ouverte à côté : la date et le journal se lisent dans la fiche.
+    in property <bool> serre;
+    // Fenêtre étroite : le libellé garde de la place.
+    in property <bool> etroit;
+    in property <bool> actif;
+    in property <bool> choisie;
+    callback ouvrir();
+    callback confirmer();
+
+    height: root.entete ? 36px : 58px;
+
+    Rectangle {
+        border-radius: Theme.rayon;
+        background: root.entete ? Theme.fond-lateral : root.choisie ? Theme.accent-survol : zone.pressed ? Theme.doux-survol : zone.has-hover ? Theme.fond-lateral : transparent;
+        animate background { duration: Affichage.duree / 2; }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.fond-discret;
+    }
+
+    zone := TouchArea {
+        enabled: !root.entete;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.ouvrir();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        if !root.serre && !root.etroit: Cellule {
+            width: 80px;
+            text: root.piece.date;
+        }
+
+        if !root.serre && !root.etroit: Cellule {
+            width: 68px;
+            text: root.piece.journal;
+        }
+
+        Cellule {
+            width: 112px;
+            text: root.piece.piece;
+        }
+
+        Cellule {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            text: root.piece.libelle;
+        }
+
+        Cellule {
+            width: 96px;
+            nombre: true;
+            text: root.piece.montant;
+        }
+
+        Rectangle {
+            // Fiche ouverte : « Confirmer » est dans la fiche.
+            width: root.serre ? 130px : 190px;
+
+            Cellule {
+                x: 0px;
+                y: 0px;
+                width: root.piece.ton == 2 && !root.entete && !root.serre ? parent.width - bouton.width - 6px : parent.width;
+                height: parent.height;
+                text: root.piece.etat;
+                color: root.piece.ton == 2 ? Theme.attente : root.piece.ton == 4 ? Theme.erreur : root.piece.ton == 1 ? Theme.texte-secondaire : Theme.texte;
+            }
+
+            bouton := Bouton {
+                visible: root.piece.ton == 2 && !root.serre;
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                height: 34px;
+                enabled: root.actif;
+                text: @tr("Confirmer");
+                clicked => {
+                    root.confirmer();
+                }
+            }
+        }
+    }
+}
+
+component Detail inherits FicheLaterale {
+    ouverte: ImportKadenzApi.choisie >= 0;
+    titre: ImportKadenzApi.detail-titre;
+    largeur: 320px;
+    fermer => {
+        ImportKadenzApi.ouvrir(-1);
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            padding-right: 8px;
+
+            for info in ImportKadenzApi.detail-infos: Text {
+                horizontal-alignment: Theme.debut;
+                text: info;
+                color: Theme.texte-secondaire;
+                font-size: Theme.taille-courante;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Cellule {
+                    width: 96px;
+                    nombre: true;
+                    color: Theme.texte-secondaire;
+                    text: @tr("Débit");
+                }
+
+                Cellule {
+                    width: 96px;
+                    nombre: true;
+                    color: Theme.texte-secondaire;
+                    text: @tr("Crédit");
+                }
+            }
+
+            for ligne in ImportKadenzApi.detail-lignes: VerticalLayout {
+                spacing: 2px;
+
+                Text {
+                    horizontal-alignment: Theme.debut;
+                    text: ligne.compte;
+                    color: Theme.texte;
+                    font-size: Theme.taille-courante;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: Theme.debut;
+                        text: ligne.ligne;
+                        color: Theme.texte-secondaire;
+                        font-size: Theme.taille-petite;
+                        vertical-alignment: center;
+                    }
+
+                    Cellule {
+                        width: 96px;
+                        nombre: true;
+                        text: ligne.debit;
+                    }
+
+                    Cellule {
+                        width: 96px;
+                        nombre: true;
+                        text: ligne.credit;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.bordure;
+                }
+            }
+        }
+    }
+
+    if ImportKadenzApi.detail-confirmable: Bouton {
+        text: @tr("Confirmer cette pièce");
+        enabled: !ImportKadenzApi.calcul;
+        clicked => {
+            ImportKadenzApi.confirmer(ImportKadenzApi.choisie);
+        }
+    }
+}
+
+component Correspondances inherits ScrollView {
+    height: min(contenu.preferred-height, 176px);
+
+    contenu := VerticalLayout {
+        alignment: start;
+        spacing: 6px;
+        padding-right: 12px;
+
+        Section {
+            text: @tr("Comptes et journaux à faire correspondre");
+        }
+
+        for journal[i] in ImportKadenzApi.journaux: HorizontalLayout {
+            height: 34px;
+            spacing: 10px;
+
+            Cellule {
+                width: 260px;
+                text: journal.source;
+            }
+
+            ListeDeroulante {
+                width: 260px;
+                model: ImportKadenzApi.journaux-dossier;
+                current-index: journal.choix;
+                selected => {
+                    ImportKadenzApi.associer-journal(i, self.current-index);
+                }
+            }
+
+            Rectangle { }
+        }
+
+        for compte[i] in ImportKadenzApi.comptes: HorizontalLayout {
+            height: 34px;
+            spacing: 10px;
+
+            Cellule {
+                width: 260px;
+                text: compte.source;
+            }
+
+            ChampLigne {
+                width: 130px;
+                horizontal-stretch: 0;
+                placeholder-text: @tr("Compte");
+                edited(texte) => {
+                    ImportKadenzApi.associer-compte(i, texte);
+                }
+                init => {
+                    self.text = compte.saisi;
+                }
+            }
+
+            Cellule {
+                horizontal-stretch: 1;
+                text: compte.suite;
+                color: compte.retenu ? Theme.texte : Theme.texte-secondaire;
+            }
+        }
+    }
+}
+
+component VueApercu inherits HorizontalLayout {
+    callback accepter-tout();
+    in property <bool> etroit;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 8px;
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: ImportKadenzApi.fichier;
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: ImportKadenzApi.resume;
+            color: Theme.texte;
+            wrap: word-wrap;
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: ImportKadenzApi.totaux;
+            color: Theme.texte;
+            wrap: word-wrap;
+        }
+
+        for motif in ImportKadenzApi.empechements: MessageErreur {
+            text: motif;
+        }
+
+        if ImportKadenzApi.comptes.length + ImportKadenzApi.journaux.length > 0: Correspondances {
+            vertical-stretch: 0;
+        }
+
+        if ImportKadenzApi.reste != "": HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: Theme.debut;
+                vertical-alignment: center;
+                text: ImportKadenzApi.reste;
+                color: Theme.attente;
+                wrap: word-wrap;
+            }
+
+            if ImportKadenzApi.a-confirmer > 0: Bouton {
+                text: @tr("Tout accepter");
+                enabled: !ImportKadenzApi.calcul;
+                clicked => {
+                    root.accepter-tout();
+                }
+            }
+        }
+
+        LignePiece {
+            entete: true;
+            serre: ImportKadenzApi.choisie >= 0;
+            etroit: root.etroit;
+            piece: {
+                date: @tr("Date"),
+                journal: @tr("Journal"),
+                piece: @tr("Pièce"),
+                libelle: @tr("Libellé"),
+                montant: @tr("Montant"),
+                etat: @tr("État"),
+            };
+        }
+
+        ListView {
+            vertical-stretch: 1;
+            min-height: 104px;
+            content-y <=> ImportKadenzApi.defile;
+
+            for piece[i] in ImportKadenzApi.pieces: LignePiece {
+                piece: piece;
+                serre: ImportKadenzApi.choisie >= 0;
+                etroit: root.etroit;
+                actif: !ImportKadenzApi.calcul;
+                choisie: ImportKadenzApi.choisie == i;
+                ouvrir => {
+                    ImportKadenzApi.ouvrir(i);
+                }
+                confirmer => {
+                    ImportKadenzApi.confirmer(i);
+                }
+            }
+        }
+    }
+
+    Detail { }
+}
+
+// Message au milieu de la page : rien à montrer, ou attente.
+component Centre inherits VerticalLayout {
+    in property <string> texte;
+    in property <bool> attente;
+
+    vertical-stretch: 1;
+    alignment: center;
+    spacing: 12px;
+
+    if root.attente: TraitAttente { }
+
+    Text {
+        horizontal-alignment: center;
+        text: root.texte;
+        color: Theme.texte-secondaire;
+        wrap: word-wrap;
+    }
+}
+
+export component PageImportKadenz inherits Rectangle {
+    // La demande de confirmation en cours : 1 importer, 2 tout accepter.
+    property <int> demande;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (self.demande != 0 && Confirmation.accepte) {
+            if (self.demande == 1) {
+                ImportKadenzApi.importer();
+            } else {
+                ImportKadenzApi.tout-accepter();
+            }
+        }
+        self.demande = 0;
+        clavier.focus();
+    }
+
+    function demander() {
+        if (!ImportKadenzApi.peut-importer || ImportKadenzApi.calcul || ImportKadenzApi.etape != 2) {
+            return;
+        }
+        root.demande = 1;
+        Confirmation.demander(ImportKadenzApi.question, @tr("Importer"), false);
+        // Geste sans retour : le clavier commence sur « Revenir ».
+        Confirmation.prudent = true;
+    }
+
+    function demander-tout() {
+        root.demande = 2;
+        Confirmation.demander(ImportKadenzApi.question-tout, @tr("Tout accepter"), false);
+        Confirmation.prudent = true;
+    }
+
+    init => {
+        ImportKadenzApi.actualiser();
+    }
+
+    clavier := FocusScope {
+        property <bool> pret;
+        Timer {
+            interval: 40ms;
+            running: !clavier.pret;
+            triggered => {
+                clavier.pret = true;
+                clavier.focus();
+            }
+        }
+        key-pressed(e) => {
+            if (Confirmation.ouverte) {
+                return reject;
+            }
+            if (e.text == Key.Escape && ImportKadenzApi.choisie >= 0) {
+                ImportKadenzApi.ouvrir(-1);
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                if (ImportKadenzApi.etape == 2) {
+                    root.demander();
+                } else if (ImportKadenzApi.etape == 0 || ImportKadenzApi.etape == 4) {
+                    ImportKadenzApi.parcourir();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                height: 34px;
+                spacing: 8px;
+
+                Titre {
+                    horizontal-stretch: 1;
+                    text: Pages.libelle(Page.import-kadenz);
+                }
+
+                if ImportKadenzApi.etape == 3: Bouton {
+                    text: @tr("Annuler");
+                    enabled: !ImportKadenzApi.annulation;
+                    clicked => {
+                        ImportKadenzApi.annuler();
+                    }
+                }
+
+                if ImportKadenzApi.etape != 3: Bouton {
+                    text: @tr("Parcourir");
+                    primary: ImportKadenzApi.etape != 2;
+                    enabled: ImportKadenzApi.etape != 1;
+                    clicked => {
+                        ImportKadenzApi.parcourir();
+                    }
+                }
+
+                if ImportKadenzApi.etape == 2 || ImportKadenzApi.etape == 3: place := Rectangle {
+                    width: valider.preferred-width;
+
+                    valider := Bouton {
+                        width: parent.width;
+                        primary: true;
+                        text: @tr("Importer");
+                        enabled: ImportKadenzApi.etape == 2 && ImportKadenzApi.peut-importer && !ImportKadenzApi.calcul;
+                        clicked => {
+                            root.demander();
+                        }
+                    }
+
+                    if ImportKadenzApi.raison != "": TouchArea {
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                Infobulle.x = Theme.rtl ? place.absolute-position.x + place.width : place.absolute-position.x - 260px;
+                                Infobulle.y = place.absolute-position.y + place.height + 6px;
+                                Infobulle.texte = ImportKadenzApi.raison;
+                            } else {
+                                Infobulle.texte = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ImportKadenzApi.erreur != "": MessageErreur {
+                text: ImportKadenzApi.erreur;
+            }
+
+            if ImportKadenzApi.etape == 0: Centre {
+                texte: @tr("Choisissez le journal exporté par Kadenz au format CSV. Rien n'est écrit avant que vous l'ayez vu et confirmé.");
+            }
+
+            if ImportKadenzApi.etape == 1: Centre {
+                texte: @tr("Lecture du fichier...");
+                attente: true;
+            }
+
+            if ImportKadenzApi.etape == 2: Apparition {
+                vertical-stretch: 1;
+
+                VueApercu {
+                    etroit: root.width < 828px;
+                    accepter-tout => {
+                        root.demander-tout();
+                    }
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            if ImportKadenzApi.etape == 3: Centre {
+                texte: ImportKadenzApi.avancement;
+                attente: true;
+            }
+
+            if ImportKadenzApi.etape == 4: Apparition {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+
+                    Section {
+                        text: @tr("Import terminé");
+                    }
+
+                    for phrase in ImportKadenzApi.compte-rendu: Text {
+                        horizontal-alignment: Theme.debut;
+                        text: phrase;
+                        color: Theme.texte;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
 }

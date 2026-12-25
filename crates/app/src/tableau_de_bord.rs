@@ -35,6 +35,16 @@ const VERS_BROUILLARD: i32 = 1;
 const VERS_PERIODES: i32 = 2;
 const VERS_EXERCICE: i32 = 3;
 
+/// La date qui place une ligne dans les soldes : la valeur pour les à-nouveaux,
+/// l'enregistrement sinon, comme dans le domaine.
+fn date_retenue(journal: &CodeJournal, enregistrement: NaiveDate, valeur: NaiveDate) -> NaiveDate {
+    if journal.to_string() == JOURNAL_A_NOUVEAUX {
+        valeur
+    } else {
+        enregistrement
+    }
+}
+
 fn montant(m: Montant) -> String {
     let unites = m.unites();
     let chiffres = unites.unsigned_abs().to_string();
@@ -111,12 +121,7 @@ pub(crate) fn lire(
     let mut pieces = Pieces::new();
     let mut soldes: BTreeMap<NumeroCompte, Vec<LigneSource>> = BTreeMap::new();
     for l in d.journal(u, &filtre, 0, i64::MAX as usize)?.lignes {
-        // La même date que les soldes du domaine : la valeur pour les à-nouveaux.
-        let date = if l.ecriture.journal == ouverture {
-            l.date_valeur
-        } else {
-            l.date_enregistrement
-        };
+        let date = date_retenue(&l.ecriture.journal, l.date_enregistrement, l.date_valeur);
         if date <= au
             && COMPTES_A_SOLDER
                 .iter()
@@ -216,7 +221,9 @@ pub(crate) struct Vue {
 /// Ajoute le détail d'un chiffre et rend son rang.
 fn ranger(details: &mut Vec<Detail>, titre: String, chiffre: &Chiffre, pieces: &Pieces) -> i32 {
     let mut lignes: Vec<&LigneSource> = chiffre.lignes.iter().collect();
-    lignes.sort_by_key(|l| (l.date_enregistrement, l.ecriture.clone()));
+    let date =
+        |l: &LigneSource| date_retenue(&l.ecriture.journal, l.date_enregistrement, l.date_valeur);
+    lignes.sort_by_key(|l| (date(l), l.ecriture.clone()));
     let lignes = lignes
         .into_iter()
         .map(|l| {
@@ -226,7 +233,7 @@ fn ranger(details: &mut Vec<Detail>, titre: String, chiffre: &Chiffre, pieces: &
                 .unwrap_or_default();
             let signe = chiffre.orientation.valeur(l);
             [
-                jour(l.date_enregistrement),
+                jour(date(l)),
                 format!("{} n° {}", l.ecriture.journal, l.ecriture.numero),
                 piece,
                 l.compte.as_str().into(),
@@ -514,6 +521,15 @@ fn ouvrir(f: &FenetrePrincipale, id: i32) {
     });
 }
 
+/// -1 : l'exercice par défaut.
+fn exercice_demande(api: &TableauDeBordApi<'_>) -> i32 {
+    if api.get_choisi() {
+        api.get_exercice()
+    } else {
+        -1
+    }
+}
+
 /// Relit l'écran ; la réponse d'une lecture dépassée est jetée.
 fn afficher(f: &FenetrePrincipale) {
     let api = f.global::<TableauDeBordApi>();
@@ -526,7 +542,7 @@ fn afficher(f: &FenetrePrincipale) {
     fermer_detail(f);
     api.set_lecture(true);
     api.set_message("".into());
-    let (exercice, periode) = (api.get_exercice(), api.get_periode());
+    let (exercice, periode) = (exercice_demande(&api), api.get_periode());
     let faible = f.as_weak();
     Lecteur::new(envoi).lire(Box::new(move |ouvert| {
         let montre = match ouvert {
@@ -561,6 +577,7 @@ fn oublier(f: &FenetrePrincipale) {
     let api = f.global::<TableauDeBordApi>();
     api.set_exercice(-1);
     api.set_periode(0);
+    api.set_choisi(false);
     api.set_lecture(false);
     api.set_message("".into());
     fermer_detail(f);

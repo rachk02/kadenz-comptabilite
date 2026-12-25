@@ -39,6 +39,8 @@ export global TableauDeBordApi {
     in-out property <int> exercice: -1;
     in property <[string]> periodes;
     in-out property <int> periode;
+    // Faux tant que rien n'est choisi : l'exercice par défaut suit les clôtures.
+    in-out property <bool> choisi;
     in property <[CarteTdbUi]> cartes;
     in property <[AlerteTdbUi]> alertes;
     in property <string> sauvegarde;
@@ -430,9 +432,9 @@ export component PageTableauDeBord inherits FocusScope {
             if TableauDeBordApi.exercices.length > 0: ListeDeroulante {
                 width: 160px;
                 model: TableauDeBordApi.exercices;
-                current-index: TableauDeBordApi.exercice;
+                current-index <=> TableauDeBordApi.exercice;
                 selected => {
-                    TableauDeBordApi.exercice = self.current-index;
+                    TableauDeBordApi.choisi = true;
                     TableauDeBordApi.periode = 0;
                     TableauDeBordApi.afficher();
                 }
@@ -441,9 +443,9 @@ export component PageTableauDeBord inherits FocusScope {
             if TableauDeBordApi.periodes.length > 0: ListeDeroulante {
                 width: 160px;
                 model: TableauDeBordApi.periodes;
-                current-index: TableauDeBordApi.periode;
+                current-index <=> TableauDeBordApi.periode;
                 selected => {
-                    TableauDeBordApi.periode = self.current-index;
+                    TableauDeBordApi.choisi = true;
                     TableauDeBordApi.afficher();
                 }
             }

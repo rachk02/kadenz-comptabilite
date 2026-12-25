@@ -193,6 +193,60 @@ fn un_client_qui_a_tout_paye_ne_laisse_aucune_creance() {
     assert_eq!(carte(&v, "Trésorerie").montant, "1\u{a0}180");
 }
 
+#[test]
+fn un_a_nouveau_se_montre_et_se_trie_a_sa_date_de_valeur() {
+    let e = essai("tdb a nouveau");
+    let ligne = |journal: &str, numero, enregistrement, valeur| LigneSource {
+        ecriture: RefEcriture {
+            exercice: CodeExercice::nouveau("2026").unwrap(),
+            journal: CodeJournal::nouveau(journal).unwrap(),
+            numero,
+        },
+        date_enregistrement: enregistrement,
+        date_valeur: valeur,
+        compte: e.compte("521"),
+        sens: Debit,
+        montant: Montant::new(100),
+    };
+    let chiffre = Chiffre::de(
+        Orientation::Debit,
+        vec![
+            ligne("OD", 1, le(2026, 1, 5), le(2026, 1, 5)),
+            ligne(JOURNAL_A_NOUVEAUX, 1, le(2026, 3, 15), le(2026, 1, 1)),
+        ],
+    )
+    .unwrap();
+    let mut d = Vec::new();
+    ranger(&mut d, "Trésorerie".into(), &chiffre, &Pieces::new());
+    let dates: Vec<&str> = d[0].lignes.iter().map(|l| l[0].as_str()).collect();
+    assert_eq!(dates, ["01/01/2026", "05/01/2026"]);
+}
+
+#[test]
+fn apres_la_cloture_l_exercice_suivant_est_montre_par_defaut() {
+    let mut e = essai("tdb cloture");
+    crate::cloture::creer_exercice(&mut e.d, &e.u, 2026).unwrap();
+    let defaut = |e: &Essai| {
+        lire(&e.d, &e.u, -1, 0, le(2026, 2, 1))
+            .unwrap()
+            .unwrap()
+            .exercice
+    };
+    assert_eq!(defaut(&e), 0);
+    for m in 1..12 {
+        crate::cloture::clore_mois(&mut e.d, &e.u, le(2025, m, 1), le(2026, 2, 1)).unwrap();
+    }
+    crate::cloture::clore_exercice(
+        &mut e.d,
+        &e.u,
+        &CodeExercice::nouveau("2025").unwrap(),
+        le(2026, 2, 1),
+        &compta_stockage::Suivi::default(),
+    )
+    .unwrap();
+    assert_eq!(defaut(&e), 1);
+}
+
 struct Plateforme(Rc<MinimalSoftwareWindow>);
 
 // Sans relais de boucle d'événements : celui du processus sert d'autres essais.
@@ -247,13 +301,70 @@ impl Banc {
     }
 
     fn echap(&self) {
-        use slint::platform::{Key, WindowEvent};
-        let text: SharedString = Key::Escape.into();
+        self.touche(slint::platform::Key::Escape);
+    }
+
+    fn touche(&self, touche: slint::platform::Key) {
+        use slint::platform::WindowEvent;
+        let text: SharedString = touche.into();
         self.fenetre
             .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
         self.fenetre
             .dispatch_event(WindowEvent::KeyReleased { text });
     }
+}
+
+#[test]
+fn changer_d_exercice_ramene_la_liste_des_mois() {
+    let mut e = essai("tdb listes");
+    crate::cloture::creer_exercice(&mut e.d, &e.u, 2026).unwrap();
+    let fenetre = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    fenetre.set_size(slint::PhysicalSize::new(1200, 791));
+    slint::platform::set_platform(Box::new(Plateforme(fenetre.clone()))).unwrap();
+    let f = FenetrePrincipale::new().unwrap();
+    let (envoi, _ordres) = std::sync::mpsc::channel();
+    installer(&f, envoi);
+    f.global::<SessionApi>()
+        .set_ecran(EcranSession::Application);
+    f.show().unwrap();
+    let b = Banc { f, fenetre };
+    b.image("listes-0", 1200, 791);
+    let api = b.f.global::<TableauDeBordApi>();
+    // La réponse du fil de travail, jouée à la main.
+    let repondre = || {
+        api.set_lecture(false);
+        let lu = lire(
+            &e.d,
+            &e.u,
+            api.get_exercice(),
+            api.get_periode(),
+            le(2025, 2, 1),
+        );
+        montrer(&b.f, Some(presenter(lu.unwrap().unwrap())));
+        b.image("listes", 1200, 791);
+    };
+    // Clic sur la liste, flèche, Entrée.
+    let choisir = |x: f32, touche: slint::platform::Key| {
+        b.clic(x, 83.0);
+        b.image("listes-ouverte", 1200, 791);
+        b.touche(touche);
+        b.touche(slint::platform::Key::Return);
+        repondre();
+    };
+    repondre();
+    choisir(1087.0, slint::platform::Key::DownArrow);
+    assert_eq!(api.get_periode(), 1);
+    choisir(920.0, slint::platform::Key::DownArrow);
+    assert_eq!((api.get_exercice(), api.get_periode()), (1, 0));
+    // Une liste restée sur l'ancien mois sauterait au deuxième.
+    choisir(1087.0, slint::platform::Key::DownArrow);
+    assert_eq!(api.get_periode(), 1);
+
+    api.invoke_oublier();
+    assert_eq!((api.get_exercice(), api.get_periode()), (-1, 0));
+    repondre();
+    choisir(920.0, slint::platform::Key::DownArrow);
+    assert_eq!(api.get_exercice(), 1);
 }
 
 #[test]
