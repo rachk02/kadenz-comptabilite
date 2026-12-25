@@ -124,3 +124,16 @@ fn un_classeur_excel_se_lit_comme_un_csv() {
     let a = analyser(&octets, &Choix::default(), soldes(0, 150_000)).unwrap();
     assert!(a.releve().is_err());
 }
+
+#[test]
+fn somme_nulle_en_debit_credit_et_colonnes_du_meme_nom() {
+    let nul = "Date;Libellé;Montant débit;Montant crédit\n20/03/2027;Aller;500;\n21/03/2027;Retour;;500\n";
+    let a = analyser(nul.as_bytes(), &Choix::default(), soldes(100, 100)).unwrap();
+    assert_eq!(a.doutes.len(), 1, "{:?}", a.doutes);
+    assert!(a.releve().is_err());
+    let a = analyser(nul.as_bytes(), &a.doutes[0].reponses[0].1, soldes(100, 100)).unwrap();
+    assert!(a.releve().is_ok());
+    let double = "Date;Libellé;Montant;Montant\n20/03/2027;Virement;500;900\n";
+    let a = analyser(double.as_bytes(), &Choix::default(), soldes(0, 500)).unwrap();
+    assert!(a.releve().is_err());
+}

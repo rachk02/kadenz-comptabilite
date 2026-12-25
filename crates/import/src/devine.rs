@@ -195,9 +195,13 @@ fn colonnes(en_tete: &[String]) -> Colonnes<'_> {
             .filter_map(|n| en_tete.iter().find(|c| *c == n))
             .collect()
     };
-    let montants = retrouver(hors_dates(nommees(en_tete, &["montant", "amount"])));
     let debits = retrouver(hors_dates(nommees(en_tete, &["debit"])));
     let credits = retrouver(hors_dates(nommees(en_tete, &["credit"])));
+    // « Montant débit » est un débit, pas un second montant.
+    let montants: Vec<&String> = retrouver(hors_dates(nommees(en_tete, &["montant", "amount"])))
+        .into_iter()
+        .filter(|c| !debits.contains(c) && !credits.contains(c))
+        .collect();
     // L'ordre des mots dit la préférence.
     let mut libelles: Vec<&String> = Vec::new();
     for mot in [
@@ -556,9 +560,47 @@ pub fn analyser(
                     )],
                 });
             }
+            ColonnesMontant::DebitCredit { debit, credit }
+                if tel_quel && a_l_envers && (choix.debit.is_none() || choix.credit.is_none()) =>
+            {
+                let fixer = |d: &str, c: &str| {
+                    (
+                        format!("« {d} » : les sorties ; « {c} » : les entrées"),
+                        Choix {
+                            debit: Some(d.into()),
+                            credit: Some(c.into()),
+                            ..Choix::default()
+                        },
+                    )
+                };
+                doutes.push(Doute {
+                    question: "Les soldes ne disent pas le sens des deux colonnes : laquelle porte les sorties ?"
+                        .into(),
+                    reponses: vec![fixer(debit, credit), fixer(credit, debit)],
+                });
+            }
             _ => {}
         }
     }
+
+    // Deux colonnes du même nom : on ne saurait pas laquelle est lue.
+    let utilisees = match &format.montant {
+        ColonnesMontant::Signe { colonne, .. } => vec![colonne],
+        ColonnesMontant::DebitCredit { debit, credit } => vec![debit, credit],
+    };
+    let double = utilisees
+        .into_iter()
+        .chain([&format.date, &format.libelle])
+        .find(|n| !n.is_empty() && t.en_tete.iter().filter(|c| c == n).count() > 1);
+    let refus_lecture = double
+        .map(|n| Refus {
+            ligne: Some(1),
+            message: MessageCompose::new(
+                "Deux colonnes s'appellent « {} » : renommez-en une dans le fichier.",
+                &[n],
+            ),
+        })
+        .or(refus_lecture);
 
     Ok(Analyse {
         classeur,
