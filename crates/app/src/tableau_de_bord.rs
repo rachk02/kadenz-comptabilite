@@ -9,10 +9,8 @@ use std::sync::mpsc::Sender;
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::chiffre::{Chiffre, LigneSource, Orientation};
 use compta_domaine::ecriture::RefEcriture;
-use compta_domaine::tableau_de_bord::{
-    EcheanceCloture, EtatEcheance, LIBELLE_CREANCES, LIBELLE_DETTES,
-};
-use compta_domaine::{CodeExercice, CodeJournal, Montant, NumeroCompte};
+use compta_domaine::tableau_de_bord::{COMPTES_TRESORERIE, EcheanceCloture, EtatEcheance};
+use compta_domaine::{CodeExercice, CodeJournal, Montant, NumeroCompte, Sens};
 use compta_stockage::{
     DerniereSauvegarde, Dossier, Filtre, JOURNAL_A_NOUVEAUX, Resultat, TableauDeBord, Utilisateur,
 };
@@ -21,8 +19,11 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::cloture::{FERME, jour, mois};
 use crate::session::{Lecteur, Ordre};
 use crate::{
-    AlerteTdbUi, CarteTdbUi, ClotureApi, DetailTdbUi, FenetrePrincipale, Page, TableauDeBordApi,
+    AlerteTdbUi, CarteTdbUi, ClotureApi, DetailTdbUi, FenetrePrincipale, LigneFicheUi, Page,
+    PointTdbUi, TableauDeBordApi,
 };
+
+mod courbe;
 
 /// Comptes d'attente et de virement qui doivent être soldés. Choix du logiciel,
 /// non cité par le texte officiel (direction, 2026-12-25 03:19, point 3).
@@ -34,6 +35,12 @@ const MENTION_A_SOLDER: &str =
 const VERS_BROUILLARD: i32 = 1;
 const VERS_PERIODES: i32 = 2;
 const VERS_EXERCICE: i32 = 3;
+
+/// Les deux montants de tiers disent ce que les comptes 40 et 41 y mettent,
+/// selon le signe de leur solde.
+const NOTE_CREANCES: &str = "Clients et avances aux fournisseurs, nets des dépréciations (soldes débiteurs des comptes 40 et 41)";
+const NOTE_DETTES: &str =
+    "Fournisseurs et avances des clients (soldes créditeurs des comptes 40 et 41)";
 
 /// La date qui place une ligne dans les soldes : la valeur pour les à-nouveaux,
 /// l'enregistrement sinon, comme dans le domaine.
@@ -58,6 +65,51 @@ fn montant(m: Montant) -> String {
     texte
 }
 
+fn francs(m: Montant) -> String {
+    format!("{}\u{a0}FCFA", montant(m))
+}
+
+/// Une référence longue ne passe à la ligne qu'après un tiret, une barre ou un
+/// souligné : une espace de largeur nulle y ouvre la coupure. Affichage seul.
+fn coupable(reference: &str) -> String {
+    let mut texte = String::new();
+    for c in reference.chars() {
+        texte.push(c);
+        if matches!(c, '-' | '/' | '_') {
+            texte.push('\u{200b}');
+        }
+    }
+    texte
+}
+
+/// Solde de trésorerie à la fin de chaque mois de l'exercice, jusqu'au mois
+/// d'aujourd'hui ou de la dernière ligne : après, rien n'est encore connu. Un
+/// mois sans écriture garde le solde précédent. Vide sans aucune ligne.
+fn serie(
+    mois_de_l_exercice: &[(NaiveDate, NaiveDate)],
+    mouvements: &[(NaiveDate, i128)],
+    derniere_ligne: Option<NaiveDate>,
+    aujourd_hui: NaiveDate,
+) -> Vec<(NaiveDate, Montant)> {
+    if mouvements.is_empty() {
+        return Vec::new();
+    }
+    let connu = derniere_ligne.map_or(aujourd_hui, |d| d.max(aujourd_hui));
+    mois_de_l_exercice
+        .iter()
+        .take_while(|(debut, _)| *debut <= connu)
+        .map(|(debut, fin)| {
+            let solde: i128 = mouvements
+                .iter()
+                .filter(|(date, _)| date <= fin)
+                .map(|(_, v)| v)
+                .sum();
+            let borne = if solde < 0 { i64::MIN } else { i64::MAX };
+            (*debut, Montant::new(i64::try_from(solde).unwrap_or(borne)))
+        })
+        .collect()
+}
+
 /// Référence de pièce et libellé d'une ligne.
 type Pieces = HashMap<(RefEcriture, NumeroCompte), (String, String)>;
 
@@ -70,6 +122,8 @@ pub(crate) struct Lu {
     /// Soldes non nuls des comptes à solder, compte par compte, avec leur libellé.
     a_solder: Vec<(String, Chiffre)>,
     pieces: Pieces,
+    /// Premier jour du mois et trésorerie à la fin de ce mois.
+    tendance: Vec<(NaiveDate, Montant)>,
 }
 
 /// `exercice` négatif : celui à clore, sinon le dernier. `periode` 0 : tout
@@ -120,8 +174,25 @@ pub(crate) fn lire(
     let au = tableau.indicateurs.au;
     let mut pieces = Pieces::new();
     let mut soldes: BTreeMap<NumeroCompte, Vec<LigneSource>> = BTreeMap::new();
+    let mut mouvements = Vec::new();
+    let mut derniere_ligne = None;
     for l in d.journal(u, &filtre, 0, i64::MAX as usize)?.lignes {
         let date = date_retenue(&l.ecriture.journal, l.date_enregistrement, l.date_valeur);
+        derniere_ligne = derniere_ligne.max(Some(date));
+        if COMPTES_TRESORERIE
+            .iter()
+            .any(|p| l.compte.as_str().starts_with(p))
+        {
+            let valeur = i128::from(l.montant.unites());
+            mouvements.push((
+                date,
+                if l.sens == Sens::Debit {
+                    valeur
+                } else {
+                    -valeur
+                },
+            ));
+        }
         if date <= au
             && COMPTES_A_SOLDER
                 .iter()
@@ -155,6 +226,12 @@ pub(crate) fn lire(
         }
     }
 
+    let bornes_des_mois: Vec<_> = mois_de_l_exercice
+        .iter()
+        .map(|p| (p.debut, p.fin))
+        .collect();
+    let tendance = serie(&bornes_des_mois, &mouvements, derniere_ligne, aujourd_hui);
+
     Ok(Some(Lu {
         exercices: tous
             .iter()
@@ -172,6 +249,7 @@ pub(crate) fn lire(
         tableau,
         a_solder,
         pieces,
+        tendance,
     }))
 }
 
@@ -205,6 +283,37 @@ pub(crate) struct Detail {
     total: String,
     /// Date, écriture, pièce, compte, libellé, montant.
     lignes: Vec<[String; 6]>,
+    /// L'écriture de chaque ligne, dans le même ordre.
+    ecritures: Vec<RefEcriture>,
+}
+
+#[derive(Default)]
+pub(crate) struct Tendance {
+    courbe: courbe::Courbe,
+    /// Mois et solde, au survol de chaque point.
+    textes: Vec<String>,
+    maximum: String,
+    debut: String,
+    fin: String,
+}
+
+fn tracer(mois_lus: &[(NaiveDate, Montant)]) -> Tendance {
+    let nom = |d: &NaiveDate| mois(d.year(), d.month());
+    let valeurs: Vec<i64> = mois_lus.iter().map(|(_, m)| m.unites()).collect();
+    Tendance {
+        courbe: courbe::courbe(&valeurs),
+        textes: mois_lus
+            .iter()
+            .map(|(d, m)| format!("{} : {}", nom(d), francs(*m)))
+            .collect(),
+        maximum: valeurs
+            .iter()
+            .max()
+            .map(|m| format!("Plus haut : {}", francs(Montant::new(*m))))
+            .unwrap_or_default(),
+        debut: mois_lus.first().map(|(d, _)| nom(d)).unwrap_or_default(),
+        fin: mois_lus.last().map(|(d, _)| nom(d)).unwrap_or_default(),
+    }
 }
 
 pub(crate) struct Vue {
@@ -216,6 +325,7 @@ pub(crate) struct Vue {
     alertes: Vec<Alerte>,
     details: Vec<Detail>,
     sauvegarde: String,
+    tendance: Tendance,
 }
 
 /// Ajoute le détail d'un chiffre et rend son rang.
@@ -224,6 +334,7 @@ fn ranger(details: &mut Vec<Detail>, titre: String, chiffre: &Chiffre, pieces: &
     let date =
         |l: &LigneSource| date_retenue(&l.ecriture.journal, l.date_enregistrement, l.date_valeur);
     lignes.sort_by_key(|l| (date(l), l.ecriture.clone()));
+    let ecritures = lignes.iter().map(|l| l.ecriture.clone()).collect();
     let lignes = lignes
         .into_iter()
         .map(|l| {
@@ -235,7 +346,7 @@ fn ranger(details: &mut Vec<Detail>, titre: String, chiffre: &Chiffre, pieces: &
             [
                 jour(date(l)),
                 format!("{} n° {}", l.ecriture.journal, l.ecriture.numero),
-                piece,
+                coupable(&piece),
                 l.compte.as_str().into(),
                 libelle,
                 montant(Montant::new(i64::try_from(signe).unwrap_or(i64::MAX))),
@@ -245,8 +356,9 @@ fn ranger(details: &mut Vec<Detail>, titre: String, chiffre: &Chiffre, pieces: &
     let id = i32::try_from(details.len()).unwrap_or(-1);
     details.push(Detail {
         titre,
-        total: montant(chiffre.montant),
+        total: francs(chiffre.montant),
         lignes,
+        ecritures,
     });
     id
 }
@@ -300,10 +412,14 @@ pub(crate) fn presenter(lu: Lu) -> Vue {
             "Trésorerie",
             &i.tresorerie,
             &au,
-            "Négative en cas de découvert",
+            if i.tresorerie.montant.unites() < 0 {
+                "Négative en cas de découvert"
+            } else {
+                ""
+            },
         ),
-        ("Créances", &i.creances, &au, LIBELLE_CREANCES),
-        ("Dettes", &i.dettes, &au, LIBELLE_DETTES),
+        ("Créances", &i.creances, &au, NOTE_CREANCES),
+        ("Dettes", &i.dettes, &au, NOTE_DETTES),
         ("Résultat provisoire", &i.resultat, &du_au, sens),
     ]
     .into_iter()
@@ -320,7 +436,7 @@ pub(crate) fn presenter(lu: Lu) -> Vue {
         } else {
             let entete = format!("{titre}, {}", periode.to_lowercase());
             let id = ranger(&mut details, entete, chiffre, &lu.pieces);
-            (montant(chiffre.montant), id)
+            (francs(chiffre.montant), id)
         };
         Carte {
             titre,
@@ -402,6 +518,7 @@ pub(crate) fn presenter(lu: Lu) -> Vue {
         alertes,
         details,
         sauvegarde,
+        tendance: tracer(&lu.tendance),
     }
 }
 
@@ -412,6 +529,9 @@ struct Ecran {
     envoi: Option<Sender<Ordre>>,
     generation: u64,
     details: Vec<Detail>,
+    /// Rang du détail montré.
+    montre: usize,
+    fiche_generation: u64,
 }
 
 thread_local! {
@@ -442,6 +562,7 @@ fn montrer(f: &FenetrePrincipale, vue: Option<Vue>) {
         api.set_cartes(ModelRc::default());
         api.set_alertes(ModelRc::default());
         api.set_sauvegarde("".into());
+        montrer_tendance(&api, Tendance::default());
         return;
     };
     if let Some(m) = choix(api.get_exercices(), &vue.exercices) {
@@ -479,7 +600,149 @@ fn montrer(f: &FenetrePrincipale, vue: Option<Vue>) {
             .collect(),
     ));
     api.set_sauvegarde(vue.sauvegarde.as_str().into());
+    montrer_tendance(&api, vue.tendance);
     ecran(|e| e.details = vue.details);
+}
+
+fn montrer_tendance(api: &TableauDeBordApi<'_>, t: Tendance) {
+    api.set_tendance_points(modele(
+        t.courbe
+            .points
+            .iter()
+            .zip(&t.textes)
+            .map(|(&(x, y), texte)| PointTdbUi {
+                x,
+                y,
+                texte: texte.into(),
+            })
+            .collect(),
+    ));
+    api.set_tendance_trace(t.courbe.trace.into());
+    api.set_tendance_aire(t.courbe.aire.into());
+    api.set_tendance_trace_miroir(t.courbe.trace_miroir.into());
+    api.set_tendance_aire_miroir(t.courbe.aire_miroir.into());
+    api.set_tendance_zero(t.courbe.zero);
+    api.set_tendance_max(t.maximum.into());
+    api.set_tendance_debut(t.debut.into());
+    api.set_tendance_fin(t.fin.into());
+}
+
+fn fermer_fiche(f: &FenetrePrincipale) {
+    // Une lecture encore en route ne rouvrira pas la fiche.
+    ecran(|e| e.fiche_generation += 1);
+    let api = f.global::<TableauDeBordApi>();
+    api.set_fiche_ouverte(false);
+}
+
+struct Fiche {
+    titre: String,
+    infos: Vec<String>,
+    /// Compte, libellé, débit, crédit.
+    lignes: Vec<[String; 4]>,
+    total: String,
+}
+
+/// La fiche des livres (`livres::fiche`, privée), relue ici pour l'écriture cliquée.
+fn lire_fiche(d: &Dossier, u: &Utilisateur, cible: &RefEcriture) -> Resultat<Option<Fiche>> {
+    let Some(ecriture) = d.ecriture(u, cible)? else {
+        return Ok(None);
+    };
+    let noms: HashMap<NumeroCompte, String> = d
+        .comptes(u)?
+        .into_iter()
+        .map(|c| (c.numero, c.libelle))
+        .collect();
+    let donnees = ecriture.donnees();
+    let mut total = Montant::ZERO;
+    let mut lignes = Vec::new();
+    for l in ecriture.lignes() {
+        let (debit, credit) = match l.sens {
+            Sens::Debit => {
+                total = total.plus(l.montant)?;
+                (montant(l.montant), String::new())
+            }
+            Sens::Credit => (String::new(), montant(l.montant)),
+        };
+        lignes.push([
+            l.compte.as_str().into(),
+            noms.get(&l.compte).cloned().unwrap_or_default(),
+            debit,
+            credit,
+        ]);
+    }
+    let mut infos = vec![
+        donnees.libelle.clone(),
+        format!("Pièce {}", coupable(&donnees.reference_piece)),
+        format!("Enregistrée le {}", jour(donnees.date_enregistrement)),
+        format!("Date de valeur : {}", jour(donnees.date_valeur)),
+    ];
+    if !donnees.auteur.is_empty() {
+        infos.push(format!("Validée par {}", donnees.auteur));
+    }
+    Ok(Some(Fiche {
+        titre: format!("Écriture {} n° {}", cible.journal.as_str(), cible.numero),
+        infos,
+        lignes,
+        total: format!("Total : {}", francs(total)),
+    }))
+}
+
+fn montrer_fiche(f: &FenetrePrincipale, lu: Result<Option<Fiche>, String>) {
+    let api = f.global::<TableauDeBordApi>();
+    match lu {
+        Ok(Some(fiche)) => {
+            api.set_fiche_titre(fiche.titre.into());
+            api.set_fiche_infos(modele(fiche.infos.into_iter().map(Into::into).collect()));
+            api.set_fiche_lignes(modele(
+                fiche
+                    .lignes
+                    .into_iter()
+                    .map(|[compte, libelle, debit, credit]| LigneFicheUi {
+                        compte: compte.into(),
+                        libelle: libelle.into(),
+                        debit: debit.into(),
+                        credit: credit.into(),
+                    })
+                    .collect(),
+            ));
+            api.set_fiche_total(fiche.total.into());
+            api.set_fiche_ouverte(true);
+        }
+        Ok(None) => api.set_message("Écriture introuvable.".into()),
+        Err(message) => api.set_message(message.into()),
+    }
+}
+
+/// L'écriture de la ligne cliquée dans le détail montré.
+fn cible(ligne: i32) -> Option<RefEcriture> {
+    ecran(|e| {
+        let detail = e.details.get(e.montre)?;
+        detail.ecritures.get(usize::try_from(ligne).ok()?).cloned()
+    })
+}
+
+fn ouvrir_ecriture(f: &FenetrePrincipale, ligne: i32) {
+    let (Some(cible), Some((envoi, generation))) = (
+        cible(ligne),
+        ecran(|e| {
+            e.fiche_generation += 1;
+            e.envoi.clone().map(|envoi| (envoi, e.fiche_generation))
+        }),
+    ) else {
+        return;
+    };
+    let faible = f.as_weak();
+    Lecteur::new(envoi).lire(Box::new(move |ouvert| {
+        let lu = match ouvert {
+            Some((d, u)) => lire_fiche(d, u, &cible).map_err(|e| e.to_string()),
+            None => Err(FERME.into()),
+        };
+        let _ = faible.upgrade_in_event_loop(move |f| {
+            if ecran(|e| e.fiche_generation == generation) {
+                montrer_fiche(&f, lu);
+            }
+        });
+    }));
 }
 
 fn fermer_detail(f: &FenetrePrincipale) {
@@ -488,6 +751,7 @@ fn fermer_detail(f: &FenetrePrincipale) {
     api.set_detail_titre("".into());
     api.set_detail_total("".into());
     api.set_detail(ModelRc::default());
+    fermer_fiche(f);
 }
 
 fn ouvrir(f: &FenetrePrincipale, id: i32) {
@@ -496,10 +760,14 @@ fn ouvrir(f: &FenetrePrincipale, id: i32) {
     if api.get_lecture() {
         return;
     }
+    // Une alerte ou une carte ouvre un autre détail : la fiche du précédent part.
+    fermer_fiche(f);
     ecran(|e| {
-        let Some(d) = usize::try_from(id).ok().and_then(|i| e.details.get(i)) else {
+        let Some(rang) = usize::try_from(id).ok().filter(|&i| i < e.details.len()) else {
             return;
         };
+        e.montre = rang;
+        let d = &e.details[rang];
         api.set_detail(modele(
             d.lignes
                 .iter()
@@ -581,6 +849,10 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_lecture(false);
     api.set_message("".into());
     fermer_detail(f);
+    api.set_fiche_titre("".into());
+    api.set_fiche_total("".into());
+    api.set_fiche_infos(ModelRc::default());
+    api.set_fiche_lignes(ModelRc::default());
     montrer(f, None);
 }
 
@@ -616,6 +888,8 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     quand!(on_oublier, |f| oublier(&f));
     quand!(on_ouvrir, |f, id| ouvrir(&f, id));
     quand!(on_fermer_detail, |f| fermer_detail(&f));
+    quand!(on_ouvrir_ecriture, |f, ligne| ouvrir_ecriture(&f, ligne));
+    quand!(on_fermer_fiche, |f| fermer_fiche(&f));
     quand!(on_aller, |f, code| aller(&f, code));
 }
 
