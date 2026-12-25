@@ -336,3 +336,11 @@ fn tva_comptant_comme_a_terme() {
     let achat = [e(1, "BQ", 2, &[("6011", 100), ("4452", 18), ("521", -118)])];
     assert_eq!(montant(&smt(&achat).resultat, 5), Ok(118));
 }
+
+#[test]
+fn a_ventiler_de_l_exercice_precedent() {
+    let avant = [e(1, "BQ", 2, &[("6011", 100), ("521", -40), ("4011", -60)])];
+    let s = calculer(&annee(), Some(&avant), None, &Ventilations::new()).unwrap();
+    assert_eq!(s.a_ventiler.len(), 1);
+    assert_eq!(montant(&s.resultat, 5), Ok(300));
+}

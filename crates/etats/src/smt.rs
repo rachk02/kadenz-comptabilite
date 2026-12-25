@@ -112,6 +112,8 @@ pub struct Smt {
     /// Paiements dont la rubrique ne se déduit pas du compte (fournisseurs,
     /// TVA) : comptés en « autres », à préciser par une ventilation.
     pub a_preciser: Vec<RefEcriture>,
+    /// Les écritures qui bloquent l'exercice ou le précédent (leur référence
+    /// porte l'exercice).
     pub a_ventiler: Vec<AVentiler>,
     /// À montrer sous les états : le renvoi (1) des immobilisations (p. 1081),
     /// et que les montants sont toutes taxes comprises s'il y a de la TVA.
@@ -618,16 +620,15 @@ pub fn calculer(
         .transpose()?;
     let passif = bilan(&table, PASSIF, &s, s1.as_ref())?;
 
-    let courant = flux(&table, n, ventilations)?;
+    let mut courant = flux(&table, n, ventilations)?;
     let mut c = colonne(&table, &courant, n, &s, s1.as_ref())?;
     let p = match (n1, &s1) {
-        (Some(n1), Some(s1)) => Some(colonne(
-            &table,
-            &flux(&table, n1, ventilations)?,
-            n1,
-            s1,
-            s2.as_ref(),
-        )?),
+        (Some(n1), Some(s1)) => {
+            let avant = flux(&table, n1, ventilations)?;
+            let colonne = colonne(&table, &avant, n1, s1, s2.as_ref())?;
+            courant.a_ventiler.extend(avant.a_ventiler);
+            Some(colonne)
+        }
         _ => None,
     };
     let mut resultat = modele(RESULTAT)?;
