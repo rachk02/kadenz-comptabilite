@@ -3,7 +3,9 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { Infobulle, Page, Pages } from "navigation.slint";
-import { Affichage, Bouton, Panneau, Theme, Titre, TraitAttente } from "composants.slint";
+import { Affichage, Bouton, FicheLaterale, Panneau, Section, Theme, Titre, TraitAttente } from "composants.slint";
+import { LigneFicheUi } from "livres.slint";
+import { PointTdbUi, Tendance } from "tendance.slint";
 
 export struct CarteTdbUi {
     titre: string,
@@ -45,6 +47,26 @@ export global TableauDeBordApi {
     in property <[AlerteTdbUi]> alertes;
     in property <string> sauvegarde;
 
+    // Trésorerie mois par mois (voir tendance.slint).
+    in property <string> tendance-trace;
+    in property <string> tendance-aire;
+    in property <string> tendance-trace-miroir;
+    in property <string> tendance-aire-miroir;
+    in property <float> tendance-zero;
+    in property <[PointTdbUi]> tendance-points;
+    in property <string> tendance-max;
+    in property <string> tendance-debut;
+    in property <string> tendance-fin;
+
+    // Fiche de l'écriture cliquée dans le détail.
+    in property <bool> fiche-ouverte;
+    in property <string> fiche-titre;
+    in property <[string]> fiche-infos;
+    in property <[LigneFicheUi]> fiche-lignes;
+    in property <string> fiche-total;
+    callback ouvrir-ecriture(ligne: int);
+    callback fermer-fiche();
+
     in property <bool> detail-ouvert;
     in property <string> detail-titre;
     in property <[DetailTdbUi]> detail;
@@ -63,6 +85,10 @@ export global TableauDeBordApi {
 
 component Carte inherits Rectangle {
     in property <CarteTdbUi> c;
+    // La trésorerie, en tête et en grand.
+    in property <bool> grande;
+    // Trois cartes étroites côte à côte : un très grand montant s'écrit plus petit.
+    in property <bool> etroite;
     property <bool> ouvrable: root.c.id >= 0 && !TableauDeBordApi.lecture;
 
     background: zone.has-hover && root.ouvrable ? Theme.doux-survol : Theme.surface;
@@ -99,8 +125,8 @@ component Carte inherits Rectangle {
     }
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 4px;
+        padding: root.grande ? 20px : 16px;
+        spacing: root.grande ? 6px : 4px;
         alignment: start;
 
         Text {
@@ -111,7 +137,11 @@ component Carte inherits Rectangle {
 
         Text {
             text: root.c.montant;
-            font-size: Theme.taille-titre;
+            font-family: Theme.police-titre;
+            // Un grand montant garde tous ses chiffres : il s'écrit plus petit.
+            font-size: root.grande ? Theme.taille-titre + Theme.taille-petite
+                : root.etroite && self.text.character-count > 17 ? Theme.taille-nom
+                : Theme.taille-titre;
             font-weight: root.c.id >= 0 ? 700 : 400;
             color: root.c.id >= 0 ? Theme.texte : Theme.texte-secondaire;
             horizontal-alignment: Theme.debut;
@@ -126,7 +156,7 @@ component Carte inherits Rectangle {
             wrap: word-wrap;
         }
 
-        Text {
+        if root.c.note != "": Text {
             text: root.c.note;
             font-size: Theme.taille-petite;
             color: Theme.texte-secondaire;
@@ -217,12 +247,163 @@ component Colonne inherits Text {
     overflow: elide;
 }
 
+// Ligne du détail : filet, survol et appui des listes de Kadenz ; elle ouvre
+// l'écriture.
+component LigneDetail inherits Rectangle {
+    in property <DetailTdbUi> l;
+    // Fiche ouverte à côté : écriture et compte s'y lisent déjà.
+    in property <bool> serree;
+    callback ouvrir();
+
+    height: max(40px, contenu.preferred-height);
+    accessible-role: button;
+    accessible-label: root.l.date + " " + root.l.ecriture + " " + root.l.libelle + " " + root.l.montant;
+    accessible-action-default => {
+        root.ouvrir();
+    }
+
+    Rectangle {
+        y: 0px;
+        height: parent.height - 1px;
+        border-radius: Theme.rayon;
+        background: clic.pressed ? Theme.doux-survol : clic.has-hover ? Theme.fond-lateral : transparent;
+        border-width: clavier.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
+        animate background { duration: Affichage.duree / 2; }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.fond-discret;
+    }
+
+    clavier := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                root.ouvrir();
+                return accept;
+            }
+            reject
+        }
+
+        clic := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.ouvrir();
+            }
+        }
+    }
+
+    contenu := HorizontalLayout {
+        spacing: 8px;
+        padding-left: 8px;
+        // La barre de la liste passe ici, pas sur les montants.
+        padding-right: 14px;
+        padding-top: 4px;
+        padding-bottom: 5px;
+
+        Colonne {
+            large: 82px;
+            text: root.l.date;
+        }
+
+        if !root.serree: Colonne {
+            large: 80px;
+            text: root.l.ecriture;
+        }
+
+        Colonne {
+            large: 96px;
+            text: root.l.piece;
+            wrap: word-wrap;
+        }
+
+        if !root.serree: Colonne {
+            large: 62px;
+            text: root.l.compte;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.l.libelle;
+            color: Theme.texte;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+        }
+
+        Colonne {
+            large: 100px;
+            nombre: true;
+            text: root.l.montant;
+        }
+    }
+}
+
+component FicheEcriture inherits FicheLaterale {
+    ouverte: TableauDeBordApi.fiche-ouverte;
+    titre: TableauDeBordApi.fiche-titre;
+    fermer => {
+        TableauDeBordApi.fermer-fiche();
+    }
+
+    Flickable {
+        content-height: corps.preferred-height;
+
+        corps := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            spacing: 6px;
+
+            for info in TableauDeBordApi.fiche-infos: Text {
+                horizontal-alignment: Theme.debut;
+                text: info;
+                color: Theme.texte-secondaire;
+                wrap: word-wrap;
+            }
+
+            for l in TableauDeBordApi.fiche-lignes: VerticalLayout {
+                padding-top: 6px;
+                spacing: 2px;
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.bordure;
+                }
+
+                Text {
+                    horizontal-alignment: Theme.debut;
+                    text: l.compte + " " + l.libelle;
+                    color: Theme.texte;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    horizontal-alignment: Theme.fin;
+                    text: l.debit != "" ? @tr("Débit {}", l.debit) : @tr("Crédit {}", l.credit);
+                    color: Theme.texte;
+                    font-weight: 500;
+                }
+            }
+
+            Section {
+                horizontal-alignment: Theme.fin;
+                text: TableauDeBordApi.fiche-total;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
 component Detail inherits VerticalLayout {
     vertical-stretch: 1;
     spacing: 8px;
 
     HorizontalLayout {
         spacing: 12px;
+        padding-right: 14px;
 
         Text {
             horizontal-stretch: 1;
@@ -243,96 +424,81 @@ component Detail inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 8px;
+        vertical-stretch: 1;
+        // La fiche s'arrête au bord du titre ; la liste garde la place de sa barre.
+        padding-right: TableauDeBordApi.fiche-ouverte ? 14px : 0px;
+
+        liste := VerticalLayout {
+            property <bool> serree: TableauDeBordApi.fiche-ouverte;
+            horizontal-stretch: 1;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                padding-left: 8px;
+                padding-right: 14px;
+
+                Colonne {
+                    large: 82px;
+                    text: @tr("Date");
+                }
+
+                if !liste.serree: Colonne {
+                    large: 80px;
+                    text: @tr("Écriture");
+                }
+
+                Colonne {
+                    large: 96px;
+                    text: @tr("Pièce");
+                }
+
+                if !liste.serree: Colonne {
+                    large: 62px;
+                    text: @tr("Compte");
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Libellé");
+                    color: Theme.texte;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                    overflow: elide;
+                }
+
+                Colonne {
+                    large: 100px;
+                    nombre: true;
+                    text: @tr("Montant");
+                }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+
+                for l[i] in TableauDeBordApi.detail: LigneDetail {
+                    l: l;
+                    serree: liste.serree;
+                    ouvrir => {
+                        TableauDeBordApi.ouvrir-ecriture(i);
+                    }
+                }
+            }
+        }
+
+        FicheEcriture { }
+    }
+
+    HorizontalLayout {
         padding-right: 14px;
 
-        Colonne {
-            large: 82px;
-            text: @tr("Date");
-        }
-
-        Colonne {
-            large: 80px;
-            text: @tr("Écriture");
-        }
-
-        Colonne {
-            large: 80px;
-            text: @tr("Pièce");
-        }
-
-        Colonne {
-            large: 62px;
-            text: @tr("Compte");
-        }
-
         Text {
-            horizontal-stretch: 1;
-            text: @tr("Libellé");
+            text: @tr("Total : {}", TableauDeBordApi.detail-total);
+            font-weight: 700;
             color: Theme.texte;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.debut;
+            horizontal-alignment: Theme.fin;
         }
-
-        Colonne {
-            large: 110px;
-            nombre: true;
-            text: @tr("Montant");
-        }
-    }
-
-    ListView {
-        vertical-stretch: 1;
-
-        for l in TableauDeBordApi.detail: HorizontalLayout {
-            height: 40px;
-            spacing: 8px;
-            padding-right: 14px;
-
-            Colonne {
-                large: 82px;
-                text: l.date;
-            }
-
-            Colonne {
-                large: 80px;
-                text: l.ecriture;
-            }
-
-            Colonne {
-                large: 80px;
-                text: l.piece;
-                wrap: word-wrap;
-            }
-
-            Colonne {
-                large: 62px;
-                text: l.compte;
-            }
-
-            Text {
-                horizontal-stretch: 1;
-                text: l.libelle;
-                color: Theme.texte;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-alignment: center;
-                horizontal-alignment: Theme.debut;
-            }
-
-            Colonne {
-                large: 110px;
-                nombre: true;
-                text: l.montant;
-            }
-        }
-    }
-
-    Text {
-        text: @tr("Total : {}", TableauDeBordApi.detail-total);
-        font-weight: 700;
-        color: Theme.texte;
-        horizontal-alignment: Theme.fin;
     }
 }
 
@@ -348,22 +514,39 @@ component Synthese inherits VerticalLayout {
             y: 0px;
             width: defile.visible-width;
             height: self.preferred-height;
-            // La barre de défilement ne passe pas sur les cartes.
+            // La barre de défilement tient dans la marge de la page : le bord des
+            // cartes reste celui du titre.
             padding-right: 14px;
             alignment: start;
             spacing: 14px;
 
-            // Deux par ligne : un montant long garde sa place à 1000 px de large.
-            if TableauDeBordApi.cartes.length == 4: VerticalLayout {
+            if TableauDeBordApi.cartes.length == 4: Carte {
+                grande: true;
+                c: TableauDeBordApi.cartes[0];
+            }
+
+            if TableauDeBordApi.cartes.length == 4: Tendance {
+                height: 230px;
+                titre: @tr("Trésorerie à la fin de chaque mois");
+                vide: @tr("Aucune écriture de trésorerie sur l'exercice.");
+                maximum: TableauDeBordApi.tendance-max;
+                debut: TableauDeBordApi.tendance-debut;
+                fin: TableauDeBordApi.tendance-fin;
+                trace: TableauDeBordApi.tendance-trace;
+                aire: TableauDeBordApi.tendance-aire;
+                trace-miroir: TableauDeBordApi.tendance-trace-miroir;
+                aire-miroir: TableauDeBordApi.tendance-aire-miroir;
+                zero: TableauDeBordApi.tendance-zero;
+                points: TableauDeBordApi.tendance-points;
+            }
+
+            if TableauDeBordApi.cartes.length == 4: HorizontalLayout {
                 spacing: 14px;
 
-                for rang in 2: HorizontalLayout {
-                    spacing: 14px;
-
-                    for colonne in 2: Carte {
-                        width: (defile.visible-width - 28px) / 2;
-                        c: TableauDeBordApi.cartes[rang * 2 + colonne];
-                    }
+                for colonne in 3: Carte {
+                    width: (defile.visible-width - 42px) / 3;
+                    etroite: defile.visible-width < 800px;
+                    c: TableauDeBordApi.cartes[colonne + 1];
                 }
             }
 
@@ -394,6 +577,10 @@ component Synthese inherits VerticalLayout {
 
 export component PageTableauDeBord inherits FocusScope {
     key-pressed(e) => {
+        if (e.text == Key.Escape && TableauDeBordApi.fiche-ouverte) {
+            TableauDeBordApi.fermer-fiche();
+            return accept;
+        }
         if (e.text == Key.Escape && TableauDeBordApi.detail-ouvert) {
             TableauDeBordApi.fermer-detail();
             return accept;
@@ -411,12 +598,15 @@ export component PageTableauDeBord inherits FocusScope {
 
     VerticalLayout {
         padding: 24px;
+        // La synthèse et le détail gardent 14 px à droite pour leur barre.
+        padding-right: 10px;
         padding-top: 14px;
         padding-bottom: 14px;
         spacing: 10px;
 
         HorizontalLayout {
             spacing: 8px;
+            padding-right: 14px;
 
             Titre {
                 text: Pages.libelle(Page.tableau-de-bord);
@@ -451,14 +641,22 @@ export component PageTableauDeBord inherits FocusScope {
             }
         }
 
-        if TableauDeBordApi.message != "": Text {
-            text: TableauDeBordApi.message;
-            color: Theme.erreur;
-            wrap: word-wrap;
-            horizontal-alignment: Theme.debut;
+        if TableauDeBordApi.message != "": HorizontalLayout {
+            padding-right: 14px;
+
+            Text {
+                text: TableauDeBordApi.message;
+                color: Theme.erreur;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.debut;
+            }
         }
 
-        if TableauDeBordApi.lecture: TraitAttente { }
+        if TableauDeBordApi.lecture: HorizontalLayout {
+            padding-right: 14px;
+
+            TraitAttente { }
+        }
 
         if !TableauDeBordApi.detail-ouvert: Synthese { }
 

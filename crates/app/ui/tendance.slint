@@ -1,0 +1,153 @@
+// Courbe mois par mois, reprise de la « Tendance » du tableau de bord de Kadenz
+// (pilotage.slint). Deux écarts : le trait peut descendre sous zéro (découvert)
+// et les données arrivent en propriétés.
+import { Affichage, Section, Theme } from "composants.slint";
+
+// Point : position en fraction de la largeur et de la hauteur.
+export struct PointTdbUi {
+    x: float,
+    y: float,
+    // Mois et montant, affichés au survol.
+    texte: string,
+}
+
+export component Tendance inherits Rectangle {
+    in property <string> titre;
+    in property <string> maximum;
+    in property <string> debut;
+    in property <string> fin;
+    in property <string> vide;
+    // Trait et surface dans le repère 300 x 100.
+    in property <string> trace;
+    in property <string> aire;
+    // Les mêmes, retournés pour l'affichage de droite à gauche.
+    in property <string> trace-miroir;
+    in property <string> aire-miroir;
+    // Hauteur du zéro, en fraction de la hauteur.
+    in property <float> zero: 1;
+    in property <[PointTdbUi]> points;
+
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Section {
+                horizontal-stretch: 1;
+                text: root.titre;
+            }
+
+            Text {
+                horizontal-alignment: Theme.fin;
+                vertical-alignment: center;
+                text: root.maximum;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+            }
+        }
+
+        zone := Rectangle {
+            min-height: 150px;
+            vertical-stretch: 1;
+
+            // Lignes de repère : haut, milieu, bas ; puis le zéro.
+            for i in 3: Rectangle {
+                y: zone.height * i / 2 - 0.5px;
+                width: zone.width;
+                height: 1px;
+                background: Theme.fond-discret;
+            }
+
+            Rectangle {
+                y: zone.height * root.zero - 0.5px;
+                width: zone.width;
+                height: 1px;
+                background: Theme.bordure;
+            }
+
+            if root.aire != "": Path {
+                width: zone.width;
+                height: zone.height;
+                viewbox-width: 300;
+                viewbox-height: 100;
+                fit: fill;
+                commands: Theme.rtl ? root.aire-miroir : root.aire;
+                fill: Theme.accent.transparentize(90%);
+            }
+
+            if root.trace != "": Path {
+                width: zone.width;
+                height: zone.height;
+                viewbox-width: 300;
+                viewbox-height: 100;
+                fit: fill;
+                commands: Theme.rtl ? root.trace-miroir : root.trace;
+                stroke: Theme.accent;
+                stroke-width: 2px;
+            }
+
+            for p in root.points: point := Rectangle {
+                // De droite à gauche, le temps s'écoule vers la gauche.
+                x: (Theme.rtl ? 1 - p.x : p.x) * (zone.width - 2px) + 1px - self.width / 2;
+                y: p.y * (zone.height - 2px) + 1px - self.height / 2;
+                width: 24px;
+                height: 24px;
+
+                survol := TouchArea { }
+
+                Rectangle {
+                    width: survol.has-hover ? 10px : 6px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: survol.has-hover ? Theme.accent : Theme.fond;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    animate width { duration: Affichage.duree; easing: ease-out; }
+                }
+
+                if survol.has-hover: Rectangle {
+                    // La bulle reste dans le graphique, aux deux bouts comme en haut.
+                    x: max(-point.x, min(zone.width - point.x - self.width, (parent.width - self.width) / 2));
+                    y: point.y < 34px ? parent.height : -self.height - 2px;
+                    width: bulle.preferred-width + 16px;
+                    height: bulle.preferred-height + 10px;
+                    background: Theme.fond;
+                    border-width: 1px;
+                    border-color: Theme.bordure-champ;
+                    border-radius: Theme.rayon-petit;
+
+                    bulle := Text {
+                        text: p.texte;
+                        color: Theme.texte;
+                        font-size: Theme.taille-petite;
+                    }
+                }
+            }
+
+            if root.points.length == 0: Text {
+                y: parent.height * 0.25 - self.height / 2;
+                text: root.vide;
+                color: Theme.texte-secondaire;
+            }
+        }
+
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: Theme.debut;
+                text: root.debut;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: Theme.fin;
+                text: root.fin;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+            }
+        }
+    }
+}
