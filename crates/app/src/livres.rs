@@ -1188,8 +1188,12 @@ fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, n: usize, format: i32) {
     std::thread::spawn(move || {
         let recherche = !choix.recherche.is_empty();
         let suite = catch_unwind(AssertUnwindSafe(|| {
+            let origine = match lecteur.origine() {
+                Ok(o) => o,
+                Err(message) => return Some(Err(message)),
+            };
             export::choisir_fichier(&nom, format)
-                .map(|chemin| export::exporter(&lecteur, choix, format, &chemin))
+                .map(|chemin| export::exporter(&lecteur, &origine, choix, format, &chemin))
         }))
         .unwrap_or_else(|_| {
             Some(Err(
