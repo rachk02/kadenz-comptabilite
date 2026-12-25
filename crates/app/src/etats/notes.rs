@@ -342,9 +342,9 @@ fn incertaines(note: &str, bilan: &Bilan) -> (BTreeSet<u16>, Vec<String>) {
                 .iter()
                 .any(|a| commence(a.compte.as_str(), prefixes))
             {
-                lignes.insert(ordre);
                 raisons.push(format!(
-                    "Comptes de liaison {} sans poste au bilan : ligne à saisir.",
+                    "Choix du logiciel, non cité par le texte officiel : comptes de liaison {} \
+                     sans poste au bilan, non compris dans la note comme dans BJ.",
                     prefixes.join(" et ")
                 ));
             }

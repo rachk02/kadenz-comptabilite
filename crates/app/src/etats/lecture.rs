@@ -482,13 +482,32 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             .flatten()
             .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
             .collect();
-        if let Some(n) = notes::composer(
+        if let Some(mut n) = notes::composer(
             note,
             &bilan,
             courants.is_some(),
             precedents.is_some(),
             &cases,
         ) {
+            if note == "3A" {
+                let comptes = courants
+                    .iter()
+                    .chain(precedents.iter())
+                    .flat_map(|s| s.keys().map(NumeroCompte::as_str))
+                    .collect::<BTreeSet<_>>();
+                n.avertissements.extend(
+                    tables
+                        .places_par_choix(comptes.into_iter())
+                        .into_iter()
+                        .filter(|(_, poste)| *poste == "AL")
+                        .map(|(compte, poste)| {
+                            format!(
+                                "Choix du logiciel, non cité par le texte officiel : compte \
+                                 {compte} au poste {poste}."
+                            )
+                        }),
+                );
+            }
             tableaux.insert(note.to_string(), n);
         }
     }

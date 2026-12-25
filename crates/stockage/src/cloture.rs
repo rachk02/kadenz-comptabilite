@@ -313,7 +313,8 @@ fn controles_report(
         c.push(signale(
             Nature::ASolder,
             format!(
-                "Comptes à solder avant la clôture, sans poste au bilan : {}.",
+                "Comptes à solder avant la clôture, sans poste au bilan : {}. Choix du logiciel, \
+                 non cité par le texte officiel.",
                 comptes.join(", ")
             ),
         ));
