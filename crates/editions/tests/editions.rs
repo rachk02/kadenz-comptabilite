@@ -177,7 +177,7 @@ fn chiffres(edition: &Edition, m: i128) -> String {
         .monnaie
         .ecrire(Montant::new(i64::try_from(m.abs()).unwrap()));
     ecrit
-        .trim_end_matches("F CFA")
+        .trim_end_matches("FCFA")
         .trim_end_matches('\u{a0}')
         .to_owned()
 }

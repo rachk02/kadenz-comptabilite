@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// Pays des dossiers créés par cette version : code, nom, monnaie et symbole.
-const PAYS: (&str, &str, &str, &str) = ("BF", "Burkina Faso", "XOF", "F CFA");
+const PAYS: (&str, &str, &str, &str) = ("BF", "Burkina Faso", "XOF", "FCFA");
 const NOM_MONNAIE: &str = "Franc CFA";
 /// Deux avancées plus rapprochées que ceci sont un double clic.
 const DOUBLE_CLIC: Duration = Duration::from_millis(500);
@@ -749,7 +749,7 @@ fn montrer_fiche(api: &SessionApi<'_>, champs: [SharedString; 5]) {
 
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
-    crate::saisie::vider(f);
+    let perdus = crate::saisie::vider(f);
     crate::lettrage::vider(f);
     crate::banque::vider(f);
     f.global::<crate::TiersApi>().invoke_oublier();
@@ -761,7 +761,11 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_comptes(modele(Vec::new()));
     api.set_alerte_sauvegarde("".into());
     api.set_retour("".into());
-    api.set_avis("".into());
+    // Dit sur l'écran qui suit (connexion ou choix du dossier), jusqu'à la
+    // prochaine ouverture.
+    if let Some(perdus) = perdus {
+        api.set_avis(perdus.into());
+    }
     montrer_fiche(&api, Default::default());
     api.set_sauvegardes(modele(Vec::new()));
     api.set_sauvegarde_choisie("".into());
@@ -806,12 +810,12 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             }
         }
         Reponse::Connexion(nom) => {
-            api.set_avis("".into());
             api.set_nom_entreprise(nom.into());
             api.set_erreurs(Erreurs::default());
             api.set_ecran(Ecran::Connexion);
         }
         Reponse::Ouvert(o) => {
+            api.set_avis("".into());
             let o = *o;
             // Une fiche en cours de saisie n'est pas écrasée par une relecture.
             let intacte = fiche_intacte(&api);
@@ -886,8 +890,13 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             oublier(f);
             api.set_nom_entreprise(nom.into());
             api.set_erreurs(Erreurs::default());
+            let perdus = api.get_avis();
             api.set_avis(
-                "Sauvegarde restaurée. Connectez-vous avec un compte de cette sauvegarde.".into(),
+                format!(
+                    "Sauvegarde restaurée. Connectez-vous avec un compte de cette sauvegarde. {perdus}"
+                )
+                .trim_end()
+                .into(),
             );
             api.set_ecran(Ecran::Connexion);
         }
@@ -1185,7 +1194,7 @@ mod essais {
             panic!("création refusée");
         };
         assert_eq!(cree.exercice, "2027, du 01/01/2027 au 31/12/2027");
-        assert_eq!(cree.monnaie, "F CFA (XOF)");
+        assert_eq!(cree.monnaie, "FCFA (XOF)");
         drop(session);
 
         let mut session = Session::new(donnees);

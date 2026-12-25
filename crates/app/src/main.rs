@@ -122,6 +122,8 @@ fn main() -> Result<(), slint::PlatformError> {
             Err(e) => donnees::consigner_erreur(&format!("Pièce non gardée : {e}")),
         }
         fil.finir();
+        // Les copies des pièces ouvertes ne restent pas.
+        saisie::purger_copies();
     }
     diagnostic::demarrage_reussi(&dossier);
     resultat

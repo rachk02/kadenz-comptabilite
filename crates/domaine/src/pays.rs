@@ -19,6 +19,12 @@ impl Monnaie {
         if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_uppercase()) || symbole.is_empty() {
             return Err(Erreur::MonnaieInvalide);
         }
+        // Le franc CFA s'écrit « FCFA » partout, y compris dans les dossiers
+        // créés avec « F CFA » : leurs données ne sont pas réécrites.
+        let symbole = match symbole {
+            "F CFA" | "F\u{a0}CFA" => "FCFA",
+            autre => autre,
+        };
         Ok(Monnaie {
             code: code.into(),
             symbole: symbole.into(),

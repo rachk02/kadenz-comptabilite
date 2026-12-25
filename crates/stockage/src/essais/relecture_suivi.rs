@@ -25,7 +25,7 @@ fn une_base_et_une_sauvegarde_au_schema_3_montent_au_4() {
         .unwrap();
     e.dossier
         .conn
-        .execute_batch("DROP TABLE tiers_compte; DROP TABLE tiers; PRAGMA user_version = 3;")
+        .execute_batch("DROP TABLE tiers_compte; DROP TABLE tiers; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture; PRAGMA user_version = 3;")
         .unwrap();
     let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
     e.depot
