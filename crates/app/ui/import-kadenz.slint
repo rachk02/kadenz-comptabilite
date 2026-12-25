@@ -104,7 +104,7 @@ component LignePiece inherits Rectangle {
     callback ouvrir();
     callback confirmer();
 
-    height: root.entete ? 36px : 52px;
+    height: root.entete ? 36px : 58px;
 
     Rectangle {
         border-radius: Theme.rayon;
@@ -159,19 +159,20 @@ component LignePiece inherits Rectangle {
         }
 
         Rectangle {
-            width: 190px;
+            // Fiche ouverte : « Confirmer » est dans la fiche.
+            width: root.serre ? 130px : 190px;
 
             Cellule {
                 x: 0px;
                 y: 0px;
-                width: root.piece.ton == 2 && !root.entete ? parent.width - bouton.width - 6px : parent.width;
+                width: root.piece.ton == 2 && !root.entete && !root.serre ? parent.width - bouton.width - 6px : parent.width;
                 height: parent.height;
                 text: root.piece.etat;
                 color: root.piece.ton == 2 ? Theme.attente : root.piece.ton == 4 ? Theme.erreur : root.piece.ton == 1 ? Theme.texte-secondaire : Theme.texte;
             }
 
             bouton := Bouton {
-                visible: root.piece.ton == 2;
+                visible: root.piece.ton == 2 && !root.serre;
                 x: parent.width - self.width;
                 y: (parent.height - self.height) / 2;
                 width: self.preferred-width;
@@ -210,6 +211,28 @@ component Detail inherits FicheLaterale {
                 wrap: word-wrap;
             }
 
+            HorizontalLayout {
+                spacing: 10px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Cellule {
+                    width: 96px;
+                    nombre: true;
+                    color: Theme.texte-secondaire;
+                    text: @tr("Débit");
+                }
+
+                Cellule {
+                    width: 96px;
+                    nombre: true;
+                    color: Theme.texte-secondaire;
+                    text: @tr("Crédit");
+                }
+            }
+
             for ligne in ImportKadenzApi.detail-lignes: VerticalLayout {
                 spacing: 2px;
 
@@ -225,6 +248,8 @@ component Detail inherits FicheLaterale {
                     spacing: 10px;
 
                     Text {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: Theme.debut;
                         text: ligne.ligne;
                         color: Theme.texte-secondaire;
                         font-size: Theme.taille-petite;
@@ -232,13 +257,13 @@ component Detail inherits FicheLaterale {
                     }
 
                     Cellule {
-                        horizontal-stretch: 1;
+                        width: 96px;
                         nombre: true;
                         text: ligne.debit;
                     }
 
                     Cellule {
-                        horizontal-stretch: 1;
+                        width: 96px;
                         nombre: true;
                         text: ligne.credit;
                     }

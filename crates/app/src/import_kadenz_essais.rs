@@ -97,7 +97,7 @@ fn de_l_apercu_au_compte_rendu() {
     )
     .unwrap();
     let rendu = compte_rendu(&validees, 3, "journal.csv");
-    assert_eq!(rendu[0], "Écritures validées : 3 écritures.");
+    assert_eq!(rendu[0], "3 écritures validées et numérotées.");
     assert!(
         rendu
             .iter()
@@ -108,7 +108,13 @@ fn de_l_apercu_au_compte_rendu() {
     // Le même fichier : refusé en le disant, et chaque pièce marquée.
     let a = apercu(&dossier, &u, "journal.csv", &octets, &c).unwrap();
     assert!(!a.importable());
-    assert!(motifs(&a)[0].starts_with("Ce fichier a déjà été importé"));
+    let motif = &motifs(&a)[0];
+    assert!(
+        motif.starts_with("Ce fichier a déjà été importé le "),
+        "{motif}"
+    );
+    assert!(motif.contains(" à ") && !motif.contains('T'), "{motif}");
+    assert_eq!(a_faire(&a), "");
     assert!(a.pieces.iter().all(|p| ligne_piece(&a, p).ton == 1));
     drop(dossier);
     let _ = fs::remove_dir_all(racine);

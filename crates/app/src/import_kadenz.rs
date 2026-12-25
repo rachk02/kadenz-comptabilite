@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use compta_domaine::{CodeJournal, EcritureValidee, Montant, NumeroCompte};
 use compta_import::{Apercu, Correspondances, ErreurImport, PieceApercue, Refus, apercu, importer};
 use compta_stockage::{Dossier, Droit, Suivi, Utilisateur, est_un_reglement};
@@ -200,6 +200,13 @@ fn motifs(a: &Apercu) -> Vec<String> {
     for p in &mut reste.pieces {
         p.a_confirmer = false;
     }
+    // Le dossier note l'heure sous sa forme de machine.
+    if let Some(le) = &mut reste.deja_importe
+        && let Ok(t) =
+            NaiveDateTime::parse_from_str(le.get(..19).unwrap_or(le), "%Y-%m-%dT%H:%M:%S")
+    {
+        *le = t.format("%d/%m/%Y à %H:%M").to_string();
+    }
     let tous: Vec<Refus> = reste.empechements();
     // « Rien de neuf » ne se dit que si tout est déjà là.
     let mut lignes: Vec<String> = tous.iter().take(MOTIFS).map(ToString::to_string).collect();
@@ -218,6 +225,10 @@ fn a_confirmer(a: &Apercu) -> usize {
 
 /// Ce que l'utilisateur doit encore faire avant d'importer.
 fn a_faire(a: &Apercu) -> String {
+    // Fichier déjà importé : il n'y a rien à préparer.
+    if a.deja_importe.is_some() {
+        return String::new();
+    }
     let mut phrases = Vec::new();
     let comptes = a.comptes_sans_correspondance.len();
     if comptes > 0 {
@@ -270,8 +281,12 @@ fn question(a: &Apercu) -> String {
 
 fn compte_rendu(validees: &[EcritureValidee], pieces: usize, nom: &str) -> Vec<String> {
     let mut phrases = vec![format!(
-        "Écritures validées : {}.",
-        nombre(validees.len(), "écriture", "écritures")
+        "{}.",
+        nombre(
+            validees.len(),
+            "écriture validée et numérotée",
+            "écritures validées et numérotées"
+        )
     )];
     let mut numeros: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
     for e in validees {
@@ -433,6 +448,19 @@ fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels) {
                 e.journaux.push(code.clone());
             }
         }
+        // Ce qui a été choisi pour un fichier précédent se montre et se reprend.
+        for p in &a.pieces {
+            let code = &p.piece.journal;
+            if e.correspondances.journaux.contains_key(code) && !e.journaux.contains(code) {
+                e.journaux.push(code.clone());
+            }
+            for l in &p.piece.lignes {
+                let cle = (l.compte.clone(), l.compte_tiers.clone());
+                if e.correspondances.comptes.contains_key(&cle) && !e.comptes.contains(&cle) {
+                    e.comptes.push(cle);
+                }
+            }
+        }
         if avant.0 != e.comptes.len() {
             let lignes = e
                 .comptes
@@ -492,7 +520,11 @@ fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels) {
     api.set_raison(raison.into());
     api.set_empechements(textes(motifs));
     api.set_reste(reste.into());
-    api.set_a_confirmer(i32::try_from(a_confirmer(&a)).unwrap_or(i32::MAX));
+    let attendues = a
+        .deja_importe
+        .as_ref()
+        .map_or_else(|| a_confirmer(&a), |_| 0);
+    api.set_a_confirmer(i32::try_from(attendues).unwrap_or(i32::MAX));
     api.set_question(question(&a).into());
 
     let lignes: Vec<PieceImportUi> = a.pieces.iter().map(|p| ligne_piece(&a, p)).collect();
@@ -698,15 +730,22 @@ fn lire(chemin: &std::path::Path) -> Result<Fichier, String> {
     }
 }
 
-/// Vide l'aperçu et le compte rendu : rien d'un autre fichier ne reste.
-fn vider(f: &FenetrePrincipale) {
+/// Vide l'aperçu et le compte rendu : rien d'un autre fichier ne reste, sauf,
+/// avec `garder`, les correspondances déjà choisies dans ce dossier.
+fn vider(f: &FenetrePrincipale, garder: bool) {
     etat(|e| {
+        let mut correspondances = Correspondances::default();
+        if garder {
+            correspondances = std::mem::take(&mut e.correspondances);
+            correspondances.pieces_confirmees.clear();
+        }
         e.arret.store(true, Ordering::Relaxed);
         let envoi = e.envoi.take();
         let tour = e.tour.wrapping_add(1);
         *e = Etat {
             envoi,
             tour,
+            correspondances,
             ..Etat::default()
         };
     });
@@ -746,7 +785,7 @@ fn parcourir(f: &FenetrePrincipale) {
     }
     // Choix abandonné : rien ne change.
     let Some(chemin) = choisir(f) else { return };
-    vider(f);
+    vider(f, true);
     let tour = etat(|e| e.tour);
     api(f).set_etape(LECTURE);
     let faible: Weak<FenetrePrincipale> = f.as_weak();
@@ -862,7 +901,7 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     a.on_tout_accepter(geste(|f| confirmer(f, None)));
     a.on_importer(geste(lancer));
     a.on_annuler(geste(|_| etat(|e| e.arret.store(true, Ordering::Relaxed))));
-    a.on_oublier(geste(vider));
+    a.on_oublier(geste(|f| vider(f, false)));
     let w = fenetre.as_weak();
     a.on_confirmer(move |rang| {
         if let (Some(f), Ok(rang)) = (w.upgrade(), usize::try_from(rang)) {
