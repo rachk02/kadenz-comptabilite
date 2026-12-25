@@ -694,15 +694,22 @@ fn chemins_trop_longs_refuses_avec_un_message() {
         &refus,
     );
 
-    // Le plus long emplacement admis : la sauvegarde s'y fait.
+    // Le plus long emplacement admis, compté comme Windows (UTF-16).
+    let longueur = |p: &Path| p.to_str().unwrap().encode_utf16().count();
     let base = e.racine.0.join("x");
     let nom = format!(
         "{} ({})",
         demonstration::RAISON_SOCIALE,
         e.dossier.identifiant()
     );
-    // 259 moins le nom le plus long, les deux séparateurs et le dossier créé.
-    let libre = 259 - 71 - 2 - nom.encode_utf16().count() - base.as_os_str().len();
+    // 259 moins le nom le plus long (71), les deux séparateurs et le dossier créé.
+    let libre = 259 - 71 - 2 - nom.encode_utf16().count() - longueur(&base);
+    let trop = e.racine.0.join("x".repeat(libre + 2));
+    assert!(
+        e.dossier
+            .regler_sauvegarde(&e.admin, &trop, MDP_SAUVEGARDE)
+            .is_err()
+    );
     let juste = e.racine.0.join("x".repeat(libre + 1));
     e.dossier
         .regler_sauvegarde(&e.admin, &juste, MDP_SAUVEGARDE)
@@ -710,7 +717,7 @@ fn chemins_trop_longs_refuses_avec_un_message() {
     let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
     constat(
         "emplacement à la limite",
-        &format!("sauvegarde faite, {} caractères", copie.as_os_str().len()),
+        &format!("sauvegarde faite, {} caractères", longueur(&copie)),
     );
 }
 

@@ -1062,6 +1062,8 @@ fn mesures() {
                 .max()
                 .unwrap_or_default();
             println!("{nom} : {pire:?}");
+            // Bornes larges : environ dix fois le relevé à 200 000 lignes.
+            assert!(pire.as_secs() < 20, "{nom} : {pire:?}");
         };
         mesurer("balance entière", &|| {
             d.balance(&admin, &Filtre::default()).unwrap();
@@ -1100,6 +1102,7 @@ fn mesures() {
             tete.rang,
             debut.elapsed()
         );
+        assert!(debut.elapsed().as_secs() < 60);
         let piece = d.ecritures_apres(&admin, 0, 1).unwrap().remove(0);
         let saisie = |date| Brouillard {
             journal: "VT".into(),
@@ -1122,15 +1125,18 @@ fn mesures() {
         let copie = d.sauvegarder(&admin, &Suivi::default()).unwrap();
         let taille = fs::metadata(&copie).unwrap().len() / (1 << 20);
         println!("sauvegarde ({taille} Mo) : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 60);
         d.fermer().unwrap();
         let debut = Instant::now();
         depot
             .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default())
             .unwrap();
         println!("restauration : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 60);
         let debut = Instant::now();
         depot.ouvrir(&identifiant).unwrap();
         println!("ouverture : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 5);
         println!("mémoire de pointe : {} Mo", memoire_de_pointe() / (1 << 20));
     }
 }
