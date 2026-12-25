@@ -9,6 +9,7 @@ import { Produit } from "produit.slint";
 import { Compte, SessionApi } from "session.slint";
 import { BlocRestauration, ReglageChemin } from "restauration.slint";
 import { PageCodesJournaux } from "saisie.slint";
+import { EtatsApi } from "etats.slint";
 import { Pied } from "navigation.slint";
 
 export enum Rubrique {
@@ -763,7 +764,9 @@ component PiedSession inherits VerticalLayout {
         icone: @image-url("icones/actions/deconnexion.svg");
         clique => {
             root.deconnexion-demandee = true;
-            Confirmation.demander(@tr("Se déconnecter de {} ?", Produit.nom), @tr("Se déconnecter"), false);
+            Confirmation.demander(
+                EtatsApi.non-enregistres == 0 ? @tr("Se déconnecter de {} ?", Produit.nom) : @tr("Se déconnecter de {} ? Saisies non enregistrées des états : {}.", Produit.nom, EtatsApi.non-enregistres),
+                @tr("Se déconnecter"), false);
         }
     }
 

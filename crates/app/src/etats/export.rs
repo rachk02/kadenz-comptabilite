@@ -1,0 +1,275 @@
+//! Export de l'état montré en PDF et Excel : lecture sur le fil de travail, rendu
+//! et écriture du fichier sur un fil à part.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+
+use chrono::{Local, NaiveDate};
+use compta_domaine::Monnaie;
+use compta_editions::etats::{self as modeles, NoteEditee, Signalement, TableauEdite};
+use compta_editions::texte::Polices;
+use compta_editions::{Edition, Livre, Valeur, excel, pdf};
+use compta_stockage::{Dossier, Droit, Utilisateur};
+
+use super::lecture::{Contenu, Lu, Note, Onglet, consulter, lire_montant, liste_des_notes};
+use crate::session::Lecteur;
+
+const FERME: &str = "Le dossier n'est plus ouvert.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Pdf,
+    Excel,
+}
+
+impl Format {
+    pub(super) fn depuis(rang: i32) -> Format {
+        if rang == 0 {
+            Format::Pdf
+        } else {
+            Format::Excel
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Format::Pdf => "pdf",
+            Format::Excel => "xlsx",
+        }
+    }
+
+    fn nom(self) -> &'static str {
+        match self {
+            Format::Pdf => "PDF",
+            Format::Excel => "Excel",
+        }
+    }
+}
+
+pub(super) fn nom_propose(onglet: Onglet, exercice: &str, format: Format) -> String {
+    let nom = match onglet {
+        Onglet::Bilan => "bilan",
+        Onglet::Resultat => "compte-de-resultat",
+        Onglet::Flux => "flux-de-tresorerie",
+        Onglet::Notes => "notes-annexes",
+    };
+    let exercice: String = exercice
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    format!("{nom}-{exercice}.{}", format.extension())
+}
+
+/// Une note à éditer : son texte, et ses tableaux si elle en a.
+fn note<'a>(c: &'a Contenu, n: &Note) -> NoteEditee<'a> {
+    let sans_objet = c.sans_objet.contains(n.numero);
+    let valeur = |texte: &str| match lire_montant(texte) {
+        Some(Some(m)) => Valeur::Montant(m.unites().into()),
+        Some(None) => Valeur::Vide,
+        None => Valeur::Texte(texte.into()),
+    };
+    NoteEditee {
+        numero: n.numero,
+        titre: n.titre,
+        texte: c.notes.get(n.numero).map_or("", String::as_str),
+        sans_objet,
+        avertissements: c
+            .tableaux
+            .get(n.numero)
+            .filter(|_| !sans_objet)
+            .map(|t| t.avertissements.clone())
+            .unwrap_or_default(),
+        tableaux: c
+            .tableaux
+            .get(n.numero)
+            .filter(|_| !sans_objet)
+            .into_iter()
+            .flat_map(|t| &t.tableaux)
+            .map(|t| TableauEdite {
+                colonnes: t.colonnes.clone(),
+                lignes: t
+                    .lignes
+                    .iter()
+                    .map(|l| {
+                        let libelle = if l.source.is_empty() {
+                            l.libelle.clone()
+                        } else {
+                            format!("{} (comptes {})", l.libelle, l.source)
+                        };
+                        // Sans libellé fixe, la première case en tient lieu.
+                        let (libelle, cases) = match l.cases.split_first() {
+                            Some((premiere, reste)) if libelle.is_empty() => {
+                                (premiere.texte.clone(), reste)
+                            }
+                            _ => (libelle, &l.cases[..]),
+                        };
+                        (libelle, cases.iter().map(|k| valeur(&k.texte)).collect())
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// L'état montré, avec ses messages et ses comptes signalés.
+fn livre(c: &Contenu, onglet: Onglet) -> Livre {
+    let debut = c.exercice.debut();
+    let mut signales: Vec<Signalement> = c
+        .controles(onglet)
+        .into_iter()
+        .map(|texte| Signalement {
+            texte,
+            ..Signalement::default()
+        })
+        .collect();
+    signales.extend(modeles::signalements(
+        &c.anomalies(onglet),
+        c.precedent.is_some(),
+    ));
+    match onglet {
+        Onglet::Bilan => modeles::bilan(debut, &c.bilan, &signales),
+        Onglet::Resultat => modeles::resultat(debut, &c.resultat, &signales),
+        Onglet::Flux => modeles::flux(debut, &c.flux, &signales),
+        Onglet::Notes => modeles::notes(debut, liste_des_notes().iter().map(|n| note(c, n))),
+    }
+}
+
+/// Un état lu, prêt à être rendu loin de la base.
+pub(super) struct Prepare {
+    pub livre: Livre,
+    numero: u64,
+    date: NaiveDate,
+    dossier: compta_editions::Dossier,
+    contenu: Contenu,
+    monnaie: Monnaie,
+}
+
+impl Prepare {
+    pub(super) fn rendre(&self, format: Format) -> Result<Vec<u8>, compta_editions::Erreur> {
+        let intitules = BTreeMap::new();
+        let edition = Edition {
+            numero: self.numero,
+            date: self.date,
+            dossier: self.dossier.clone(),
+            exercice: &self.contenu.exercice,
+            debut: self.contenu.exercice.debut(),
+            fin: self.contenu.exercice.fin(),
+            monnaie: &self.monnaie,
+            intitules: &intitules,
+        };
+        match format {
+            Format::Pdf => pdf::pdf(&self.livre, &edition, &Polices::embarquees()),
+            Format::Excel => excel::xlsx(&self.livre, &edition),
+        }
+    }
+}
+
+pub(super) fn preparer(
+    dossier: &Dossier,
+    u: &Utilisateur,
+    exercice: i32,
+    onglet: Onglet,
+    date: NaiveDate,
+) -> Lu<Prepare> {
+    if !u.role.autorise(Droit::Exporter) {
+        return Err("Votre rôle ne permet pas d'exporter.".into());
+    }
+    let contenu = consulter(dossier, u, exercice)?.ok_or("Le dossier n'a pas d'exercice.")?;
+    let fiche = dossier.fiche(u)?;
+    Ok(Prepare {
+        livre: livre(&contenu, onglet),
+        numero: dossier.derniere_edition()? + 1,
+        date,
+        dossier: compta_editions::Dossier {
+            raison_sociale: fiche.raison_sociale,
+            adresse: fiche.adresse,
+            immatriculation: fiche.immatriculation,
+            numero_fiscal: fiche.numero_fiscal,
+        },
+        monnaie: dossier.pays_et_systeme()?.0.monnaie().clone(),
+        contenu,
+    })
+}
+
+/// Lit l'état montré. Bloque : jamais sur le fil de l'interface. La lecture
+/// précède le choix du fichier, pour que le dossier ne change pas entre les deux.
+pub(super) fn lire(lecteur: &Lecteur, exercice: i32, onglet: Onglet) -> Result<Prepare, String> {
+    let date = Local::now().date_naive();
+    let (envoi, reception) = channel();
+    lecteur.lire(Box::new(move |ouvert| {
+        let lu = ouvert
+            .ok_or_else(|| FERME.to_string())
+            .and_then(|(d, u)| preparer(d, u, exercice, onglet, date).map_err(|e| e.to_string()));
+        let _ = envoi.send(lu);
+    }));
+    reception.recv().map_err(|_| FERME.to_string())?
+}
+
+/// Rend et écrit l'état lu dans `chemin`. Rend la phrase à montrer.
+pub(super) fn ecrire(
+    lecteur: &Lecteur,
+    prepare: &Prepare,
+    format: Format,
+    chemin: &Path,
+) -> Result<String, String> {
+    let octets = prepare.rendre(format).map_err(|e| e.to_string())?;
+    std::fs::write(chemin, octets).map_err(|e| {
+        format!("Le fichier n'a pas pu être écrit : {e}. Fermez-le s'il est ouvert ailleurs.")
+    })?;
+    let (numero, titre) = (prepare.numero, prepare.livre.titre.clone());
+    // En lecture seule, le fichier est produit sans que le numéro soit retenu.
+    lecteur.ecrire(Box::new(move |ouvert| {
+        if let Some((dossier, u)) = ouvert {
+            let _ = dossier.noter_edition(u, numero, &titre, format.nom());
+        }
+    }));
+    Ok(format!(
+        "Édition n° {numero} enregistrée : {}",
+        chemin.display()
+    ))
+}
+
+/// Demande où enregistrer ; sous le pilote d'essai, dans son dossier.
+pub(super) fn choisir_fichier(nom: &str, format: Format) -> Option<PathBuf> {
+    if let Some(dossier) = std::env::var_os("COMPTA_ESSAI_PILOTE") {
+        return Some(PathBuf::from(dossier).join(nom));
+    }
+    rfd::FileDialog::new()
+        .set_title("Exporter")
+        .set_file_name(nom)
+        .add_filter(format.nom(), &[format.extension()])
+        .save_file()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use compta_stockage::{Depot, Suivi, demonstration};
+
+    #[test]
+    fn chaque_onglet_s_exporte_en_pdf_et_excel() {
+        let racine = std::env::temp_dir().join(format!(
+            "compta essai é export états {}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (dossier, u) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let date = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
+        for onglet in [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes] {
+            let prepare = preparer(&dossier, &u, -1, onglet, date).unwrap();
+            for format in [Format::Pdf, Format::Excel] {
+                assert!(!prepare.rendre(format).unwrap().is_empty(), "{onglet:?}");
+            }
+        }
+        assert_eq!(
+            nom_propose(Onglet::Flux, "2027", Format::Excel),
+            "flux-de-tresorerie-2027.xlsx"
+        );
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+}

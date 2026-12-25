@@ -5,6 +5,7 @@
 //! écritures, les intitulés des comptes, le numéro et la date d'édition.
 
 mod empreinte;
+pub mod etats;
 pub mod excel;
 mod livres;
 pub mod pagination;
