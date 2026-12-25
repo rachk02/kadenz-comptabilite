@@ -2,6 +2,8 @@
 //! gardé ici, sur le fil de l'interface ; toute lecture et écriture de la base
 //! passe par le fil de travail (session.rs).
 
+mod modeles;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -11,7 +13,7 @@ use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
 use compta_domaine::{Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
-use compta_stockage::{Dossier, Droit, Resultat, Suivi, Utilisateur};
+use compta_stockage::{Dossier, Droit, Modele, Resultat, Suivi, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Ordre, Retour, Travail};
@@ -167,6 +169,7 @@ struct Etat {
     filtre: bool,
     /// Pièce de la grille en cours de validation.
     en_lot: Option<i64>,
+    modeles: Vec<Modele>,
 }
 
 thread_local! {
@@ -185,6 +188,7 @@ fn api(f: &FenetrePrincipale) -> SaisieApi<'_> {
 fn dire(f: &FenetrePrincipale, message: &str, erreur: bool) {
     api(f).set_message(message.into());
     api(f).set_erreur(erreur);
+    api(f).set_message_onglet(api(f).get_onglet());
 }
 
 fn activer(f: &FenetrePrincipale, champ: i32) {
@@ -347,6 +351,7 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
         };
     });
     piece_neuve(f);
+    modeles::vider(f);
     let a = api(f);
     a.set_journal("".into());
     a.set_date("".into());
@@ -396,6 +401,7 @@ fn poser_ligne(f: &FenetrePrincipale) -> Result<(), String> {
 /// Montre la pièce et dit ce qui empêche de la quitter.
 pub(crate) fn retenir(f: &FenetrePrincipale, raison: &str) {
     f.set_page(Page::SaisirEcriture);
+    api(f).set_onglet(0);
     dire(f, raison, true);
 }
 
@@ -862,6 +868,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     if a.get_date().is_empty() {
         a.set_date(ecrire_date(chrono::Local::now().date_naive()).into());
     }
+    a.set_nommer(0);
     dire(f, "", false);
     travailler(referentiels, |f, r| match r {
         Ok(lus) => {
@@ -1150,6 +1157,7 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
     etat(|e| e.refus.remove(&id));
     // Déjà dans la grille, avec ses changements : ne rien recharger.
     if etat(|e| e.repris == Some(id)) {
+        api(f).set_onglet(0);
         return f.set_page(Page::SaisirEcriture);
     }
     // Une autre pièce commencée reste au brouillard.
@@ -1197,6 +1205,7 @@ fn charger(f: &FenetrePrincipale, id: Option<i64>, b: Brouillard) {
     a.set_origine(b.origine.into());
     a.set_reprise(id.is_some());
     montrer_lignes(f);
+    a.set_onglet(0);
     f.set_page(Page::SaisirEcriture);
 }
 
@@ -1311,6 +1320,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     etat(|e| e.envoi = Some(envoi));
     installer_piece(f);
     installer_brouillard(f);
+    modeles::installer(f);
     let a = api(f);
     a.set_lignes(ModelRc::from(Rc::new(VecModel::<LigneSaisie>::default())));
     a.set_origine(ORIGINE.into());

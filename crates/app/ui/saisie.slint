@@ -27,7 +27,30 @@ export struct LigneJournal {
     libelle: string,
 }
 
+export struct LigneModele {
+    nom: string,
+    journal: string,
+    libelle: string,
+    montant: string,
+}
+
 export global SaisieApi {
+    // Onglet de la page : 0 l'écriture, 1 les modèles.
+    in-out property <int> onglet;
+    // Onglet où le message a été dit : il ne suit pas sur l'autre.
+    in property <int> message-onglet;
+    in property <[LigneModele]> modeles;
+    in property <bool> modeles-lus;
+    in-out property <int> modele-choisi;
+    // Nom demandé : 0 non, 1 d'un modèle neuf, 2 du modèle choisi.
+    in-out property <int> nommer;
+    in-out property <string> nom-modele;
+    callback lire-modeles();
+    callback nommer-modele(int);
+    callback enregistrer-modele();
+    callback appliquer-modele(int);
+    callback supprimer-modele();
+
     in-out property <string> journal;
     in-out property <string> date;
     in-out property <string> reference;
@@ -519,11 +542,218 @@ export component PageCodesJournaux inherits Rectangle {
     }
 }
 
+// Bouton « … » et son menu, comme au brouillard.
+component MenuAutres inherits BoutonIcone {
+    in property <bool> avec-modeles;
+    callback demander-suppression();
+
+    icone: @image-url("icones/actions/plus.svg");
+    infobulle: @tr("Autres actions");
+    clique => { menu.show(); }
+
+    menu := PopupWindow {
+        x: root.width - 260px;
+        y: root.height + 6px;
+        width: 260px;
+        // Sans hauteur, la zone cliquable est vide.
+        height: contenu.preferred-height;
+
+        Rectangle {
+            height: contenu.preferred-height;
+            background: Theme.fond;
+            border-radius: Theme.rayon-grand;
+            border-width: 1px;
+            border-color: Theme.bordure;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.ombre-liste;
+
+            contenu := VerticalLayout {
+                padding: 6px;
+                if !root.avec-modeles: EntreeAction {
+                    text: @tr("Enregistrer comme modèle");
+                    enabled: SaisieApi.peut-saisir;
+                    clicked => { SaisieApi.nommer-modele(1); }
+                }
+                if root.avec-modeles: EntreeAction {
+                    text: @tr("Renommer");
+                    enabled: SaisieApi.peut-saisir && SaisieApi.modeles.length > 0;
+                    clicked => { SaisieApi.nommer-modele(2); }
+                }
+                if root.avec-modeles: EntreeAction {
+                    text: @tr("Supprimer");
+                    danger: true;
+                    enabled: SaisieApi.peut-saisir && SaisieApi.modeles.length > 0;
+                    clicked => { root.demander-suppression(); }
+                }
+            }
+        }
+    }
+}
+
+// Le nom d'un modèle, demandé sur une ligne.
+component NomModele inherits HorizontalLayout {
+    spacing: 8px;
+
+    nom := ChampLigne {
+        property <bool> pret;
+        Timer {
+            interval: 40ms;
+            running: !parent.pret;
+            triggered => {
+                parent.pret = true;
+                nom.focus();
+                nom.select-all();
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                SaisieApi.nommer = 0;
+                return accept;
+            }
+            return reject;
+        }
+        placeholder-text: @tr("Nom du modèle");
+        text <=> SaisieApi.nom-modele;
+        accepted => { SaisieApi.enregistrer-modele(); }
+    }
+    Bouton {
+        text: @tr("Enregistrer le modèle");
+        clicked => { SaisieApi.enregistrer-modele(); }
+    }
+    Bouton {
+        text: @tr("Annuler");
+        clicked => { SaisieApi.nommer = 0; }
+    }
+}
+
+component Modeles inherits FocusScope {
+    callback demander-suppression();
+
+    property <bool> pret;
+    Timer {
+        interval: 40ms;
+        running: !root.pret;
+        triggered => {
+            root.pret = true;
+            root.focus();
+        }
+    }
+    init => {
+        SaisieApi.lire-modeles();
+    }
+    // Le clavier revient après une confirmation.
+    property <int> reponses: Confirmation.reponses;
+    changed reponses => { root.focus(); }
+
+    function aller(rang: int) {
+        SaisieApi.modele-choisi = max(0, min(SaisieApi.modeles.length - 1, rang));
+        if (SaisieApi.modele-choisi * 30px + liste.content-y < 0) {
+            liste.content-y = -SaisieApi.modele-choisi * 30px;
+        }
+        if ((SaisieApi.modele-choisi + 1) * 30px + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (SaisieApi.modele-choisi + 1) * 30px;
+        }
+    }
+
+    key-pressed(e) => {
+        if (Confirmation.ouverte) {
+            return reject;
+        }
+        if (e.text == Key.DownArrow) {
+            root.aller(SaisieApi.modele-choisi + 1);
+            return accept;
+        }
+        if (e.text == Key.UpArrow) {
+            root.aller(SaisieApi.modele-choisi - 1);
+            return accept;
+        }
+        if (e.text == Key.Return) {
+            SaisieApi.appliquer-modele(SaisieApi.modele-choisi);
+            return accept;
+        }
+        if (e.text == Key.Delete) {
+            root.demander-suppression();
+            return accept;
+        }
+        return reject;
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 18px;
+            Libelle { width: 260px; text: @tr("Nom"); }
+            Libelle { width: 40px; text: @tr("Jal"); }
+            Libelle { horizontal-stretch: 1; text: @tr("Libellé"); }
+            Libelle { width: 140px; text: @tr("Montant ({})", SaisieApi.monnaie); horizontal-alignment: Theme.fin; }
+        }
+
+        liste := ListView {
+            vertical-stretch: 1;
+            for m[i] in SaisieApi.modeles: Rectangle {
+                height: 30px;
+                background: i == SaisieApi.modele-choisi ? Theme.accent-survol : transparent;
+                TouchArea {
+                    clicked => {
+                        SaisieApi.modele-choisi = i;
+                        root.focus();
+                    }
+                    double-clicked => { SaisieApi.appliquer-modele(i); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-right: 18px;
+                    Text { width: 260px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: m.nom; overflow: elide; }
+                    Text { width: 40px; vertical-alignment: center; horizontal-alignment: Theme.debut; text: m.journal; overflow: elide; }
+                    Text { vertical-alignment: center; horizontal-alignment: Theme.debut; text: m.libelle; overflow: elide; }
+                    Montant { text: m.montant; }
+                }
+            }
+        }
+
+        // Le nom et le libellé entiers de la ligne choisie.
+        if SaisieApi.modele-choisi < SaisieApi.modeles.length: Text {
+            text: SaisieApi.modeles[SaisieApi.modele-choisi].nom + " : " + SaisieApi.modeles[SaisieApi.modele-choisi].libelle;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Libelle {
+            text: !SaisieApi.modeles-lus ? @tr("Lecture des modèles...")
+                : SaisieApi.modeles.length == 0 ? @tr("Aucun modèle. Dans l'onglet Écriture, menu « … », choisissez « Enregistrer comme modèle ».")
+                : @tr("Entrée ou double-clic : utiliser le modèle. Suppr : le supprimer.");
+            wrap: word-wrap;
+        }
+    }
+}
+
 export component PageSaisie inherits Rectangle {
-    property <int> onglet;
-    // Le message d'un onglet ne suit pas sur l'autre.
+    property <int> onglet <=> SaisieApi.onglet;
     changed onglet => {
-        SaisieApi.message = "";
+        if (SaisieApi.message-onglet != root.onglet) {
+            SaisieApi.message = "";
+        }
+    }
+    // La demande de suppression d'un modèle est en cours.
+    property <bool> demande;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.demande && Confirmation.accepte) {
+            SaisieApi.supprimer-modele();
+        }
+        root.demande = false;
+    }
+
+    function demander-suppression() {
+        if (!SaisieApi.peut-saisir || SaisieApi.modele-choisi >= SaisieApi.modeles.length) {
+            return;
+        }
+        root.demande = true;
+        Confirmation.demander(@tr("Supprimer le modèle « {} » ? Les écritures déjà saisies restent.", SaisieApi.modeles[SaisieApi.modele-choisi].nom), @tr("Supprimer"), true);
     }
 
     init => {
@@ -552,6 +782,17 @@ export component PageSaisie inherits Rectangle {
                 enabled: SaisieApi.peut-saisir;
                 clicked => { SaisieApi.enregistrer(); }
             }
+            if root.onglet == 1: Bouton {
+                text: @tr("Utiliser");
+                primary: true;
+                enabled: SaisieApi.peut-saisir && SaisieApi.modeles.length > 0;
+                clicked => { SaisieApi.appliquer-modele(SaisieApi.modele-choisi); }
+            }
+            if root.onglet == 0: MenuAutres { }
+            if root.onglet == 1: MenuAutres {
+                avec-modeles: true;
+                demander-suppression => { root.demander-suppression(); }
+            }
         }
 
         Onglets {
@@ -559,15 +800,21 @@ export component PageSaisie inherits Rectangle {
             courant <=> root.onglet;
         }
 
+        if SaisieApi.nommer != 0: NomModele { }
+
         if root.onglet == 0: Saisie {
             vertical-stretch: 1;
         }
-        if root.onglet == 1: Text {
+        if root.onglet == 1: Modeles {
             vertical-stretch: 1;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            text: @tr("Cet écran n'est pas encore disponible.");
-            color: Theme.texte-secondaire;
+            demander-suppression => { root.demander-suppression(); }
+        }
+        // Le message de l'onglet des modèles ; la saisie a le sien.
+        if root.onglet == 1 && SaisieApi.message != "": Text {
+            text: SaisieApi.message;
+            color: SaisieApi.erreur ? Theme.erreur : Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
         }
     }
 }
