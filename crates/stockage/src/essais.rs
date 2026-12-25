@@ -1134,6 +1134,7 @@ fn memoire_de_pointe() -> usize {
 mod cloture;
 mod livres;
 mod modeles;
+mod pieces;
 mod rapprochement;
 mod recherche;
 mod relecture_a;

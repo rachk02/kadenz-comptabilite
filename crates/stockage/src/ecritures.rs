@@ -368,6 +368,7 @@ impl Dossier {
                             Some(json!({ "cree_par": saisi_par })),
                             Some(json!({ "rang": validee.rang() })),
                         )?;
+                        crate::pieces::rattacher(tx, auteur, id, validee.rang())?;
                         tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
                     }
                     // Le registre a avancé sans que la base suive : tout arrêter.
@@ -482,6 +483,7 @@ impl Dossier {
     pub fn supprimer_brouillon(&mut self, acteur: &Utilisateur, id: i64) -> Resultat<()> {
         ecrire(&mut self.conn, acteur, Droit::Saisir, |tx, a| {
             let avant = lire_brouillon(tx, id)?;
+            crate::pieces::supprimer_du_brouillon(tx, &a.identifiant, id)?;
             tx.execute("DELETE FROM brouillon WHERE id = ?1", [id])?;
             journaliser(
                 tx,

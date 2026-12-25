@@ -299,6 +299,7 @@ fn croiser(tx: &Connection, suivi: &Suivi<'_>) -> Resultat<TeteChaine> {
         )),
         None => {
             verifier_pieces(tx)?;
+            crate::pieces::verifier_pieces_jointes(tx)?;
             Ok(tete)
         }
     }
