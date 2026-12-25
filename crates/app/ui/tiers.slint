@@ -4,7 +4,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Bascule, Bouton, Champ, ChampLigne, Confirmation, FicheLaterale, Onglets, Segments, Theme, Titre } from "composants.slint";
 import { ChampCompletion } from "completion.slint";
-import { Cellule, Libelle, LigneSuivi, Nombre } from "lettrage.slint";
+import { Libelle, LigneSuivi, Nombre } from "lettrage.slint";
 import { Page, Pages } from "navigation.slint";
 
 export struct LigneTiersUi {
@@ -268,7 +268,7 @@ export component PageTiers inherits Rectangle {
                             clicked => { TiersApi.retirer-compte(i); }
                         }
                     }
-                    HorizontalLayout {
+                    if TiersApi.peut-saisir: HorizontalLayout {
                         z: 20;
                         ChampCompletion {
                             horizontal-stretch: 1;
@@ -316,10 +316,9 @@ export component PageTiers inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     padding-right: 14px;
-                    Libelle { width: 76px; text: @tr("Date"); }
-                    Libelle { horizontal-stretch: 1; text: @tr("Pièce et libellé"); }
-                    Libelle { width: 80px; text: @tr("Débit"); horizontal-alignment: Theme.fin; }
-                    Libelle { width: 80px; text: @tr("Crédit"); horizontal-alignment: Theme.fin; }
+                    Libelle { horizontal-stretch: 1; text: @tr("Date, pièce et libellé"); }
+                    Libelle { width: 100px; text: @tr("Débit"); horizontal-alignment: Theme.fin; }
+                    Libelle { width: 100px; text: @tr("Crédit"); horizontal-alignment: Theme.fin; }
                 }
                 ListView {
                     vertical-stretch: 1;
@@ -328,16 +327,19 @@ export component PageTiers inherits Rectangle {
                         padding-top: 4px;
                         padding-bottom: 4px;
                         padding-right: 14px;
-                        Cellule { width: 76px; text: l.date; }
-                        Text {
+                        // La date au-dessus du libellé laisse la place aux grands montants.
+                        VerticalLayout {
                             horizontal-stretch: 1;
-                            text: l.reference + " : " + l.libelle + (l.marque == "" ? "" : " (" + l.marque + ")");
-                            horizontal-alignment: Theme.debut;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
+                            alignment: center;
+                            Libelle { text: l.date; }
+                            Text {
+                                text: l.reference + " : " + l.libelle + (l.marque == "" ? "" : " (" + l.marque + ")");
+                                horizontal-alignment: Theme.debut;
+                                wrap: word-wrap;
+                            }
                         }
-                        Nombre { width: 80px; text: l.debit; }
-                        Nombre { width: 80px; text: l.credit; }
+                        Nombre { width: max(100px, self.preferred-width); text: l.debit; }
+                        Nombre { width: max(100px, self.preferred-width); text: l.credit; }
                     }
                 }
             }

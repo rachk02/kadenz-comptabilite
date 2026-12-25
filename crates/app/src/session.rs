@@ -1000,6 +1000,10 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             if api.get_occupe() {
                 return;
             }
+            // Restaurer remplace le dossier : une fiche saisie le retient aussi.
+            if matches!(ordre, Ordre::Restaurer) && crate::tiers::retenir(&f) {
+                return;
+            }
             // En quittant le dossier, une pièce commencée reste au brouillard ;
             // illisible, elle retient.
             let garde = if matches!(

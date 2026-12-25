@@ -124,10 +124,11 @@ fn montrer_rattaches(f: &FenetrePrincipale) {
         e.rattaches
             .iter()
             .map(|n| {
-                e.comptes
-                    .iter()
-                    .find(|c| c.0 == *n)
-                    .map_or_else(|| n.clone(), etiquette)
+                e.comptes.iter().find(|c| c.0 == *n).map_or_else(
+                    // Subdivisé ou fermé depuis son rattachement.
+                    || format!("{n}  (n'est plus un compte de détail ouvert)"),
+                    etiquette,
+                )
             })
             .collect::<Vec<_>>()
     });
@@ -369,7 +370,8 @@ fn enregistrer(f: &FenetrePrincipale) {
     }
     a.set_occupe(true);
     let fiche = fiche_saisie(f);
-    let (id, comptes, tour) = etat(|e| (e.id, e.rattaches.clone(), e.tour));
+    let (id, comptes, tour, ouverte) = etat(|e| (e.id, e.rattaches.clone(), e.tour, e.tour_fiche));
+    let envoyee = (fiche.clone(), comptes.clone());
     travailler(
         envoi(),
         move |d, u| {
@@ -399,8 +401,25 @@ fn enregistrer(f: &FenetrePrincipale) {
                         _ => {}
                     }
                     api(f).set_recherche("".into());
-                    ouvrir_fiche(f, id);
-                    dire(f, "Fiche enregistrée.", false);
+                    let (meme, rattaches) =
+                        etat(|e| (e.tour_fiche == ouverte, e.rattaches.clone()));
+                    if !meme {
+                        // Une autre fiche est ouverte : elle reste telle quelle.
+                        montrer_liste(f);
+                    } else if (fiche_saisie(f), rattaches) == envoyee {
+                        ouvrir_fiche(f, id);
+                        dire(f, "Fiche enregistrée.", false);
+                    } else {
+                        // La saisie faite depuis l'envoi reste ; la fiche a son numéro.
+                        etat(|e| e.id = Some(id));
+                        api(f).set_nouvelle(false);
+                        montrer_liste(f);
+                        dire(
+                            f,
+                            "Fiche enregistrée. Les changements faits depuis restent à enregistrer.",
+                            false,
+                        );
+                    }
                 }
                 Err(e) => dire(f, &e, true),
             }
@@ -488,6 +507,10 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
     }
     quand!(on_oublier, |f| { vider(&f) });
     quand!(on_modifier, |f| {
+        // Une consultation ne marque jamais la fiche.
+        if !api(&f).get_peut_saisir() {
+            return;
+        }
         api(&f).set_modifiee(true);
         dire(&f, "", false);
     });
@@ -548,6 +571,9 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
         api(&f).set_comptes_proposes(textes(trouves));
     });
     quand!(on_choisir_compte, |f, rang| {
+        if !api(&f).get_peut_saisir() {
+            return;
+        }
         let ajoute = etat(|e| {
             let i = *e.proposes.get(usize::try_from(rang).ok()?)?;
             let numero = e.comptes.get(i)?.0.clone();
