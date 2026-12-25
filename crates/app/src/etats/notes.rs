@@ -563,6 +563,41 @@ pub(crate) fn composer(
                 }
             }
         }
+        if par_exercice {
+            for &(ordre, libelle) in &lignes {
+                let lire = |k: usize| {
+                    textes
+                        .get(&(ordre, k))
+                        .and_then(|t| lire_montant(t).flatten())
+                        .map(|m| i128::from(m.unites()))
+                };
+                for k in (0..valeurs).filter(|&k| role(k) != Colonne::Variation) {
+                    if let Some(t) = textes.get(&(ordre, k))
+                        && lire_montant(t).is_none()
+                    {
+                        avertissements
+                            .push(format!("{libelle} : « {t} » n'est pas un montant entier."));
+                    }
+                }
+                // Échéances : elles font l'année N.
+                if matches!(note, "4" | "7" | "8")
+                    && let (Some(n), Some(a), Some(b), Some(c)) =
+                        (lire(0), lire(3), lire(4), lire(5))
+                    && a + b + c != n
+                {
+                    avertissements
+                        .push(format!("{libelle} : les échéances ne font pas l'année N."));
+                }
+                // 3C : D = A + B - C.
+                if note == "3C"
+                    && let (Some(a), Some(b), Some(c), Some(d)) =
+                        (lire(0), lire(1), lire(2), lire(3))
+                    && a + b - c != d
+                {
+                    avertissements.push(format!("{libelle} : D diffère de A + B - C."));
+                }
+            }
+        }
         tableaux.push(Tableau {
             lignes: lignes
                 .iter()

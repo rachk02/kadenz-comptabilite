@@ -7,6 +7,8 @@ mod lecture;
 mod notes;
 #[cfg(test)]
 mod relecture;
+#[cfg(test)]
+mod relecture_notes;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
