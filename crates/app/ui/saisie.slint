@@ -95,6 +95,10 @@ export global SaisieApi {
     in property <int> refusees;
     in property <bool> filtre-refusees;
     callback filtrer(bool);
+    in-out property <string> recherche;
+    // Réponses à la recherche ; tous les brouillards sans elle.
+    in property <int> trouves;
+    callback chercher-brouillons(string);
     callback tout-decocher();
     callback retirer-ligne(int);
     callback lire-journaux();
@@ -893,6 +897,11 @@ export component PageBrouillard inherits Rectangle {
             if (Confirmation.ouverte) {
                 return reject;
             }
+            if (e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                recherche.focus();
+                recherche.select-all();
+                return accept;
+            }
             if (e.text == Key.DownArrow) {
                 SaisieApi.curseur = max(0, min(SaisieApi.brouillards.length - 1, SaisieApi.curseur + 1));
                 root.montrer-curseur();
@@ -1002,18 +1011,41 @@ export component PageBrouillard inherits Rectangle {
                 text: SaisieApi.validation ? SaisieApi.avancement
                     : !SaisieApi.lu ? @tr("Lecture du brouillard...")
                     : SaisieApi.total-brouillards == 0 ? @tr("Aucun brouillard. Saisissez une écriture : elle attend ici sa validation.")
-                    : @tr("Au brouillard : {}. Choisies : {}.", SaisieApi.total-brouillards, SaisieApi.choisies);
+                    : SaisieApi.recherche == "" ? @tr("Au brouillard : {}. Choisies : {}.", SaisieApi.total-brouillards, SaisieApi.choisies)
+                    : SaisieApi.trouves == 0 ? @tr("Aucun brouillard ne répond à « {} ».", SaisieApi.recherche)
+                    : @tr("Au brouillard : {}. Trouvés : {}. Choisies : {}.", SaisieApi.total-brouillards, SaisieApi.trouves, SaisieApi.choisies);
                 wrap: word-wrap;
             }
 
-            if SaisieApi.refusees > 0 || SaisieApi.filtre-refusees: HorizontalLayout {
-                alignment: start;
-                Segments {
+            HorizontalLayout {
+                spacing: 8px;
+                if SaisieApi.refusees > 0 || SaisieApi.filtre-refusees: Segments {
                     model: [@tr("Toutes"), @tr("Refusées")];
                     current-index: SaisieApi.filtre-refusees ? 1 : 0;
                     selected(r) => {
                         SaisieApi.filtrer(r == 1);
                         clavier.focus();
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                recherche := ChampLigne {
+                    width: 280px;
+                    horizontal-stretch: 0;
+                    placeholder-text: @tr("Rechercher (Ctrl+F)");
+                    text <=> SaisieApi.recherche;
+                    edited(t) => { SaisieApi.chercher-brouillons(t); }
+                    // Entrée rend le clavier à la liste, Échap efface d'abord.
+                    accepted => { clavier.focus(); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) {
+                            if (SaisieApi.recherche != "") {
+                                SaisieApi.recherche = "";
+                                SaisieApi.chercher-brouillons("");
+                            }
+                            clavier.focus();
+                            return accept;
+                        }
+                        return reject;
                     }
                 }
             }

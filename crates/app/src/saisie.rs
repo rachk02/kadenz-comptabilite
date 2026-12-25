@@ -167,6 +167,11 @@ struct Etat {
     calendrier: Option<Calendrier>,
     /// Le brouillard ne montre que les refusées.
     filtre: bool,
+    /// Ce qui est cherché au brouillard ; `total` compte les réponses.
+    recherche: String,
+    total_general: usize,
+    /// Change à chaque relecture : une réponse dépassée est jetée.
+    lecture_tour: u64,
     /// Pièce de la grille en cours de validation.
     en_lot: Option<i64>,
     modeles: Vec<Modele>,
@@ -956,15 +961,23 @@ fn identifiant(rang: i32) -> Option<i64> {
 
 /// Redessine les lignes changées et les compteurs.
 fn montrer_brouillard(f: &FenetrePrincipale) {
-    let (lignes, total, choisies, refusees, filtre) = etat(|e| {
+    let (lignes, total, trouves, choisies, refusees, filtre) = etat(|e| {
         let lignes: Vec<LigneBrouillard> = visibles(e)
             .into_iter()
             .map(|i| ligne_brouillard(e, &e.brouillons[i]))
             .collect();
-        (lignes, e.total, e.choisies.len(), e.refus.len(), e.filtre)
+        (
+            lignes,
+            e.total_general,
+            e.total,
+            e.choisies.len(),
+            e.refus.len(),
+            e.filtre,
+        )
     });
     let a = api(f);
     a.set_total_brouillards(total as i32);
+    a.set_trouves(trouves as i32);
     a.set_choisies(choisies as i32);
     a.set_refusees(refusees as i32);
     a.set_filtre_refusees(filtre);
@@ -995,25 +1008,37 @@ fn bilan(f: &FenetrePrincipale, texte: &str, erreur: bool) {
 
 /// Relit le début du brouillard, au moins `voulu` lignes.
 fn relire(voulu: usize) {
+    let (recherche, tour) = etat(|e| {
+        e.lecture_tour = e.lecture_tour.wrapping_add(1);
+        e.lecture = true;
+        (e.recherche.clone(), e.lecture_tour)
+    });
     travailler(
         move |d, u| {
-            let tranche = d.brouillons(u, 0, voulu)?;
-            Ok((tranche, referentiels(d, u)?))
+            let tranche = d.brouillons_cherches(u, &recherche, 0, voulu)?;
+            let general = d.brouillons(u, 0, 0)?.total;
+            Ok((tranche, general, referentiels(d, u)?))
         },
-        |f, r| match r {
-            Ok((tranche, lus)) => {
-                recevoir(f, lus);
-                etat(|e| {
-                    e.total = tranche.total;
-                    e.brouillons = tranche.lignes;
-                    e.lecture = false;
-                });
-                montrer_brouillard(f);
-                api(f).set_lu(true);
+        move |f, r| {
+            if etat(|e| e.lecture_tour != tour) {
+                return;
             }
-            Err(e) => {
-                api(f).set_lu(true);
-                bilan(f, &e, true);
+            etat(|e| e.lecture = false);
+            match r {
+                Ok((tranche, general, lus)) => {
+                    recevoir(f, lus);
+                    etat(|e| {
+                        e.total = tranche.total;
+                        e.total_general = general;
+                        e.brouillons = tranche.lignes;
+                    });
+                    montrer_brouillard(f);
+                    api(f).set_lu(true);
+                }
+                Err(e) => {
+                    api(f).set_lu(true);
+                    bilan(f, &e, true);
+                }
             }
         },
     );
@@ -1023,12 +1048,17 @@ fn suite() {
     let demande = etat(|e| {
         let utile = !e.filtre && !e.lecture && e.brouillons.len() < e.total;
         e.lecture |= utile;
-        utile.then_some(e.brouillons.len())
+        utile.then(|| (e.brouillons.len(), e.recherche.clone(), e.lecture_tour))
     });
-    let Some(deja) = demande else { return };
+    let Some((deja, recherche, tour)) = demande else {
+        return;
+    };
     travailler(
-        move |d, u| d.brouillons(u, deja, TRANCHE),
-        |f, r| {
+        move |d, u| d.brouillons_cherches(u, &recherche, deja, TRANCHE),
+        move |f, r| {
+            if etat(|e| e.lecture_tour != tour) {
+                return;
+            }
             etat(|e| e.lecture = false);
             match r {
                 Ok(tranche) => {
@@ -1042,6 +1072,26 @@ fn suite() {
             }
         },
     );
+}
+
+/// Nouvelle recherche : les choix sont défaits, pour ne jamais valider une
+/// pièce que la liste ne montre pas.
+fn chercher_brouillons(f: &FenetrePrincipale, texte: &str) {
+    if api(f).get_validation() {
+        return;
+    }
+    etat(|e| {
+        e.recherche = texte.to_string();
+        e.choisies.clear();
+    });
+    api(f).set_curseur(0);
+    bilan(f, "", false);
+    montrer_brouillard(f);
+    relire(if etat(|e| e.filtre) {
+        etat(|e| e.total_general).max(TRANCHE)
+    } else {
+        TRANCHE
+    });
 }
 
 fn valider(f: &FenetrePrincipale) {
@@ -1228,7 +1278,9 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         etat(|e| {
             e.choisies.clear();
             e.filtre = false;
+            e.recherche.clear();
         });
+        api(&f).set_recherche("".into());
         bilan(&f, "", false);
         api(&f).set_lu(false);
         api(&f).set_curseur(0);
@@ -1250,12 +1302,12 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         montrer_brouillard(&f);
     });
     a.on_tout_choisir(|| {
+        let (recherche, tour) = etat(|e| (e.recherche.clone(), e.lecture_tour));
         travailler(
-            |d, u| {
-                let total = d.brouillons(u, 0, 0)?.total;
-                d.brouillons(u, 0, total)
-            },
-            |f, r| match r {
+            move |d, u| d.brouillons_cherches(u, &recherche, 0, usize::MAX),
+            move |f, r| match r {
+                // La recherche a changé entre-temps : rien n'est choisi.
+                Ok(_) if etat(|e| e.lecture_tour != tour) => {}
                 Ok(tranche) => {
                     etat(|e| {
                         e.choisies = tranche
@@ -1284,6 +1336,9 @@ fn installer_brouillard(f: &FenetrePrincipale) {
             relire(total.max(TRANCHE));
         }
     });
+    quand!(on_chercher_brouillons, |f, texte| chercher_brouillons(
+        &f, &texte
+    ));
     quand!(on_tout_decocher, |f| {
         etat(|e| e.choisies.clear());
         montrer_brouillard(&f);

@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::json;
 
 use crate::audit::{journaliser, maintenant};
+use crate::base::plie;
 use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::{Dossier, ecrire};
 use crate::droits::Droit;
@@ -498,6 +499,38 @@ impl Dossier {
         lire_brouillon(&self.conn, id)
     }
 
+    /// Brouillards qui répondent à la recherche, les plus anciens d'abord, par
+    /// tranches ; le total est celui des réponses. Sans texte, tous.
+    pub fn brouillons_cherches(
+        &self,
+        acteur: &Utilisateur,
+        texte: &str,
+        sauter: usize,
+        limite: usize,
+    ) -> Resultat<crate::lecture::Tranche<(i64, Brouillard)>> {
+        if texte.trim().is_empty() {
+            return self.brouillons(acteur, sauter, limite);
+        }
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let identifiants = self
+            .conn
+            .prepare("SELECT id FROM brouillon ORDER BY id")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        let mut total = 0;
+        let mut lignes = Vec::new();
+        for id in identifiants {
+            let brouillard = lire_brouillon(&self.conn, id)?;
+            if repond(&brouillard, texte) {
+                if total >= sauter && lignes.len() < limite {
+                    lignes.push((id, brouillard));
+                }
+                total += 1;
+            }
+        }
+        Ok(crate::lecture::Tranche { total, lignes })
+    }
+
     /// Brouillards, les plus anciens d'abord, par tranches.
     pub fn brouillons(
         &self,
@@ -523,6 +556,51 @@ impl Dossier {
             lignes,
         })
     }
+}
+
+/// Le brouillard répond-il à la recherche ? Tous les mots dans la date, le
+/// journal, la référence, le libellé, l'origine ou les comptes, sans casse ni
+/// accents ; ou un montant, tapé avec ou sans espaces entre les milliers.
+fn repond(b: &Brouillard, texte: &str) -> bool {
+    let cible = plie(&format!(
+        "{} {} {} {} {} {}",
+        b.date_valeur
+            .map(|d| d.format("%d/%m/%Y").to_string())
+            .unwrap_or_default(),
+        b.journal,
+        b.reference_piece,
+        b.libelle,
+        b.origine,
+        b.lignes
+            .iter()
+            .map(|l| l.compte.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+    ));
+    let texte = plie(texte.trim());
+    if texte.split_whitespace().all(|mot| cible.contains(mot)) {
+        return true;
+    }
+    let net: String = texte.split_whitespace().collect();
+    let net = net
+        .strip_suffix(",00")
+        .or_else(|| net.strip_suffix(",0"))
+        .unwrap_or(&net);
+    if net.is_empty() || !net.bytes().all(|o| o.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(voulu) = net.parse::<i64>() else {
+        return false;
+    };
+    let total = |sens| {
+        b.lignes
+            .iter()
+            .filter(|l| l.sens == sens)
+            .fold(0i64, |t, l| t.saturating_add(l.montant.unites()))
+    };
+    b.lignes.iter().any(|l| l.montant.unites() == voulu)
+        || total(Sens::Debit) == voulu
+        || total(Sens::Credit) == voulu
 }
 
 fn lire_reference(conn: &Connection, cible: &RefEcriture) -> Resultat<Option<EcritureValidee>> {
