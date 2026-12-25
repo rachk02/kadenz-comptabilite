@@ -452,7 +452,7 @@ fn occupee(erreur: &Erreur) {
 fn base_tenue_par_un_autre_programme() {
     let mut e = Essai::neuf();
     e.valider("FAC-1", 100);
-    regler(&mut e, "Sauvegardes");
+    let dossier = regler(&mut e, "Sauvegardes");
     let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
     let chemin = e.dossier.chemin().to_owned();
     let identifiant = e.dossier.identifiant().to_owned();
@@ -486,6 +486,21 @@ fn base_tenue_par_un_autre_programme() {
     constat(
         "restauration d'un dossier ouvert ailleurs",
         &refus.to_string(),
+    );
+    // La copie est écrite, mais sa trace au journal d'audit ne passe pas.
+    let avant = liste_sauvegardes(&dossier, &identifiant).unwrap().len();
+    let refus = e
+        .dossier
+        .sauvegarder(&e.admin, &Suivi::default())
+        .unwrap_err();
+    occupee(&refus);
+    assert_eq!(
+        liste_sauvegardes(&dossier, &identifiant).unwrap().len(),
+        avant + 1
+    );
+    constat(
+        "sauvegarde manuelle pendant qu'un autre programme écrit",
+        "copie faite, mais annoncée en échec : la trace d'audit n'a pas pu s'écrire",
     );
     drop(autre);
     assert_eq!(e.valider("FAC-2", 5).numero(), 2);
