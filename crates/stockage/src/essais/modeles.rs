@@ -59,7 +59,7 @@ fn un_dossier_au_schema_4_recoit_les_modeles() {
     let identifiant = e.dossier.identifiant().to_owned();
     let conn = e.brute();
     conn.execute_batch(
-        "DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture; PRAGMA user_version = 4;",
+        "DROP TABLE ventilation_smt; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture; PRAGMA user_version = 4;",
     )
     .unwrap();
     drop(conn);
