@@ -369,7 +369,8 @@ component Synthese inherits VerticalLayout {
                 titre: @tr("À traiter");
 
                 if TableauDeBordApi.alertes.length == 0: Text {
-                    text: @tr("Aucune alerte.");
+                    text: @tr("Aucune alerte. Les pièces jointes ne sont pas encore vérifiées.");
+                    wrap: word-wrap;
                     color: Theme.texte-secondaire;
                     horizontal-alignment: Theme.debut;
                 }

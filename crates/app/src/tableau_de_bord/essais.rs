@@ -111,7 +111,7 @@ fn les_comptes_d_attente_se_lisent_un_par_un() {
         carte(&janvier, "Résultat provisoire").periode,
         "Du 01/01/2025 au 31/01/2025"
     );
-    assert_eq!(carte(&janvier, "Dettes").montant, "Aucune écriture");
+    assert_eq!(carte(&janvier, "Dettes").montant, "Aucune dette");
     assert_eq!(carte(&janvier, "Dettes").id, -1);
 }
 
@@ -161,12 +161,36 @@ fn un_brouillard_se_dit_sans_compter() {
 fn un_dossier_vide_ne_montre_pas_de_zero() {
     let e = Essai::temporaire("tdb vide");
     let v = vue(&e, 0, le(2025, 2, 1));
-    assert!(
-        v.cartes
-            .iter()
-            .all(|c| c.id == -1 && c.montant == "Aucune écriture")
+    assert!(v.cartes.iter().all(|c| c.id == -1));
+    let textes: Vec<&str> = v.cartes.iter().map(|c| c.montant.as_str()).collect();
+    assert_eq!(
+        textes,
+        [
+            "Aucune écriture",
+            "Aucune créance",
+            "Aucune dette",
+            "Aucune écriture"
+        ]
     );
     assert!(v.alertes.is_empty() && v.details.is_empty());
+}
+
+#[test]
+fn un_client_qui_a_tout_paye_ne_laisse_aucune_creance() {
+    let mut e = Essai::temporaire("tdb solde");
+    e.passer(
+        "OD",
+        le(2025, 1, 10),
+        &[("411", Debit, 1_180), ("701", Credit, 1_180)],
+    );
+    e.passer(
+        "OD",
+        le(2025, 1, 20),
+        &[("521", Debit, 1_180), ("411", Credit, 1_180)],
+    );
+    let v = vue(&e, 0, le(2025, 2, 1));
+    assert_eq!(carte(&v, "Créances").montant, "Aucune créance");
+    assert_eq!(carte(&v, "Trésorerie").montant, "1\u{a0}180");
 }
 
 struct Plateforme(Rc<MinimalSoftwareWindow>);

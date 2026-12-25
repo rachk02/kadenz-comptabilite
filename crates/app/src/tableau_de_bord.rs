@@ -301,9 +301,15 @@ pub(crate) fn presenter(lu: Lu) -> Vue {
     ]
     .into_iter()
     .map(|(titre, chiffre, periode, note)| {
-        // Sans aucune ligne, ce n'est pas un zéro.
+        // Sans aucune ligne, ce n'est pas un zéro. Les tiers soldés ne laissent
+        // aucune ligne non plus : on ne dit pas qu'il n'y a pas d'écriture.
         let (valeur, id) = if chiffre.lignes.is_empty() {
-            ("Aucune écriture".into(), -1)
+            let vide = match titre {
+                "Créances" => "Aucune créance",
+                "Dettes" => "Aucune dette",
+                _ => "Aucune écriture",
+            };
+            (vide.into(), -1)
         } else {
             let entete = format!("{titre}, {}", periode.to_lowercase());
             let id = ranger(&mut details, entete, chiffre, &lu.pieces);
