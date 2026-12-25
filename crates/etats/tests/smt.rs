@@ -361,3 +361,38 @@ fn emprunt_net_de_frais_ventilable() {
     // Plus de frais que l'écriture n'en porte.
     assert_eq!(avec(31).a_ventiler.len(), 1);
 }
+
+#[test]
+fn tva_repartie_pareil_en_note_4_et_au_compte_de_resultat() {
+    let banque = NumeroCompte::nouveau("521").unwrap();
+    let fevrier = NaiveDate::from_ymd_opt(2030, 2, 1).unwrap();
+    let colonnes = |n: &[EcritureValidee]| {
+        journal_tresorerie(n, &banque, fevrier, &Ventilations::new())
+            .unwrap()
+            .lignes[0]
+            .ventilation
+            .iter()
+            .map(|c| (c.0, c.1.unites()))
+            .collect::<Vec<_>>()
+    };
+    let achats = [e(
+        1,
+        "BQ",
+        2,
+        &[("6011", 100), ("6021", 100), ("4452", 36), ("521", -236)],
+    )];
+    assert_eq!(colonnes(&achats), [(4, 100), (5, 100), (9, 36)]);
+    let s = smt(&achats);
+    assert_eq!([5, 10].map(|l| montant(&s.resultat, l)), [Ok(200), Ok(36)]);
+    let materiel = [e(
+        1,
+        "BQ",
+        2,
+        &[("2444", 100), ("2611", 100), ("4451", 36), ("521", -236)],
+    )];
+    assert_eq!(colonnes(&materiel), [(3, 100), (10, 136)]);
+    let s = smt(&materiel);
+    assert_eq!(montant(&s.resultat, 10), Ok(0));
+    let hors: i64 = s.hors_resultat.iter().map(|h| h.1.unites()).sum();
+    assert_eq!(hors, -236);
+}

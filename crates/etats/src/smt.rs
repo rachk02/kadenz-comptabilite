@@ -324,31 +324,56 @@ fn cote_recette(table: &Table, e: &EcritureValidee) -> bool {
         .any(|l| !table.tresorerie(&l.compte) && l.sens == Sens::Credit)
 }
 
-/// Place chaque contrepartie. La TVA (443, 445) suit la place des autres quand
-/// elle est unique : une vente ou un achat comptant compte toutes taxes
-/// comprises, comme son règlement à terme.
-fn avec_tva<'a, T: Copy + PartialEq>(
+/// Place chaque contrepartie : sa rubrique du compte de résultat et sa colonne
+/// de la note 4, décidées ensemble pour que les deux se recoupent. La TVA (443,
+/// 445) suit les autres quand elles vont toutes au même endroit, comme un
+/// règlement à terme toutes taxes comprises ; sinon elle reste en « autres » des
+/// deux côtés.
+fn places<'a>(
     table: &Table,
     contreparties: &[(&'a NumeroCompte, Montant)],
-    defaut: T,
-    placer: impl Fn(&str) -> T,
-) -> Vec<(&'a NumeroCompte, T, Montant)> {
+    recette: bool,
+) -> Vec<(&'a NumeroCompte, Rubrique, u8, Montant)> {
+    let (etat, ligne_autre, colonne_autre) = if recette {
+        ("RECETTE", 3, 2)
+    } else {
+        ("DEPENSE", 10, 9)
+    };
+    let place = |n: &str| {
+        // Une colonne de l'autre sens ne reçoit pas le compte.
+        let colonne = table
+            .placer("NOTE 4", n, Montant::ZERO)
+            .filter(|c| (*c <= 2) == recette);
+        if table.prend("HORS RESULTAT", n) {
+            // Le matériel payé a sa colonne imprimée.
+            let colonne = colonne.filter(|c| *c == 3);
+            (Rubrique::Hors, colonne.unwrap_or(HORS_RESULTAT_NOTE_4))
+        } else {
+            let ligne = table.placer(etat, n, Montant::ZERO);
+            (
+                Rubrique::Ligne(ligne.unwrap_or(ligne_autre)),
+                colonne.unwrap_or(colonne_autre),
+            )
+        }
+    };
     let tva = |n: &NumeroCompte| table.prend("TVA", n.as_str());
-    let autres: Vec<T> = contreparties
+    let autres: Vec<(Rubrique, u8)> = contreparties
         .iter()
         .filter(|c| !tva(c.0))
-        .map(|c| placer(c.0.as_str()))
+        .map(|c| place(c.0.as_str()))
         .collect();
-    let suivie = autres
-        .first()
-        .filter(|p| autres.iter().all(|a| a == *p))
-        .copied()
-        .unwrap_or(defaut);
+    let suivie = match autres.first() {
+        Some(p) if autres.iter().all(|a| a == p) => *p,
+        Some(_) if autres.iter().all(|a| a.0 == Rubrique::Hors) => {
+            (Rubrique::Hors, HORS_RESULTAT_NOTE_4)
+        }
+        _ => (Rubrique::Ligne(ligne_autre), colonne_autre),
+    };
     contreparties
         .iter()
-        .map(|&(n, m)| {
-            let place = if tva(n) { suivie } else { placer(n.as_str()) };
-            (n, place, m)
+        .map(|&(n, montant)| {
+            let (rubrique, colonne) = if tva(n) { suivie } else { place(n.as_str()) };
+            (n, rubrique, colonne, montant)
         })
         .collect()
 }
@@ -396,22 +421,13 @@ fn colonnes_note_4(
         return Ok(Vec::new());
     };
     let recette = cote_recette(table, e);
-    let autre = if recette { 2 } else { 9 };
-    avec_tva(table, contreparties, autre, |n| {
-        // Une colonne de l'autre sens ne reçoit pas le compte.
-        let colonne = note_4(n).filter(|c| (*c <= 2) == recette);
-        // Le matériel payé a sa colonne imprimée.
-        if table.prend("HORS RESULTAT", n) && colonne != Some(3) {
-            return HORS_RESULTAT_NOTE_4;
-        }
-        colonne.unwrap_or(autre)
-    })
-    .into_iter()
-    .map(|(_, colonne, montant)| {
-        let montant = if recette { montant } else { montant.oppose()? };
-        Ok((colonne, montant))
-    })
-    .collect()
+    places(table, contreparties, recette)
+        .into_iter()
+        .map(|(_, _, colonne, montant)| {
+            let montant = if recette { montant } else { montant.oppose()? };
+            Ok((colonne, montant))
+        })
+        .collect()
 }
 
 fn flux(
@@ -450,21 +466,9 @@ fn flux(
             continue;
         };
         let recette = cote_recette(table, e);
-        let places = avec_tva(
-            table,
-            &contreparties,
-            Rubrique::Ligne(if recette { 3 } else { 10 }),
-            |n| {
-                if table.prend("HORS RESULTAT", n) {
-                    return Rubrique::Hors;
-                }
-                let etat = if recette { "RECETTE" } else { "DEPENSE" };
-                let defaut = if recette { 3 } else { 10 };
-                Rubrique::Ligne(table.placer(etat, n, Montant::ZERO).unwrap_or(defaut))
-            },
-        );
+        let places = places(table, &contreparties, recette);
         let mut a_preciser = false;
-        for (compte, rubrique, montant) in places {
+        for (compte, rubrique, _, montant) in places {
             match rubrique {
                 Rubrique::Hors => ajouter(&mut f.hors, compte, montant)?,
                 Rubrique::Ligne(ligne) => {
