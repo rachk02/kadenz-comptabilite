@@ -26,7 +26,7 @@ mod essais;
 
 pub use audit::EntreeAudit;
 pub use base::version_schema_application;
-pub use cloture::{Cloture, Controle, Nature};
+pub use cloture::{Cloture, Controle, ENTREPRISE_INDIVIDUELLE, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};

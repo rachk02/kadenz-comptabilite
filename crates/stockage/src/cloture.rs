@@ -6,8 +6,8 @@ use chrono::NaiveDate;
 use compta_domaine::cloture::{Report, contre_passation, report_a_nouveaux};
 use compta_domaine::livres::{Balance, Cumuls};
 use compta_domaine::{
-    Brouillard, Calendrier, CodeExercice, EcritureValidee, Exercice, Montant, NumeroCompte,
-    Periode, RefEcriture,
+    Brouillard, Calendrier, CodeExercice, EcritureValidee, Exercice, Ligne, Montant, NumeroCompte,
+    Periode, RefEcriture, Sens,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
@@ -72,6 +72,14 @@ fn signale(nature: Nature, message: impl Into<String>) -> Controle {
         message: message.into(),
     }
 }
+
+/// Réglage du dossier (`regler_parametre`, valeur `true`) : l'entité est une
+/// entreprise individuelle. La forme juridique est un texte libre : elle n'est
+/// pas devinée.
+pub const ENTREPRISE_INDIVIDUELLE: &str = "entreprise_individuelle";
+
+/// Compte « Capital personnel » (p. 219 et 297 du scan officiel).
+const CAPITAL_PERSONNEL: &str = "103";
 
 /// Résultat d'une clôture d'exercice ou d'un report.
 #[derive(Debug, Clone)]
@@ -615,6 +623,99 @@ impl Dossier {
                 resultat: report.resultat,
             })
         })
+    }
+
+    /// Entreprise individuelle : l'écriture qui vire au compte 103 le résultat
+    /// resté au 131 ou au 139 à l'ouverture de l'exercice `code`. **Rien n'est
+    /// écrit** : l'utilisateur la relit puis la valide lui-même. `None` hors
+    /// entreprise individuelle, sans résultat à affecter, ou si elle attend
+    /// déjà au brouillard. Choix du logiciel (compte 103 d'après la p. 297).
+    pub fn affectation_proposee(
+        &self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+    ) -> Resultat<Option<Brouillard>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        if self.parametre(ENTREPRISE_INDIVIDUELLE)? != Some(json!(true)) {
+            return Ok(None);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let calendrier = calendrier(&tx)?;
+        let exercice = voisins(&calendrier, code)?.1;
+        let ouvert_13 = soldes(&cumuls(&tx, code, Some(JOURNAL_A_NOUVEAUX))?)?
+            .iter()
+            .any(|(n, _)| n.as_str().starts_with("13"));
+        if clos(exercice) || !ouvert_13 {
+            return Ok(None);
+        }
+        let origine = format!("affectation du résultat proposée, exercice {code}");
+        let attend: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM brouillon
+             WHERE json_extract(contenu, '$.origine') = ?1)",
+            [&origine],
+            |r| r.get(0),
+        )?;
+        if attend {
+            return Ok(None);
+        }
+        // Même filtre que `controle_affectation` : ce qui reste à affecter.
+        let mut requete = tx.prepare(
+            "SELECT l.compte, sum(iif(l.sens = 1, l.montant, -l.montant))
+             FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+             WHERE e.exercice = ?1 AND (l.compte LIKE '131%' OR l.compte LIKE '139%')
+                 AND NOT EXISTS (SELECT 1 FROM ligne g WHERE g.ecriture = e.rang
+                                 AND g.compte >= '6' AND g.compte < '9')
+             GROUP BY l.compte ORDER BY l.compte",
+        )?;
+        let restes: Vec<(String, i64)> = requete
+            .query_map([code.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let ligne = |compte: &str, solde: Montant| -> Resultat<Ligne> {
+            // `solde` : montant à passer, au débit s'il est positif.
+            let (sens, montant) = if solde > Montant::ZERO {
+                (Sens::Debit, solde)
+            } else {
+                (Sens::Credit, solde.oppose()?)
+            };
+            Ok(Ligne::new(NumeroCompte::nouveau(compte)?, sens, montant))
+        };
+        let mut lignes = Vec::new();
+        let mut capital = Montant::ZERO;
+        for (compte, reste) in restes {
+            if reste != 0 {
+                let reste = Montant::new(reste);
+                capital = capital.plus(reste)?;
+                lignes.push(ligne(&compte, reste.oppose()?)?);
+            }
+        }
+        if lignes.is_empty() {
+            return Ok(None);
+        }
+        if capital != Montant::ZERO {
+            let utilisable: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM compte WHERE numero = ?1 AND ferme = 0)
+                     AND NOT EXISTS (SELECT 1 FROM compte
+                                     WHERE numero > ?1 AND numero < ?1 || ':')",
+                [CAPITAL_PERSONNEL],
+                |r| r.get(0),
+            )?;
+            if !utilisable {
+                return Err(refus(
+                    "Le compte {} est fermé ou subdivisé : saisissez l'affectation à la main.",
+                    &[&CAPITAL_PERSONNEL],
+                ));
+            }
+            lignes.push(ligne(CAPITAL_PERSONNEL, capital)?);
+        }
+        Ok(Some(Brouillard {
+            journal: "OD".into(),
+            date_valeur: Some(exercice.debut()),
+            reference_piece: format!("AFF-{code}"),
+            libelle: "Affectation du résultat au capital personnel".into(),
+            origine,
+            auteur: String::new(),
+            lignes,
+        }))
     }
 
     /// Contre-passe, au premier jour de l'exercice suivant, l'écriture de
