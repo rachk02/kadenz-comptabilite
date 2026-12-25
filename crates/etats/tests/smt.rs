@@ -344,3 +344,20 @@ fn a_ventiler_de_l_exercice_precedent() {
     assert_eq!(s.a_ventiler.len(), 1);
     assert_eq!(montant(&s.resultat, 5), Ok(300));
 }
+
+#[test]
+fn emprunt_net_de_frais_ventilable() {
+    let n = [e(1, "BQ", 2, &[("521", 970), ("6311", 30), ("162", -1000)])];
+    let cible = smt(&n).a_ventiler[0].ecriture.clone();
+    let avec = |frais| {
+        let parts = vec![
+            (Rubrique::Hors, Montant::new(970 + frais)),
+            (Rubrique::Ligne(10), Montant::new(frais)),
+        ];
+        let v = Ventilations::from([(cible.clone(), parts)]);
+        calculer(&n, None, None, &v).unwrap()
+    };
+    assert!(avec(30).a_ventiler.is_empty());
+    // Plus de frais que l'écriture n'en porte.
+    assert_eq!(avec(31).a_ventiler.len(), 1);
+}

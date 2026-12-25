@@ -276,31 +276,44 @@ fn correction(e: &EcritureValidee) -> bool {
     e.lignes().iter().any(|l| l.corrige.is_some())
 }
 
-/// Chaque part va dans le sens du mouvement et leur net l'égale : ni recette
-/// inventée dans un paiement, ni l'inverse. Les montants d'une correction en
-/// négatif sont négatifs.
+/// Le net des parts égale le mouvement. Une part de sens contraire n'est admise
+/// que sur la ligne de recettes ou de dépenses, et dans la limite des charges et
+/// produits (classes 6 et 7) que l'écriture porte de ce côté : frais, agios,
+/// escomptes. Jamais de recette ni de dépense inventée. Les montants d'une
+/// correction en négatif sont négatifs.
 fn ventilation_valide(
     parts: &[(Rubrique, Montant)],
     total: Montant,
-    correction: bool,
+    e: &EcritureValidee,
 ) -> Result<bool, ErreurEtat> {
-    let mut somme = Montant::ZERO;
+    let correction = correction(e);
+    let contraire = |m: Montant| m.unites().signum() != total.unites().signum();
+    let mut frais = Montant::ZERO;
+    for l in e.lignes() {
+        let effet = signe(l.sens, l.montant)?.oppose()?;
+        if l.compte.as_str().starts_with(['6', '7']) && contraire(effet) {
+            frais = frais.moins(effet)?;
+        }
+    }
+    let (mut somme, mut contre) = (Montant::ZERO, Montant::ZERO);
     for (rubrique, montant) in parts {
         let effet = match rubrique {
             Rubrique::Ligne(2 | 3) | Rubrique::Hors => *montant,
             Rubrique::Ligne(5..=10) => montant.oppose()?,
             Rubrique::Ligne(_) => return Ok(false),
         };
-        let signe_attendu = match rubrique {
-            Rubrique::Ligne(_) => (montant.unites() < 0) == correction,
-            Rubrique::Hors => true,
-        };
-        if effet.unites().signum() != total.unites().signum() || !signe_attendu {
+        if matches!(rubrique, Rubrique::Ligne(_)) && (montant.unites() < 0) != correction {
             return Ok(false);
+        }
+        if contraire(effet) {
+            if *rubrique == Rubrique::Hors {
+                return Ok(false);
+            }
+            contre = contre.moins(effet)?;
         }
         somme = somme.plus(effet)?;
     }
-    Ok(somme == total)
+    Ok(somme == total && contre.unites().unsigned_abs() <= frais.unites().unsigned_abs())
 }
 
 /// Le côté des contreparties dit recette ou dépense : une correction en
@@ -350,7 +363,7 @@ fn colonnes_note_4(
 ) -> Result<Vec<(u8, Montant)>, ErreurEtat> {
     let note_4 = |n: &str| table.placer("NOTE 4", n, Montant::ZERO);
     if let Some(parts) = ventilations.get(&reference(e))
-        && ventilation_valide(parts, m.total, correction(e))?
+        && ventilation_valide(parts, m.total, e)?
     {
         // Les achats se partagent entre deux colonnes : celle des comptes.
         let achats: BTreeSet<u8> = e
@@ -416,7 +429,7 @@ fn flux(
         };
         let cible = reference(e);
         if let Some(parts) = ventilations.get(&cible)
-            && ventilation_valide(parts, m.total, correction(e))?
+            && ventilation_valide(parts, m.total, e)?
         {
             for (rubrique, montant) in parts {
                 match rubrique {
