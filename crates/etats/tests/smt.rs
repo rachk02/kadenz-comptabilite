@@ -258,7 +258,9 @@ fn notes_totaux_certains_le_reste_a_saisir() {
     let creances = n[2].lignes.iter().find(|l| l.ordre == 3).unwrap();
     assert_eq!(creances.montant, Ok(Montant::new(150)));
     assert_eq!(creances.precedent, Err(Motif::SansExercicePrecedent));
-    assert_eq!(n[0].lignes[0].montant, Err(Motif::ASaisir));
+    assert!(n[0].lignes.is_empty() && !n[0].textes.is_empty());
+    assert!(n[2].mention.as_ref().unwrap().starts_with("Soldes entiers"));
+    assert!(smt(&annee()).mentions[0].starts_with("(1)"));
     assert_eq!(n[2].colonnes.len(), 2);
 }
 

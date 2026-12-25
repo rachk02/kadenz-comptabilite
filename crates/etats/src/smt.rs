@@ -113,6 +113,8 @@ pub struct Smt {
     /// TVA) : comptés en « autres », à préciser par une ventilation.
     pub a_preciser: Vec<RefEcriture>,
     pub a_ventiler: Vec<AVentiler>,
+    /// À montrer sous les états : le renvoi (1) des immobilisations (p. 1081).
+    pub mentions: Vec<String>,
 }
 
 struct Choix {
@@ -677,7 +679,16 @@ pub fn calculer(
         }
     }
 
+    let mentions = lignes(include_str!("../../plan/donnees/notes/smt.csv"))?
+        .iter()
+        .filter(|l| l.get(0) == Some(ACTIF))
+        .filter_map(|l| l.get(3))
+        .filter(|libelle| libelle.starts_with("(1)"))
+        .map(String::from)
+        .collect();
+
     Ok(Smt {
+        mentions,
         actif,
         total_actif,
         passif,
@@ -805,9 +816,13 @@ pub struct NoteSmt {
     pub page_pdf: u16,
     /// Chaque tableau du modèle : ses colonnes imprimées.
     pub colonnes: Vec<Vec<String>>,
-    /// Les autres lignes imprimées. Seuls les totaux que les comptes donnent
-    /// portent un montant ; le reste est à saisir.
+    /// Les lignes imprimées sans montant : titres et nota. Les lignes des
+    /// tableaux sont à saisir.
+    pub textes: Vec<String>,
+    /// Les totaux que les comptes donnent.
     pub lignes: Vec<LigneSmt>,
+    /// Ce qu'il faut dire sous les totaux.
+    pub mention: Option<String>,
 }
 
 /// Les notes et journaux de suivi. Totaux remplis : le stock final et initial
@@ -840,7 +855,9 @@ pub fn notes(
                 titre: etat.into(),
                 page_pdf,
                 colonnes: Vec::new(),
+                textes: Vec::new(),
                 lignes: Vec::new(),
+                mention: None,
             });
         }
         let Some(note) = sortie.last_mut() else {
@@ -852,29 +869,32 @@ pub fn notes(
             continue;
         }
         let ordre = champ(1).parse().unwrap_or(0);
-        let mut ligne = LigneSmt {
+        let numero = etat.split(' ').nth(1);
+        let (montant, precedent) = match (numero, ordre) {
+            (Some("2"), 3) => (Ok(encours(&table, 13, &s)?), Err(Motif::ASaisir)),
+            (Some("2"), 4) => (avant(13)?, Err(Motif::ASaisir)),
+            (Some("3"), 3) => (Ok(encours(&table, 14, &s)?), avant(14)?),
+            (Some("3"), 5) => (Ok(encours(&table, 15, &s)?), avant(15)?),
+            // Titre, nota ou ligne d'un tableau que le journal remplit.
+            _ => {
+                note.textes.push(champ(3).into());
+                continue;
+            }
+        };
+        if numero == Some("3") {
+            note.mention = Some(
+                "Soldes entiers des comptes : la comptabilité ne dit pas ce qui est échu.".into(),
+            );
+        }
+        note.lignes.push(LigneSmt {
             ordre,
             note: champ(2).into(),
             libelle: champ(3).into(),
             page_pdf,
-            montant: Err(Motif::ASaisir),
-            precedent: Err(Motif::ASaisir),
+            montant,
+            precedent,
             comptes: Vec::new(),
-        };
-        match (etat.split(' ').nth(1), ordre) {
-            (Some("2"), 3) => ligne.montant = Ok(encours(&table, 13, &s)?),
-            (Some("2"), 4) => ligne.montant = avant(13)?,
-            (Some("3"), 3) => {
-                ligne.montant = Ok(encours(&table, 14, &s)?);
-                ligne.precedent = avant(14)?;
-            }
-            (Some("3"), 5) => {
-                ligne.montant = Ok(encours(&table, 15, &s)?);
-                ligne.precedent = avant(15)?;
-            }
-            _ => {}
-        }
-        note.lignes.push(ligne);
+        });
     }
     Ok(sortie)
 }
