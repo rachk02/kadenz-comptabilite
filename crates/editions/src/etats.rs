@@ -112,7 +112,7 @@ pub fn bilan(debut: chrono::NaiveDate, bilan: &Bilan, signales: &[Signalement]) 
             colonne("Libellé", Genre::Texte, 1.0),
             colonne("Note", Genre::Texte, 0.0),
             colonne("Brut N", Genre::Montant, 0.0),
-            colonne("Amort. et dépréc. N", Genre::Montant, 0.0),
+            colonne("Amort.\u{a0}et dépréc.\u{a0}N", Genre::Montant, 0.0),
             colonne("Net N", Genre::Montant, 0.0),
             colonne("Net N-1", Genre::Montant, 0.0),
         ],
