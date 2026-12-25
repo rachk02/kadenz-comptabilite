@@ -8,18 +8,17 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde_json::{Value, json};
 
 use crate::audit::journaliser;
 use crate::base;
-use crate::chiffrement::{self, avec_suffixe, dpapi};
+use crate::chiffrement::{self, avec_suffixe, dpapi, ecrire_durablement};
 use crate::comptes::{LONGUEUR_MIN_MOT_DE_PASSE, Utilisateur, exiger};
 use crate::dossier::{Depot, Dossier, identifiant_valide};
 use crate::droits::{Droit, Role};
@@ -31,6 +30,10 @@ use crate::suivi::Suivi;
 pub const AUTOMATIQUES_GARDEES: usize = 10;
 const EXTENSION: &str = "kcs";
 const FICHIER_REGLAGE: &str = "sauvegarde.reglage";
+/// Le plus long fichier écrit dans le dossier des sauvegardes.
+const NOM_LE_PLUS_LONG: &str =
+    "compta-0123456789abcdef-manuelle-20000101-000000-99.kcs.partiel-journal";
+const CHEMIN_MAX: usize = 259;
 const FORMAT_DATE: &str = "%Y%m%d-%H%M%S";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +116,8 @@ fn verifier_longueur(mot_de_passe: &str) -> Resultat<()> {
 
 /// Copie par l'API de sauvegarde en ligne, par pas, annulable.
 fn copier(source: &Connection, cible: &mut Connection, suivi: &Suivi<'_>) -> Resultat<()> {
+    #[cfg(test)]
+    crate::essais::limiter(cible);
     let copie = Backup::new(source, cible)?;
     let mut occupe = 0;
     loop {
@@ -150,7 +155,9 @@ fn ecrire_copie(
         // Journal classique : une sauvegarde s'ouvre sans fichiers à côté.
         cible.pragma_update(None, "journal_mode", "DELETE")?;
         cible.close().map_err(|(_, e)| Erreur::Sqlite(e))?;
+        crate::coupure("sauvegarde_avant_renommage");
         fs::rename(&partiel, destination)?;
+        crate::coupure("sauvegarde_apres_renommage");
         Ok(())
     })();
     if ecrit.is_err() {
@@ -191,11 +198,12 @@ fn ouvrir_sauvegarde(chemin: &Path, mot_de_passe: &str) -> Resultat<Connection> 
         )?,
         None => Connection::open_with_flags(chemin, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
     };
-    chiffrement::appliquer_cle(&conn, mot_de_passe).map_err(|_| {
-        refus(
+    chiffrement::appliquer_cle(&conn, mot_de_passe).map_err(|e| match e {
+        Erreur::BaseIndechiffrable => refus(
             "La sauvegarde ne s'ouvre pas : mot de passe incorrect ou fichier endommagé.",
             &[],
-        )
+        ),
+        autre => autre,
     })?;
     Ok(conn)
 }
@@ -216,6 +224,19 @@ fn analyser_nom(nom: &str, identifiant: &str) -> Option<(Genre, NaiveDateTime, u
         suite => suite.strip_prefix('-')?.parse().ok()?,
     };
     Some((genre, date, rang))
+}
+
+/// Copies à moitié écrites d'un arrêt brutal. Celle qu'un autre programme tient
+/// ouverte refuse de partir : elle reste.
+fn retirer_partiels(dossier: &Path, identifiant: &str) {
+    let debut = format!("compta-{identifiant}-");
+    for entree in fs::read_dir(dossier).into_iter().flatten().flatten() {
+        let nom = entree.file_name();
+        let nom = nom.to_string_lossy();
+        if nom.starts_with(&debut) && nom.contains(".kcs.partiel") {
+            let _ = fs::remove_file(entree.path());
+        }
+    }
 }
 
 /// Sauvegardes d'une entreprise, la plus récente d'abord.
@@ -327,6 +348,13 @@ pub struct ApercuRestauration {
     pub pertes: Pertes,
 }
 
+fn occupee(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
 type Brouillard = (i64, String, String);
 
 fn brouillards(conn: &Connection) -> Resultat<HashSet<Brouillard>> {
@@ -421,6 +449,14 @@ impl Dossier {
                 &[],
             )
         })?;
+        // SQLite n'ouvre pas au-delà de 259 caractères : le dire ici plutôt que
+        // de manquer chaque sauvegarde.
+        if cfg!(windows) && texte.encode_utf16().count() + 1 + NOM_LE_PLUS_LONG.len() > CHEMIN_MAX {
+            return Err(refus(
+                "Le chemin du dossier des sauvegardes est trop long : choisissez un emplacement plus proche de la racine du disque.",
+                &[],
+            ));
+        }
         // Un réglage abîmé se remplace : il n'empêche pas d'en choisir un autre.
         let avant = self.lire_reglage().ok().flatten();
         fs::create_dir_all(&dossier)?;
@@ -429,10 +465,7 @@ impl Dossier {
         let reglage = json!({ "dossier": texte, "mot_de_passe": en_hexa(&protege) });
         let fichier = self.fichier_reglage();
         let provisoire = avec_suffixe(&fichier, ".nouveau");
-        let mut ecrit = fs::File::create(&provisoire)?;
-        ecrit.write_all(reglage.to_string().as_bytes())?;
-        ecrit.sync_all()?;
-        drop(ecrit);
+        ecrire_durablement(&provisoire, reglage.to_string().as_bytes())?;
         fs::rename(&provisoire, &fichier)?;
         journaliser(
             &self.conn,
@@ -449,6 +482,7 @@ impl Dossier {
             return Ok(None);
         };
         fs::create_dir_all(&dossier)?;
+        retirer_partiels(&dossier, &self.identifiant);
         let racine = format!(
             "compta-{}-{}-{}",
             self.identifiant,
@@ -498,13 +532,20 @@ impl Dossier {
         if let Some(faite) = chemin.as_deref()
             && let Some(dossier) = faite.parent()
         {
-            // Celle qu'on vient de faire reste, même si l'horloge a reculé.
-            for ancienne in liste_sauvegardes(dossier, &self.identifiant)?
+            let toutes = liste_sauvegardes(dossier, &self.identifiant)?;
+            let date = toutes.iter().find(|s| s.chemin == faite).map(|s| s.date);
+            // Celle qu'on vient de faire reste. Celles datées après elle (date
+            // du poste changée) ne comptent ni ne partent : sinon elles
+            // chasseraient les vraies.
+            for ancienne in toutes
                 .into_iter()
                 .filter(|s| s.genre == Genre::Automatique && s.chemin != faite)
+                .filter(|s| date.is_some_and(|d| s.date <= d))
                 .skip(AUTOMATIQUES_GARDEES - 1)
             {
-                fs::remove_file(ancienne.chemin)?;
+                // Tenue par un autre programme : elle partira une prochaine
+                // fois, la sauvegarde faite reste réussie.
+                let _ = fs::remove_file(ancienne.chemin);
             }
         }
         Ok(chemin)
@@ -543,7 +584,12 @@ impl Depot {
                         .count(),
                 })
             };
-            compter().unwrap_or(Pertes::Illisibles)
+            match compter() {
+                Ok(pertes) => pertes,
+                // Base occupée : ses pertes se comptent une fois libérée.
+                Err(Erreur::Sqlite(e)) if occupee(&e) => return Err(e.into()),
+                Err(_) => Pertes::Illisibles,
+            }
         } else {
             Pertes::DossierAbsent
         };
@@ -586,7 +632,9 @@ impl Depot {
             Err(e) => return Err(e),
         };
         let preparee = avec_suffixe(&chemin, ".restauration");
-        let _ = fs::remove_file(&preparee);
+        for annexe in ["", "-wal", "-shm", "-journal"] {
+            let _ = fs::remove_file(avec_suffixe(&preparee, annexe));
+        }
         // La base courante, si sa clé la lit : on note ce qu'elle perd et on
         // replie son journal WAL pour que le fichier mis de côté soit entier.
         let courante = match nouvelle_cle {
@@ -676,6 +724,9 @@ fn preparer(
     conn.close().map_err(|(_, e)| Erreur::Sqlite(e))
 }
 
+/// Suffixe du petit fichier qui, pendant l'échange, nomme la mise de côté.
+const TEMOIN_ECHANGE: &str = ".echange";
+
 /// Après un arrêt entre les renommages de `echanger`, la base manque : la
 /// dernière mise de côté reprend sa place, avec son journal et sa clé.
 pub(crate) fn reparer_echange(chemin: &Path) {
@@ -686,14 +737,22 @@ pub(crate) fn reparer_echange(chemin: &Path) {
         return;
     };
     let debut = format!("{}.avant-restauration-", nom.to_string_lossy());
-    let dernier = fs::read_dir(repertoire)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with(&debut) && !n.ends_with("-wal") && !n.ends_with("-shm"))
-        .max();
-    let Some(dernier) = dernier else {
+    // Le témoin de l'échange dit quelle mise de côté reprendre, quelle que soit
+    // la date du poste ; sans lui, la dernière par le nom.
+    let temoin = fs::read_to_string(avec_suffixe(chemin, TEMOIN_ECHANGE))
+        .ok()
+        .map(|suffixe| format!("{}{suffixe}", nom.to_string_lossy()))
+        .filter(|n| n.starts_with(&debut) && repertoire.join(n).is_file());
+    let par_nom = || {
+        fs::read_dir(repertoire)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.starts_with(&debut) && !n.ends_with("-wal") && !n.ends_with("-shm"))
+            .max()
+    };
+    let Some(dernier) = temoin.or_else(par_nom) else {
         return;
     };
     let cote = repertoire.join(&dernier);
@@ -712,6 +771,7 @@ pub(crate) fn reparer_echange(chemin: &Path) {
     }
     if fs::rename(&cote, chemin).is_ok() {
         let _ = fs::remove_file(avec_suffixe(chemin, ".restauration"));
+        let _ = fs::remove_file(avec_suffixe(chemin, TEMOIN_ECHANGE));
     }
 }
 
@@ -740,20 +800,25 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
         suffixe = format!("{racine}-{rang}");
         rang += 1;
     }
+    let temoin = avec_suffixe(chemin, TEMOIN_ECHANGE);
+    ecrire_durablement(&temoin, suffixe.as_bytes())?;
     let mut ecartes: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut cle_ecrite = false;
     let echange = (|| -> Resultat<()> {
-        for (fichier, destination) in deplacements(&suffixe) {
+        for (rang, (fichier, destination)) in deplacements(&suffixe).into_iter().enumerate() {
             if fichier.exists() {
                 fs::rename(&fichier, &destination)?;
                 ecartes.push((fichier, destination));
+                crate::coupure(&format!("echange_{rang}"));
             }
         }
         if let Some(protegee) = nouvelle_cle {
             cle_ecrite = true;
-            fs::write(&fichier_cle, protegee)?;
+            ecrire_durablement(&fichier_cle, protegee)?;
+            crate::coupure("echange_cle");
         }
         fs::rename(preparee, chemin)?;
+        crate::coupure("echange_fait");
         Ok(())
     })();
     if let Err(e) = echange {
@@ -773,7 +838,9 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
                 &[&e, &restes.join(", ")],
             ));
         }
+        let _ = fs::remove_file(&temoin);
         return Err(e);
     }
+    let _ = fs::remove_file(&temoin);
     Ok(())
 }

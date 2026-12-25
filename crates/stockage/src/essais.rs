@@ -29,6 +29,18 @@ pub(crate) fn coupure_armee() -> bool {
     ARMEE.load(Ordering::Relaxed)
 }
 
+thread_local! {
+    /// Disque plein simulé : pages permises à la cible d'une copie.
+    static PAGES_MAX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn limiter(cible: &Connection) {
+    let pages = PAGES_MAX.get();
+    if pages > 0 {
+        cible.pragma_update(None, "max_page_count", pages).unwrap();
+    }
+}
+
 /// Racine d'essai au chemin accentué, effacée à la fin.
 struct Racine(PathBuf);
 
@@ -1104,6 +1116,21 @@ fn mesures() {
                 .unwrap();
             println!("{nom} : {:?}", debut.elapsed());
         }
+        d.regler_sauvegarde(&admin, &racine.0.join("Sauvegardes"), MDP_SAUVEGARDE)
+            .unwrap();
+        let debut = Instant::now();
+        let copie = d.sauvegarder(&admin, &Suivi::default()).unwrap();
+        let taille = fs::metadata(&copie).unwrap().len() / (1 << 20);
+        println!("sauvegarde ({taille} Mo) : {:?}", debut.elapsed());
+        d.fermer().unwrap();
+        let debut = Instant::now();
+        depot
+            .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default())
+            .unwrap();
+        println!("restauration : {:?}", debut.elapsed());
+        let debut = Instant::now();
+        depot.ouvrir(&identifiant).unwrap();
+        println!("ouverture : {:?}", debut.elapsed());
         println!("mémoire de pointe : {} Mo", memoire_de_pointe() / (1 << 20));
     }
 }
@@ -1144,5 +1171,6 @@ mod relecture_livres_a;
 mod relecture_livres_b;
 mod relecture_tva_a;
 mod relecture_tva_b;
+mod robustesse;
 mod tiers;
 mod tva;
