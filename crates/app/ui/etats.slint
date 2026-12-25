@@ -2,6 +2,7 @@
 // annexes. Tableau repris de livres.slint (hauteurs, filets, survol, clavier).
 import { ListView, ScrollView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
+import { SessionApi } from "session.slint";
 import { Page, Pages } from "navigation.slint";
 import { Affichage, Bouton, ChampLigne, Confirmation, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
 
@@ -1069,7 +1070,7 @@ export component PageEtats inherits FocusScope {
                 }
             }
 
-            place := Rectangle {
+            if SessionApi.peut-exporter: place := Rectangle {
                 width: bouton.preferred-width;
 
                 bouton := Bouton {

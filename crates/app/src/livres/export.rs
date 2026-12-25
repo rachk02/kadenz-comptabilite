@@ -13,7 +13,7 @@ use compta_editions::{Edition, Erreur, Livre, excel, pdf, tableur};
 use compta_stockage::{Dossier, JOURNAL_A_NOUVEAUX, Resultat, Utilisateur};
 
 use super::{Choix, Vue};
-use crate::session::Lecteur;
+use crate::session::{Lecteur, Origine};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Format {
@@ -118,6 +118,7 @@ fn preparer(
     choix: &Choix,
     date: NaiveDate,
 ) -> Resultat<Result<Prepare, Erreur>> {
+    dossier.exiger_export(u)?;
     let calendrier = dossier.calendrier(u)?;
     let exercices = calendrier.exercices();
     let Some(dernier) = exercices.len().checked_sub(1) else {
@@ -242,6 +243,7 @@ fn preparer(
 /// l'interface. Rend la phrase à montrer.
 pub(super) fn exporter(
     lecteur: &Lecteur,
+    origine: &Origine,
     choix: Choix,
     format: Format,
     chemin: &std::path::Path,
@@ -261,6 +263,7 @@ pub(super) fn exporter(
     }));
     let prepare = reception.recv().map_err(|_| FERME.to_string())??;
     let octets = prepare.rendre(format).map_err(|e| e.to_string())?;
+    lecteur.exiger_origine(origine)?;
     std::fs::write(chemin, octets)
         .map_err(|e| format!("Le fichier n'a pas pu être écrit : {e}."))?;
     let (numero, titre) = (prepare.numero, prepare.livre.titre.clone());
@@ -293,6 +296,105 @@ mod essais {
     use super::*;
     use compta_editions::Corps;
     use compta_stockage::{Depot, Suivi, demonstration};
+
+    #[test]
+    fn les_livres_ne_sortent_pas_sans_le_droit_d_exporter() {
+        use compta_stockage::{NouvelUtilisateur, Role};
+
+        let racine = std::env::temp_dir().join(format!(
+            "compta essai é droit livres {}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, admin) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let mut comptes = Vec::new();
+        for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+            let nouveau = NouvelUtilisateur {
+                nom_complet: "Compte d'essai".into(),
+                identifiant: identifiant.into(),
+                mot_de_passe: mdp.into(),
+                role,
+            };
+            dossier.creer_utilisateur(&admin, &nouveau).unwrap();
+            comptes.push(dossier.connecter(identifiant, mdp).unwrap());
+        }
+        let date = NaiveDate::from_ymd_opt(2027, 3, 31).unwrap();
+        // Livre-journal, grand-livre, balance, balance des tiers, compte ouvert.
+        for (vue, tiers) in [
+            (Vue::Journal, false),
+            (Vue::GrandLivre, false),
+            (Vue::Balance, false),
+            (Vue::Balance, true),
+            (Vue::Compte, false),
+        ] {
+            let choix = Choix {
+                vue,
+                tiers,
+                exercice: -1,
+                compte: "521".into(),
+                ..Choix::default()
+            };
+            let refus = preparer(&dossier, &comptes[0], &choix, date)
+                .err()
+                .expect("Saisie n'exporte pas")
+                .to_string();
+            assert!(refus.contains("exporter"), "{refus}");
+            preparer(&dossier, &comptes[1], &choix, date)
+                .unwrap()
+                .unwrap();
+        }
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
+    fn rien_n_est_ecrit_si_l_utilisateur_a_change_pendant_la_boite() {
+        use crate::session::Ordre;
+        use compta_stockage::{NouvelUtilisateur, Role};
+
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é origine {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, admin) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let nouveau = NouvelUtilisateur {
+            nom_complet: "Compte d'essai".into(),
+            identifiant: "lecture".into(),
+            mot_de_passe: mdp.into(),
+            role: Role::Consultation,
+        };
+        dossier.creer_utilisateur(&admin, &nouveau).unwrap();
+        let autre = dossier.connecter("lecture", mdp).unwrap();
+        // Pris avant la boîte par l'administrateur ; un autre compte est là après.
+        let avant = Origine::de(&dossier, &admin);
+        let (envoi, reception) = std::sync::mpsc::channel();
+        let fil = std::thread::spawn(move || {
+            for ordre in reception {
+                if let Ordre::Travail(t) = ordre {
+                    let _ = t(Some((&mut dossier, &autre)));
+                }
+            }
+        });
+        let lecteur = Lecteur::new(envoi);
+        let choix = Choix {
+            vue: Vue::Balance,
+            exercice: -1,
+            ..Choix::default()
+        };
+        let chemin = racine.join("balance.csv");
+        let suite = exporter(&lecteur, &avant, choix, Format::Csv, &chemin);
+        let ecrit = chemin.exists();
+        drop(lecteur);
+        fil.join().unwrap();
+        let _ = std::fs::remove_dir_all(racine);
+        assert!(!ecrit, "{suite:?}");
+        assert!(suite.unwrap_err().contains("a changé"));
+    }
 
     #[test]
     fn chaque_vue_s_exporte_dans_les_trois_formats() {
