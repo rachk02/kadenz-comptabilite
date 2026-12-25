@@ -266,14 +266,34 @@ struct Flux {
     a_ventiler: Vec<AVentiler>,
 }
 
-fn ventilation_valide(parts: &[(Rubrique, Montant)], total: Montant) -> Result<bool, ErreurEtat> {
+/// Une écriture de correction en négatif.
+fn correction(e: &EcritureValidee) -> bool {
+    e.lignes().iter().any(|l| l.corrige.is_some())
+}
+
+/// Chaque part va dans le sens du mouvement et leur net l'égale : ni recette
+/// inventée dans un paiement, ni l'inverse. Les montants d'une correction en
+/// négatif sont négatifs.
+fn ventilation_valide(
+    parts: &[(Rubrique, Montant)],
+    total: Montant,
+    correction: bool,
+) -> Result<bool, ErreurEtat> {
     let mut somme = Montant::ZERO;
     for (rubrique, montant) in parts {
-        somme = match rubrique {
-            Rubrique::Ligne(2 | 3) | Rubrique::Hors => somme.plus(*montant)?,
-            Rubrique::Ligne(5..=10) => somme.moins(*montant)?,
+        let effet = match rubrique {
+            Rubrique::Ligne(2 | 3) | Rubrique::Hors => *montant,
+            Rubrique::Ligne(5..=10) => montant.oppose()?,
             Rubrique::Ligne(_) => return Ok(false),
         };
+        let signe_attendu = match rubrique {
+            Rubrique::Ligne(_) => (montant.unites() < 0) == correction,
+            Rubrique::Hors => true,
+        };
+        if effet.unites().signum() != total.unites().signum() || !signe_attendu {
+            return Ok(false);
+        }
+        somme = somme.plus(effet)?;
     }
     Ok(somme == total)
 }
@@ -293,7 +313,7 @@ fn flux(
         };
         let cible = reference(e);
         if let Some(parts) = ventilations.get(&cible)
-            && ventilation_valide(parts, m.total)?
+            && ventilation_valide(parts, m.total, correction(e))?
         {
             for (rubrique, montant) in parts {
                 match rubrique {

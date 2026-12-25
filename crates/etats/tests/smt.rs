@@ -275,3 +275,15 @@ fn a_nouveaux_enregistres_tard_dans_le_report() {
     let j = journal_tresorerie(&[an], &banque, janvier).unwrap();
     assert_eq!(j.report.unites(), 1000);
 }
+
+#[test]
+fn ventilation_a_parts_inventees_refusee() {
+    let n = [e(1, "BQ", 2, &[("6011", 100), ("521", -40), ("4011", -60)])];
+    let cible = smt(&n).a_ventiler[0].ecriture.clone();
+    let parts = vec![
+        (Rubrique::Ligne(2), Montant::new(1000)),
+        (Rubrique::Ligne(5), Montant::new(1040)),
+    ];
+    let s = calculer(&n, None, None, &Ventilations::from([(cible, parts)])).unwrap();
+    assert_eq!(s.a_ventiler.len(), 1);
+}
