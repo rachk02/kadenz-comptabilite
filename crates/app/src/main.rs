@@ -95,6 +95,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 saisie::retenir(&f, &raison);
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
+            if faible.upgrade().is_some_and(|f| import_kadenz::retenir(&f)) {
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
             if faible.upgrade().is_some_and(|f| tiers::retenir(&f)) {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }

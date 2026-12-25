@@ -8,18 +8,17 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde_json::{Value, json};
 
 use crate::audit::journaliser;
 use crate::base;
-use crate::chiffrement::{self, avec_suffixe, dpapi};
+use crate::chiffrement::{self, avec_suffixe, dpapi, ecrire_durablement};
 use crate::comptes::{LONGUEUR_MIN_MOT_DE_PASSE, Utilisateur, exiger};
 use crate::dossier::{Depot, Dossier, identifiant_valide};
 use crate::droits::{Droit, Role};
@@ -31,6 +30,12 @@ use crate::suivi::Suivi;
 pub const AUTOMATIQUES_GARDEES: usize = 10;
 const EXTENSION: &str = "kcs";
 const FICHIER_REGLAGE: &str = "sauvegarde.reglage";
+/// Le plus long fichier écrit dans le dossier des sauvegardes.
+const NOM_LE_PLUS_LONG: &str =
+    "compta-0123456789abcdef-manuelle-20000101-000000-99.kcs.partiel-journal";
+const CHEMIN_MAX: usize = 259;
+/// Ordre réel des sauvegardes automatiques, à côté du réglage.
+const FICHIER_ORDRE: &str = "sauvegarde.ordre";
 const FORMAT_DATE: &str = "%Y%m%d-%H%M%S";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +69,20 @@ pub struct InfoSauvegarde {
     pub date: NaiveDateTime,
     pub genre: Genre,
     pub taille: u64,
+}
+
+fn horodatage() -> String {
+    #[cfg(test)]
+    if let Some(fausse) = crate::essais::date_fausse() {
+        return fausse.into();
+    }
+    Local::now().format(FORMAT_DATE).to_string()
+}
+
+/// Vrai seulement si l'absence est certaine : une erreur d'accès n'autorise
+/// jamais à écraser.
+fn libre(chemin: &Path) -> bool {
+    matches!(chemin.try_exists(), Ok(false))
 }
 
 /// Raison sociale réduite à ce qu'un nom de dossier Windows accepte.
@@ -113,6 +132,8 @@ fn verifier_longueur(mot_de_passe: &str) -> Resultat<()> {
 
 /// Copie par l'API de sauvegarde en ligne, par pas, annulable.
 fn copier(source: &Connection, cible: &mut Connection, suivi: &Suivi<'_>) -> Resultat<()> {
+    #[cfg(test)]
+    crate::essais::limiter(cible);
     let copie = Backup::new(source, cible)?;
     let mut occupe = 0;
     loop {
@@ -150,7 +171,9 @@ fn ecrire_copie(
         // Journal classique : une sauvegarde s'ouvre sans fichiers à côté.
         cible.pragma_update(None, "journal_mode", "DELETE")?;
         cible.close().map_err(|(_, e)| Erreur::Sqlite(e))?;
+        crate::coupure("sauvegarde_avant_renommage");
         fs::rename(&partiel, destination)?;
+        crate::coupure("sauvegarde_apres_renommage");
         Ok(())
     })();
     if ecrit.is_err() {
@@ -191,11 +214,12 @@ fn ouvrir_sauvegarde(chemin: &Path, mot_de_passe: &str) -> Resultat<Connection> 
         )?,
         None => Connection::open_with_flags(chemin, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
     };
-    chiffrement::appliquer_cle(&conn, mot_de_passe).map_err(|_| {
-        refus(
+    chiffrement::appliquer_cle(&conn, mot_de_passe).map_err(|e| match e {
+        Erreur::BaseIndechiffrable => refus(
             "La sauvegarde ne s'ouvre pas : mot de passe incorrect ou fichier endommagé.",
             &[],
-        )
+        ),
+        autre => autre,
     })?;
     Ok(conn)
 }
@@ -216,6 +240,19 @@ fn analyser_nom(nom: &str, identifiant: &str) -> Option<(Genre, NaiveDateTime, u
         suite => suite.strip_prefix('-')?.parse().ok()?,
     };
     Some((genre, date, rang))
+}
+
+/// Copies à moitié écrites d'un arrêt brutal. Celle qu'un autre programme tient
+/// ouverte refuse de partir : elle reste.
+fn retirer_partiels(dossier: &Path, identifiant: &str) {
+    let debut = format!("compta-{identifiant}-");
+    for entree in fs::read_dir(dossier).into_iter().flatten().flatten() {
+        let nom = entree.file_name();
+        let nom = nom.to_string_lossy();
+        if nom.starts_with(&debut) && nom.contains(".kcs.partiel") {
+            let _ = fs::remove_file(entree.path());
+        }
+    }
 }
 
 /// Sauvegardes d'une entreprise, la plus récente d'abord.
@@ -327,6 +364,22 @@ pub struct ApercuRestauration {
     pub pertes: Pertes,
 }
 
+/// Vrai si la base ou sa clé sont perdues pour de bon, et non tenues ou
+/// inaccessibles pour un moment.
+fn abimee(erreur: &Erreur) -> bool {
+    match erreur {
+        Erreur::CleIntrouvable
+        | Erreur::CleAutreCompte
+        | Erreur::CleEndommagee
+        | Erreur::BaseIndechiffrable => true,
+        Erreur::Sqlite(e) => matches!(
+            e.sqlite_error_code(),
+            None | Some(ErrorCode::Unknown | ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+        ),
+        _ => false,
+    }
+}
+
 type Brouillard = (i64, String, String);
 
 fn brouillards(conn: &Connection) -> Resultat<HashSet<Brouillard>> {
@@ -421,6 +474,14 @@ impl Dossier {
                 &[],
             )
         })?;
+        // SQLite n'ouvre pas au-delà de 259 caractères : le dire ici plutôt que
+        // de manquer chaque sauvegarde.
+        if cfg!(windows) && texte.encode_utf16().count() + 1 + NOM_LE_PLUS_LONG.len() > CHEMIN_MAX {
+            return Err(refus(
+                "Le chemin du dossier des sauvegardes est trop long : choisissez un emplacement plus proche de la racine du disque.",
+                &[],
+            ));
+        }
         // Un réglage abîmé se remplace : il n'empêche pas d'en choisir un autre.
         let avant = self.lire_reglage().ok().flatten();
         fs::create_dir_all(&dossier)?;
@@ -429,10 +490,7 @@ impl Dossier {
         let reglage = json!({ "dossier": texte, "mot_de_passe": en_hexa(&protege) });
         let fichier = self.fichier_reglage();
         let provisoire = avec_suffixe(&fichier, ".nouveau");
-        let mut ecrit = fs::File::create(&provisoire)?;
-        ecrit.write_all(reglage.to_string().as_bytes())?;
-        ecrit.sync_all()?;
-        drop(ecrit);
+        ecrire_durablement(&provisoire, reglage.to_string().as_bytes())?;
         fs::rename(&provisoire, &fichier)?;
         journaliser(
             &self.conn,
@@ -449,11 +507,12 @@ impl Dossier {
             return Ok(None);
         };
         fs::create_dir_all(&dossier)?;
+        retirer_partiels(&dossier, &self.identifiant);
         let racine = format!(
             "compta-{}-{}-{}",
             self.identifiant,
             genre.code(),
-            Local::now().format(FORMAT_DATE)
+            horodatage()
         );
         // Deux sauvegardes dans la même seconde : jamais un rang libéré par la
         // rotation, l'ordre des noms reste celui des sauvegardes.
@@ -473,6 +532,69 @@ impl Dossier {
         let chemin = dossier.join(nom);
         ecrire_copie(&self.conn, &chemin, &mot_de_passe, suivi)?;
         Ok(Some(chemin))
+    }
+
+    /// Ne garde que les dernières automatiques, dans l'ordre où elles ont été
+    /// faites : la date du poste peut avoir été fausse.
+    fn tourner(&self, dossier: &Path, faite: &Path) -> Resultat<()> {
+        let autos: Vec<InfoSauvegarde> = liste_sauvegardes(dossier, &self.identifiant)?
+            .into_iter()
+            .filter(|s| s.genre == Genre::Automatique)
+            .collect();
+        // Sans l'ordre, dans le doute, rien ne part.
+        let Ok(ordre) = self.noter_ordre(faite, &autos) else {
+            return Ok(());
+        };
+        let nom = |s: &InfoSauvegarde| s.chemin.file_name()?.to_str().map(String::from);
+        let connues = ordre
+            .iter()
+            .rev()
+            .filter_map(|n| autos.iter().find(|s| nom(s).as_ref() == Some(n)));
+        // D'un autre poste partageant le dossier, ou d'avant le suivi : elle ne
+        // part que datée d'avant toutes les connues.
+        let premiere = connues.clone().map(|s| s.date).min();
+        let inconnues = autos.iter().filter(|s| {
+            nom(s).is_some_and(|n| !ordre.contains(&n)) && premiere.is_some_and(|d| s.date < d)
+        });
+        for ancienne in connues
+            .chain(inconnues)
+            .filter(|s| s.chemin != faite)
+            .skip(AUTOMATIQUES_GARDEES - 1)
+        {
+            // Tenue par un autre programme : elle partira une prochaine fois,
+            // la sauvegarde faite reste réussie.
+            let _ = fs::remove_file(&ancienne.chemin);
+        }
+        Ok(())
+    }
+
+    /// Ajoute `faite` à la fin de l'ordre et oublie les fichiers disparus.
+    fn noter_ordre(&self, faite: &Path, autos: &[InfoSauvegarde]) -> std::io::Result<Vec<String>> {
+        let fichier = self.chemin.with_file_name(FICHIER_ORDRE);
+        // Abîmé, il se réécrit : les lignes illisibles ne nomment aucun fichier.
+        let texte = match fs::read(&fichier) {
+            Ok(octets) => String::from_utf8_lossy(&octets).into_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let presentes: HashSet<&str> = autos
+            .iter()
+            .filter_map(|s| s.chemin.file_name()?.to_str())
+            .collect();
+        let neuve = faite
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let mut ordre: Vec<String> = texte
+            .lines()
+            .filter(|n| *n != neuve && presentes.contains(n))
+            .map(String::from)
+            .collect();
+        ordre.push(neuve.into());
+        let provisoire = avec_suffixe(&fichier, ".nouveau");
+        ecrire_durablement(&provisoire, ordre.join("\n").as_bytes())?;
+        fs::rename(&provisoire, &fichier)?;
+        Ok(ordre)
     }
 
     /// Sauvegarde à la demande, hors de la rotation des automatiques.
@@ -498,14 +620,7 @@ impl Dossier {
         if let Some(faite) = chemin.as_deref()
             && let Some(dossier) = faite.parent()
         {
-            // Celle qu'on vient de faire reste, même si l'horloge a reculé.
-            for ancienne in liste_sauvegardes(dossier, &self.identifiant)?
-                .into_iter()
-                .filter(|s| s.genre == Genre::Automatique && s.chemin != faite)
-                .skip(AUTOMATIQUES_GARDEES - 1)
-            {
-                fs::remove_file(ancienne.chemin)?;
-            }
+            self.tourner(dossier, faite)?;
         }
         Ok(chemin)
     }
@@ -531,7 +646,19 @@ impl Depot {
             return Err(refus("Cette sauvegarde est celle d'un autre dossier.", &[]));
         }
         let chemin = self.chemin_base(&identifiant)?;
-        let pertes = if chemin.is_file() {
+        reparer_echange(&chemin);
+        // Un échange resté inachevé : ne pas annoncer que rien n'est là.
+        if !chemin.try_exists()?
+            && avec_suffixe(&chemin, ".restauration").try_exists()?
+            && avec_suffixe(&chemin, TEMOIN_ECHANGE).try_exists()?
+            && a_une_mise_de_cote(&chemin)
+        {
+            return Err(refus(
+                "Une restauration interrompue n'a pas pu être réparée : fermez les autres programmes, puis recommencez.",
+                &[],
+            ));
+        }
+        let pertes = if chemin.try_exists()? {
             let compter = || -> Resultat<Pertes> {
                 let cle = chiffrement::cle(&chiffrement::chemin_cle(&chemin), false)?;
                 let conn = Connection::open_with_flags(&chemin, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -543,7 +670,12 @@ impl Depot {
                         .count(),
                 })
             };
-            compter().unwrap_or(Pertes::Illisibles)
+            match compter() {
+                Ok(pertes) => pertes,
+                Err(e) if abimee(&e) => Pertes::Illisibles,
+                // Fichier tenu ou inaccessible : ses pertes se compteront.
+                Err(e) => return Err(e),
+            }
         } else {
             Pertes::DossierAbsent
         };
@@ -576,6 +708,14 @@ impl Depot {
         }
         let chemin = self.chemin_base(&identifiant)?;
         fs::create_dir_all(self.repertoire(&identifiant)?)?;
+        // La clé se lit après la réparation, qui peut la changer.
+        // Un échange inachevé se répare d'abord ; un témoin resté d'un échange
+        // achevé ne doit pas servir à la coupure suivante.
+        reparer_echange(&chemin);
+        if matches!(chemin.try_exists(), Ok(true)) || libre(&avec_suffixe(&chemin, ".restauration"))
+        {
+            let _ = fs::remove_file(avec_suffixe(&chemin, TEMOIN_ECHANGE));
+        }
         let fichier_cle = chiffrement::chemin_cle(&chemin);
         let (cle, nouvelle_cle) = match chiffrement::cle(&fichier_cle, false) {
             Ok(cle) => (cle, None),
@@ -586,7 +726,9 @@ impl Depot {
             Err(e) => return Err(e),
         };
         let preparee = avec_suffixe(&chemin, ".restauration");
-        let _ = fs::remove_file(&preparee);
+        for annexe in ["", "-wal", "-shm", "-journal"] {
+            let _ = fs::remove_file(avec_suffixe(&preparee, annexe));
+        }
         // La base courante, si sa clé la lit : on note ce qu'elle perd et on
         // replie son journal WAL pour que le fichier mis de côté soit entier.
         let courante = match nouvelle_cle {
@@ -602,7 +744,9 @@ impl Depot {
             suivi,
         )
         .and_then(|()| echanger(&chemin, &preparee, nouvelle_cle.as_deref()));
-        if echange.is_err() {
+        // Sans base en place, la préparée dit à la réparation que l'échange est
+        // inachevé.
+        if echange.is_err() && matches!(chemin.try_exists(), Ok(true)) {
             let _ = fs::remove_file(&preparee);
         }
         echange.map(|()| identifiant)
@@ -678,43 +822,71 @@ fn preparer(
     conn.close().map_err(|(_, e)| Erreur::Sqlite(e))
 }
 
-/// Après un arrêt entre les renommages de `echanger`, la base manque : la
-/// dernière mise de côté reprend sa place, avec son journal et sa clé.
+/// Suffixe du petit fichier qui, pendant l'échange, nomme la mise de côté.
+const TEMOIN_ECHANGE: &str = ".echange";
+
+/// Après un arrêt entre les renommages de `echanger`, la base manque : la mise
+/// de côté que nomme le témoin reprend sa place, avec son journal et sa clé.
+/// La base préparée n'a alors pas pris la sienne ; sans elle ou sans témoin,
+/// rien ne bouge. Aucun fichier présent n'est écrasé.
 pub(crate) fn reparer_echange(chemin: &Path) {
-    if chemin.exists() {
+    let preparee = avec_suffixe(chemin, ".restauration");
+    if !libre(chemin) || !preparee.is_file() {
         return;
     }
-    let (Some(repertoire), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
+    let temoin = avec_suffixe(chemin, TEMOIN_ECHANGE);
+    let Ok(suffixe) = fs::read_to_string(&temoin) else {
         return;
     };
-    let debut = format!("{}.avant-restauration-", nom.to_string_lossy());
-    let dernier = fs::read_dir(repertoire)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with(&debut) && !n.ends_with("-wal") && !n.ends_with("-shm"))
-        .max();
-    let Some(dernier) = dernier else {
+    let cote = avec_suffixe(chemin, &suffixe);
+    if !suffixe.starts_with(".avant-restauration-") || !cote.is_file() {
         return;
-    };
-    let cote = repertoire.join(&dernier);
-    let suffixe = &dernier[nom.to_string_lossy().len()..];
+    }
     let fichier_cle = chiffrement::chemin_cle(chemin);
     // La clé d'abord, la base en dernier : une reprise interrompue se rejoue.
-    let cle_cote = avec_suffixe(&fichier_cle, suffixe);
-    if cle_cote.exists() && fs::rename(&cle_cote, &fichier_cle).is_err() {
-        return;
+    let cle_cote = avec_suffixe(&fichier_cle, &suffixe);
+    match cle_cote.try_exists() {
+        Ok(false) => {}
+        Ok(true) => {
+            // La clé neuve est rangée à côté, jamais écrasée.
+            if !libre(&fichier_cle) {
+                let ecartee = avec_suffixe(&fichier_cle, &format!(".abandonnee{suffixe}"));
+                if !libre(&ecartee) || fs::rename(&fichier_cle, &ecartee).is_err() {
+                    return;
+                }
+            }
+            if fs::rename(&cle_cote, &fichier_cle).is_err() {
+                return;
+            }
+        }
+        Err(_) => return,
     }
     for annexe in ["-wal", "-shm"] {
         let (de, vers) = (avec_suffixe(&cote, annexe), avec_suffixe(chemin, annexe));
-        if de.exists() && fs::rename(&de, &vers).is_err() {
+        if de.exists() && (!libre(&vers) || fs::rename(&de, &vers).is_err()) {
             return;
         }
     }
     if fs::rename(&cote, chemin).is_ok() {
-        let _ = fs::remove_file(avec_suffixe(chemin, ".restauration"));
+        let _ = fs::remove_file(preparee);
+        let _ = fs::remove_file(temoin);
     }
+}
+
+fn occupe_refuse(chemin: &Path) -> Resultat<()> {
+    if libre(chemin) {
+        return Ok(());
+    }
+    Err(refus(
+        "Restauration interrompue : {} existe encore.",
+        &[&chemin.display()],
+    ))
+}
+
+/// Vrai si le témoin nomme une base mise de côté qui est là.
+fn a_une_mise_de_cote(chemin: &Path) -> bool {
+    fs::read_to_string(avec_suffixe(chemin, TEMOIN_ECHANGE))
+        .is_ok_and(|suffixe| !libre(&avec_suffixe(chemin, &suffixe)))
 }
 
 /// Met la base courante de côté et la préparée à sa place ; un échec remet tout.
@@ -738,24 +910,37 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
     // Un suffixe libre pour tous : rename remplacerait sans prévenir.
     let mut suffixe = racine.clone();
     let mut rang = 2;
-    while deplacements(&suffixe).iter().any(|(_, vers)| vers.exists()) {
+    while deplacements(&suffixe).iter().any(|(_, vers)| !libre(vers)) {
+        if rang > 1_000 {
+            return Err(refus(
+                "Restauration impossible : dossier inaccessible.",
+                &[],
+            ));
+        }
         suffixe = format!("{racine}-{rang}");
         rang += 1;
     }
+    let temoin = avec_suffixe(chemin, TEMOIN_ECHANGE);
+    ecrire_durablement(&temoin, suffixe.as_bytes())?;
     let mut ecartes: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut cle_ecrite = false;
     let echange = (|| -> Resultat<()> {
-        for (fichier, destination) in deplacements(&suffixe) {
-            if fichier.exists() {
+        for (rang, (fichier, destination)) in deplacements(&suffixe).into_iter().enumerate() {
+            if fichier.try_exists()? {
                 fs::rename(&fichier, &destination)?;
                 ecartes.push((fichier, destination));
+                crate::coupure(&format!("echange_{rang}"));
             }
         }
         if let Some(protegee) = nouvelle_cle {
+            occupe_refuse(&fichier_cle)?;
             cle_ecrite = true;
-            fs::write(&fichier_cle, protegee)?;
+            ecrire_durablement(&fichier_cle, protegee)?;
+            crate::coupure("echange_cle");
         }
+        occupe_refuse(chemin)?;
         fs::rename(preparee, chemin)?;
+        crate::coupure("echange_fait");
         Ok(())
     })();
     if let Err(e) = echange {
@@ -765,7 +950,7 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
         }
         let mut restes = Vec::new();
         for (origine, destination) in ecartes.iter().rev() {
-            if fs::rename(destination, origine).is_err() {
+            if !libre(origine) || fs::rename(destination, origine).is_err() {
                 restes.push(destination.display().to_string());
             }
         }
@@ -775,7 +960,9 @@ fn echanger(chemin: &Path, preparee: &Path, nouvelle_cle: Option<&[u8]>) -> Resu
                 &[&e, &restes.join(", ")],
             ));
         }
+        let _ = fs::remove_file(&temoin);
         return Err(e);
     }
+    let _ = fs::remove_file(&temoin);
     Ok(())
 }

@@ -17,7 +17,7 @@ Copies du domaine et de la coque (commit d’origine 8afeb41, chemins sous crate
 | app/ui/polices (Inter, Space Grotesk, licences OFL) | mêmes chemins | tels quels |
 | app/ui/icones/kadenz-icone.svg, kadenz-64.png, compta.ico | mêmes chemins, kadenz.ico | tels quels, provisoires |
 | app/ui/composants.slint | app/ui/composants.slint | polices à part ; licence, droits, serveur, marque et états commerciaux retirés |
-| app/ui/navigation.slint, reglages.slint, fenetre-principale.slint | mêmes chemins | menu comptable, deux rubriques, sans compte ni serveur |
+| app/ui/navigation.slint, reglages.slint, fenetre-principale.slint | mêmes chemins | menu comptable, sans compte ni serveur ; rubriques Entreprise, Codes des journaux, Utilisateurs, Sauvegardes, Navigation et À propos |
 | app/src/theme.rs | app/src/theme.rs | réglage par poste, sans compte |
 | app/src/barre_fenetre.rs | app/src/barre_fenetre.rs, apercu.rs | poignée de fenêtre déplacée ici |
 | app/src/instance.rs, diagnostic.rs, essai_ecran.rs | mêmes chemins | noms et variables propres à ce produit |
@@ -30,7 +30,7 @@ Design de la coque (commit d’origine 8afeb41).
 | Fichier ici | Fichier d’origine | Ce qui a changé |
 | --- | --- | --- |
 | app/ui/icones/menu (tableau-de-bord, parametres, tiers), app/ui/icones/etat/relie.svg | mêmes chemins | tels quels |
-| app/ui/navigation.slint | app/ui/navigation.slint | menu à 13 entrées, onglets par page, pied, zone de défilement élargie |
+| app/ui/navigation.slint | app/ui/navigation.slint | menu à 13 entrées à la reprise (entrée Import de Kadenz ajoutée ensuite, commit 8772e12), onglets par page, pied, zone de défilement élargie |
 | app/ui/composants.slint | app/ui/composants.slint | jetons de taille de texte, d’ombre et de filet, à valeurs égales |
 | app/src/essai_ecran.rs | app/src/essai_ecran.rs | rafales, dessins lents, page de départ, pied fictif |
 
@@ -50,8 +50,32 @@ Premier lancement, connexion et sauvegardes (commit d’origine 8afeb41, chemins
 
 | Fichier ici | Fichier d’origine | Ce qui a changé |
 | --- | --- | --- |
-| ui/accueil.slint | ui/assistant.slint, ui/connexion.slint | licence, taux et restauration retirés ; choix du dossier ajouté |
+| ui/accueil.slint | ui/assistant.slint, ui/connexion.slint | licence, taux et restauration retirés ; choix du dossier ajouté ; restauration ajoutée ensuite (restauration.slint, commit 6055a31) |
 | ui/composants.slint (Apparition, Glissement) | ui/composants.slint | état de départ posé après la première image, écart accepté |
-| ui/reglages.slint (Sauvegardes, Se déconnecter) | ui/sauvegardes.slint, ui/reglages.slint | sans restauration ni tableau |
+| ui/reglages.slint (Sauvegardes, Se déconnecter) | ui/sauvegardes.slint, ui/reglages.slint | sans restauration ni tableau à la reprise ; restauration ajoutée ensuite |
 | src (sauvegarde à la fermeture) | src/sauvegardes.rs | étendue au changement de dossier |
 | icônes entreprise, utilisateurs, sauvegardes, déconnexion | mêmes chemins | tels quels |
+
+## Écrans et fichiers venus ensuite
+
+Comparaison avec la copie de Kadenz au commit 8afeb41 (chemins sous crates/app, sauf mention). « Propre » : écrit pour ce produit, sans fichier d’origine, avec les composants communs.
+
+| Fichier ou élément ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| ui/completion.slint | ui/completion.slint | icône retirée ; Entrée sans proposition passe à la suite ; ouverture au focus seulement sur demande ; liste au-dessus du champ possible ; raccourcis transmis à l’écran ; fonction saisir ; ombre tirée du thème |
+| ui/liste-deroulante.slint | ui/liste-deroulante.slint | identique |
+| Confirmation, dans ui/composants.slint | ui/composants.slint | propriété prudent ajoutée ici : pour un geste sans retour, le clavier commence sur « Revenir » |
+| Menu « Autres actions » (« … ») du brouillard, ui/saisie.slint | ui/factures.slint | même bouton et même largeur (250 px) ; sans animation d’ouverture ni sens de droite à gauche, entrées sans icône, ombre tirée du thème |
+| ui/livres.slint (tableau) | ui/tableau.slint | hauteurs, filets, survol et clavier repris ; lignes servies par tranches, ligne de totaux fixe |
+| ui/restauration.slint | ui/sauvegardes.slint | gestes et mots repris ; liste, mot de passe, confirmation et champ « Parcourir » écrits ici |
+| Boîtes « Parcourir » (rfd) | Cargo.toml | rfd 0.18.0 sans fonctions par défaut, comme Kadenz |
+| ui/tiers.slint (Clients et fournisseurs) | ui/referentiels.slint (Tiers) | champs de la fiche repris (nom, type, adresse, téléphone, localisation, IFU, RCCM, régime d’imposition) ; fiche à droite ; comptes 40 et 41, solde et écritures ajoutés |
+| ui/lettrage.slint (Lettrage et balance âgée) | aucun | propre |
+| ui/banque.slint (Banque) | aucun | propre ; relevé CSV ou Excel |
+| ui/cloture.slint (Clôture) | ui/stock.slint | seuls les onglets suivent Stock ; le reste est propre |
+| ui/tva.slint (TVA) | aucun | propre |
+| ui/import-kadenz.slint et crates/import | aucun | propre ; le format lu est celui de l’export décrit dans docs/reference-kadenz/spec-export-syscohada.md, section 4.8 |
+
+Polices des éditions (crates/editions). Comme l’application, les PDF prennent ABC Diatype à la compilation dans la copie de Kadenz du PC (ou dans KADENZ_POLICES), sinon Inter de app/ui/polices ; aucun fichier ABC Diatype n’est dans le dépôt. La police de secours editions/polices/Inter-Regular.ttf, employée quand la police principale n’a pas tous les caractères d’une ligne, ne vient pas de Kadenz : elle est identique octet pour octet à celle de la bibliothèque cosmic-text 0.19.0 (licence OFL, editions/polices/OFL-Inter.txt).
+
+Les pages États financiers et Tableau de bord sont encore des pages d’attente.

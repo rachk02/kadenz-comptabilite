@@ -123,6 +123,8 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
     let mut rangs: HashMap<(NaiveDate, String, String), usize> = HashMap::new();
     let mut en_tete_lue = false;
     let mut enregistrement = csv::StringRecord::new();
+    // Fins de ligne déjà comptées : le numéro avance sans relire le début.
+    let (mut compte, mut numero) = (0, 1u64);
     loop {
         let debut = lecteur.position().byte() as usize;
         match lecteur.read_record(&mut enregistrement) {
@@ -141,7 +143,13 @@ pub fn lire(octets: &[u8]) -> Result<Vec<PieceCsv>, Refus> {
             .iter()
             .take_while(|&&b| b == b'\r' || b == b'\n')
             .count();
-        let ligne = numero_de_ligne(&corps[..debut + blancs]);
+        let jusque = debut + blancs;
+        numero += corps[compte..jusque]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count() as u64;
+        compte = jusque;
+        let ligne = numero;
         let champs: Vec<&str> = enregistrement.iter().collect();
         if !en_tete_lue {
             if champs != EN_TETE {

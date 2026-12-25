@@ -10,9 +10,10 @@
 //! données.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, ErrorCode};
 
 use crate::erreur::{Erreur, Resultat, refus};
 
@@ -31,7 +32,19 @@ pub fn appliquer_cle(conn: &Connection, cle: &str) -> Resultat<()> {
     conn.pragma_update(None, "cipher", CHIFFRE)?;
     conn.pragma_update(None, "key", cle)?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
-        .map_err(|_| Erreur::BaseIndechiffrable)
+        .map_err(|e| match e.sqlite_error_code() {
+            // Une mauvaise clé seulement : une base occupée par un autre
+            // programme ne doit pas faire conseiller une restauration.
+            Some(ErrorCode::NotADatabase) => Erreur::BaseIndechiffrable,
+            _ => e.into(),
+        })
+}
+
+/// Écrit et force sur le disque : une clé perdue rend la base illisible.
+pub(crate) fn ecrire_durablement(fichier: &Path, octets: &[u8]) -> std::io::Result<()> {
+    let mut ecrit = fs::File::create(fichier)?;
+    ecrit.write_all(octets)?;
+    ecrit.sync_all()
 }
 
 /// Octets tirés de l'aléa du système, en hexadécimal.
@@ -50,7 +63,7 @@ pub fn cle(fichier: &Path, creer: bool) -> Resultat<String> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && creer => {
             let (cle, protegee) = nouvelle_cle()?;
-            fs::write(fichier, protegee)?;
+            ecrire_durablement(fichier, &protegee)?;
             Ok(cle)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Erreur::CleIntrouvable),
