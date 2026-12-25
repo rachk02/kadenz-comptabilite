@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::notes::{self, EN_TABLEAU, NoteEnTableaux};
 use chrono::NaiveDate;
 use compta_domaine::{CodeExercice, CodeJournal, Exercice, Montant, NumeroCompte, Sens};
 use compta_editions::etats::raison;
@@ -110,6 +111,8 @@ pub(crate) struct Contenu {
     /// Messages à lire avant les trois états.
     pub communs: Vec<String>,
     pub peut_saisir: bool,
+    pub tableaux: BTreeMap<String, NoteEnTableaux>,
+    pub sans_objet: BTreeSet<String>,
     pub questions_bilan: Vec<Question>,
     pub questions_flux: Vec<Question>,
     pub notes_bilan: Vec<String>,
@@ -133,6 +136,65 @@ fn objet(dossier: &Dossier, cle: &str) -> Resultat<Map<String, Value>> {
 
 fn cle_repartition(code: &CodeExercice) -> String {
     format!("etats.repartition.{code}")
+}
+
+fn cle_tableaux(code: &CodeExercice) -> String {
+    format!("etats.tableaux.{code}")
+}
+
+/// Garde les cases tapées d'une note ; une case vide se retire.
+pub(crate) fn garder_cases(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    note: &str,
+    cases: &BTreeMap<String, String>,
+) -> Resultat<()> {
+    modifier_tableaux(dossier, u, code, note, |g| {
+        let mut gardees = g
+            .get("cases")
+            .and_then(|c| c.as_object().cloned())
+            .unwrap_or_default();
+        for (cle, texte) in cases {
+            if texte.trim().is_empty() {
+                gardees.remove(cle);
+            } else {
+                gardees.insert(cle.clone(), Value::from(texte.trim()));
+            }
+        }
+        g.insert("cases".into(), Value::Object(gardees));
+    })
+}
+
+/// Marque ou démarque une note « Sans objet » ; les cases saisies restent.
+pub(crate) fn marquer_sans_objet(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    note: &str,
+    sans_objet: bool,
+) -> Resultat<()> {
+    modifier_tableaux(dossier, u, code, note, |g| {
+        g.insert("sans_objet".into(), Value::from(sans_objet));
+    })
+}
+
+fn modifier_tableaux(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    note: &str,
+    modifier: impl FnOnce(&mut Map<String, Value>),
+) -> Resultat<()> {
+    let cle = cle_tableaux(code);
+    let mut notes = objet(dossier, &cle)?;
+    let mut garde = notes
+        .get(note)
+        .and_then(|g| g.as_object().cloned())
+        .unwrap_or_default();
+    modifier(&mut garde);
+    notes.insert(note.into(), Value::Object(garde));
+    dossier.regler_parametre(u, &cle, &Value::Object(notes))
 }
 
 /// Réponses du dossier, pour tous les exercices.
@@ -395,10 +457,41 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         })
         .collect();
 
+    let mut tableaux = BTreeMap::new();
+    let mut sans_objet = BTreeSet::new();
+    let gardes = objet(dossier, &cle_tableaux(&code))?;
+    for note in EN_TABLEAU {
+        let garde = gardes.get(note);
+        if garde.and_then(|g| g["sans_objet"].as_bool()) == Some(true) {
+            sans_objet.insert(note.to_string());
+        }
+        let cases = garde
+            .and_then(|g| g["cases"].as_object())
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect();
+        if let Some(n) = notes::composer(
+            note,
+            &bilan,
+            courants.is_some(),
+            precedents.is_some(),
+            &cases,
+        ) {
+            tableaux.insert(note.to_string(), n);
+        }
+    }
+
     // Ce que le texte officiel ne dit pas et que l'état montre quand même.
     const CHOIX: &str = "Choix du logiciel, non cité par le texte officiel";
     let mut notes_bilan: Vec<String> = tables
-        .places_par_choix(n.keys().map(NumeroCompte::as_str))
+        .places_par_choix(
+            n.keys()
+                .chain(precedents.iter().flat_map(|p| p.keys()))
+                .map(NumeroCompte::as_str)
+                .collect::<BTreeSet<_>>()
+                .into_iter(),
+        )
         .into_iter()
         .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
         .collect();
@@ -494,6 +587,8 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         notes,
         libelles,
         communs,
+        tableaux,
+        sans_objet,
         questions_bilan,
         questions_flux,
         notes_bilan,

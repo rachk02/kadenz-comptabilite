@@ -4,6 +4,7 @@
 
 mod export;
 mod lecture;
+mod notes;
 #[cfg(test)]
 mod relecture;
 
@@ -19,8 +20,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Lecteur, Ordre};
 use crate::{
-    ChampRepartitionUi, CompteEtatUi, EtatsApi, FenetrePrincipale, LigneEtatUi, MouvementUi,
-    NoteUi, QuestionUi,
+    CaseNoteUi, ChampRepartitionUi, CompteEtatUi, EtatsApi, FenetrePrincipale, LigneEtatUi,
+    LigneNoteUi, MouvementUi, NoteUi, QuestionUi, TableauNoteUi,
 };
 use lecture::{Contenu, Detail, Ligne, Note, Onglet, consulter, montant};
 
@@ -47,6 +48,8 @@ struct Ecran {
     montants: BTreeMap<(CodeExercice, String), String>,
     /// Répartition en cours de frappe : (compte, poste) et texte.
     parts: BTreeMap<(String, String), String>,
+    /// Cases de notes tapées et pas enregistrées, par exercice et note.
+    cases: BTreeMap<(CodeExercice, &'static str), BTreeMap<String, String>>,
 }
 
 /// Les questions d'un état, avec les montants en cours de frappe.
@@ -156,7 +159,10 @@ fn non_enregistres(onglet: Onglet) -> String {
                 .brouillons
                 .keys()
                 .filter(|k| k.0 == code)
+                .chain(e.cases.keys().filter(|k| k.0 == code))
                 .map(|k| format!("note {}", k.1))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
                 .collect(),
             Onglet::Flux => e
                 .montants
@@ -204,7 +210,7 @@ fn garder_brouillon(e: &mut Ecran, f: &FenetrePrincipale) {
 
 /// Nombre de textes et de montants tapés et pas enregistrés.
 fn compter(e: &Ecran, f: &FenetrePrincipale) {
-    let nombre = e.brouillons.len() + e.montants.len();
+    let nombre = e.brouillons.len() + e.montants.len() + e.cases.len();
     f.global::<EtatsApi>()
         .set_non_enregistres(i32::try_from(nombre).unwrap_or(i32::MAX));
 }
@@ -369,7 +375,9 @@ fn montrer_notes(e: &mut Ecran, f: &FenetrePrincipale) {
                 numero: n.numero.into(),
                 titre: n.titre.into(),
                 saisie: c.notes.contains_key(n.numero),
-                brouillon: e.brouillons.contains_key(&(code.clone(), n.numero)),
+                sans_objet: c.sans_objet.contains(n.numero),
+                brouillon: e.brouillons.contains_key(&(code.clone(), n.numero))
+                    || e.cases.contains_key(&(code.clone(), n.numero)),
             })
             .collect(),
     ));
@@ -388,7 +396,53 @@ fn choisir_note(e: &mut Ecran, f: &FenetrePrincipale, rang: i32) {
     api.set_note_citations(textes(c.citations(note.numero, &e.notes)));
     let enregistre = c.notes.get(note.numero).cloned().unwrap_or_default();
     let brouillon = e.brouillons.get(&(c.exercice.code().clone(), note.numero));
-    api.set_note_modifiee(brouillon.is_some());
+    let cle = (c.exercice.code().clone(), note.numero);
+    api.set_note_modifiee(brouillon.is_some() || e.cases.contains_key(&cle));
+    let sans_objet = c.sans_objet.contains(note.numero);
+    api.set_note_sans_objet(sans_objet);
+    let en_tableau = c.tableaux.get(note.numero);
+    api.set_note_en_tableau(en_tableau.is_some());
+    api.set_note_avertissements(textes(
+        en_tableau
+            .filter(|_| !sans_objet)
+            .map(|t| t.avertissements.clone())
+            .unwrap_or_default(),
+    ));
+    let tapees = e.cases.get(&cle);
+    api.set_note_tableaux(modele(
+        en_tableau
+            .filter(|_| !sans_objet)
+            .into_iter()
+            .flat_map(|t| &t.tableaux)
+            .map(|t| TableauNoteUi {
+                colonnes: textes(t.colonnes.clone()),
+                lignes: modele(
+                    t.lignes
+                        .iter()
+                        .map(|l| LigneNoteUi {
+                            libelle: l.libelle.as_str().into(),
+                            source: l.source.as_str().into(),
+                            total: l.total,
+                            cases: modele(
+                                l.cases
+                                    .iter()
+                                    .map(|k| CaseNoteUi {
+                                        cle: k.cle.as_str().into(),
+                                        editable: k.editable,
+                                        texte: tapees
+                                            .and_then(|t| t.get(&k.cle))
+                                            .unwrap_or(&k.texte)
+                                            .as_str()
+                                            .into(),
+                                    })
+                                    .collect(),
+                            ),
+                        })
+                        .collect(),
+                ),
+            })
+            .collect(),
+    ));
     api.set_note_texte(brouillon.cloned().unwrap_or(enregistre).into());
     api.set_note_message("".into());
 }
@@ -408,14 +462,55 @@ fn modifier_note(e: &mut Ecran, f: &FenetrePrincipale, texte: &str) {
     } else {
         e.brouillons.remove(&cle);
     }
-    api.set_note_modifiee(modifiee);
+    let modifiee_ou_cases = modifiee
+        || e.cases
+            .contains_key(&(c.exercice.code().clone(), note.numero));
+    api.set_note_modifiee(modifiee_ou_cases);
     api.set_note_message("".into());
     compter(e, f);
     let ui = api.get_notes();
     if let Some(mut n) = ui.row_data(rang) {
-        n.brouillon = modifiee;
+        n.brouillon = modifiee_ou_cases;
         ui.set_row_data(rang, n);
     }
+}
+
+/// Une case tapée reste, enregistrée ou non.
+fn modifier_case(e: &mut Ecran, f: &FenetrePrincipale, cle: String, texte: String) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let rang = usize::try_from(api.get_note_choisie()).unwrap_or(usize::MAX);
+    let Some(numero) = e.notes.get(rang).map(|n| n.numero) else {
+        return;
+    };
+    e.cases
+        .entry((c.exercice.code().clone(), numero))
+        .or_default()
+        .insert(cle, texte);
+    api.set_note_modifiee(true);
+    api.set_note_message("".into());
+    compter(e, f);
+}
+
+fn basculer_sans_objet(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let rang = usize::try_from(api.get_note_choisie()).unwrap_or(usize::MAX);
+    let Some(numero) = e.notes.get(rang).map(|n| n.numero) else {
+        return;
+    };
+    let code = c.exercice.code().clone();
+    let marque = !c.sans_objet.contains(numero);
+    ecrire(
+        e,
+        Box::new(move |d, u| lecture::marquer_sans_objet(d, u, &code, numero, marque)),
+        |e, f, fait| match fait {
+            Ok(()) => afficher(e, f),
+            Err(message) => f
+                .global::<EtatsApi>()
+                .set_note_message(message.as_str().into()),
+        },
+    );
 }
 
 type Modification = Box<dyn FnOnce(&mut Dossier, &Utilisateur) -> Resultat<()> + Send>;
@@ -446,18 +541,32 @@ fn enregistrer_note(e: &mut Ecran, f: &FenetrePrincipale) {
         return;
     };
     let code = c.exercice.code().clone();
-    let Some(texte) = e.brouillons.get(&(code.clone(), numero)).cloned() else {
+    let cle = (code.clone(), numero);
+    let texte = e.brouillons.get(&cle).cloned();
+    let cases = e.cases.get(&cle).cloned().unwrap_or_default();
+    if texte.is_none() && cases.is_empty() {
         return;
-    };
-    let (cle, garde) = ((code.clone(), numero), texte.clone());
+    }
+    let (garde, gardees) = (texte.clone(), cases.clone());
     ecrire(
         e,
-        Box::new(move |d, u| lecture::garder_note(d, u, &code, numero, &garde)),
+        Box::new(move |d, u| {
+            if let Some(garde) = garde {
+                lecture::garder_note(d, u, &code, numero, &garde)?;
+            }
+            if gardees.is_empty() {
+                return Ok(());
+            }
+            lecture::garder_cases(d, u, &code, numero, &gardees)
+        }),
         move |e, f, fait| match fait {
             Ok(()) => {
                 // Retapé entre-temps : le nouveau texte reste à enregistrer.
-                if e.brouillons.get(&cle) == Some(&texte) {
+                if e.brouillons.get(&cle) == texte.as_ref() {
                     e.brouillons.remove(&cle);
+                }
+                if e.cases.get(&cle) == Some(&cases) {
+                    e.cases.remove(&cle);
                 }
                 compter(e, f);
                 afficher(e, f);
@@ -747,6 +856,7 @@ fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
     e.brouillons.clear();
     e.montants.clear();
     e.parts.clear();
+    e.cases.clear();
     compter(e, f);
     api.set_exercices(ModelRc::default());
     api.set_exercice(-1);
@@ -815,6 +925,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
             brouillons: BTreeMap::new(),
             montants: BTreeMap::new(),
             parts: BTreeMap::new(),
+            cases: BTreeMap::new(),
         });
     });
     let api = f.global::<EtatsApi>();
@@ -832,6 +943,10 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     api.on_choisir_note(|rang| avec(|e, f| choisir_note(e, f, rang)));
     api.on_modifier_note(|texte| avec(|e, f| modifier_note(e, f, &texte)));
     api.on_enregistrer_note(|| avec(enregistrer_note));
+    api.on_modifier_case(|cle, texte| {
+        avec(|e, f| modifier_case(e, f, cle.to_string(), texte.to_string()))
+    });
+    api.on_basculer_sans_objet(|| avec(basculer_sans_objet));
     api.on_oublier(|| avec(oublier));
     api.on_repondre(|compte, rang| avec(|e, _| repondre(e, compte.to_string(), rang == 0)));
     api.on_champ_reparti(|compte, reference, texte| {

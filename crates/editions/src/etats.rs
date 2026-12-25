@@ -201,27 +201,66 @@ pub fn flux(debut: chrono::NaiveDate, flux: &Flux, signales: &[Signalement]) -> 
     l
 }
 
-/// Notes : numéro, titre officiel et texte saisi, un paragraphe par ligne.
+/// Un tableau d'une note : en-têtes (libellé puis valeurs) et lignes.
+#[derive(Debug, Clone, Default)]
+pub struct TableauEdite {
+    pub colonnes: Vec<String>,
+    pub lignes: Vec<(String, Vec<Valeur>)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NoteEditee<'a> {
+    pub numero: &'a str,
+    pub titre: &'a str,
+    pub texte: &'a str,
+    pub sans_objet: bool,
+    pub tableaux: Vec<TableauEdite>,
+}
+
+/// Colonnes de valeurs d'un tableau de note, au plus (note 3A).
+const VALEURS: [&str; 7] = ["(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)"];
+
+/// Notes annexes : un titre par note, ses tableaux (chacun précédé du nom de
+/// ses colonnes), puis son texte, un paragraphe par ligne.
 pub fn notes<'a>(
     debut: chrono::NaiveDate,
-    notes: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+    notes: impl IntoIterator<Item = NoteEditee<'a>>,
 ) -> Livre {
-    let mut l = livre(
-        "Notes annexes",
-        debut,
-        vec![
-            colonne("Note", Genre::Texte, 0.0),
-            colonne("Titre", Genre::Texte, 0.4),
-            colonne("Texte saisi", Genre::Texte, 0.6),
-        ],
-    );
-    for (numero, titre, saisi) in notes {
-        let mut paragraphes = saisi.lines();
-        let premier = paragraphes.next().unwrap_or_default();
+    let mut colonnes = vec![
+        colonne("Note", Genre::Texte, 0.0),
+        colonne("Libellé", Genre::Texte, 1.0),
+    ];
+    colonnes.extend(VALEURS.map(|t| colonne(t, Genre::Montant, 0.0)));
+    let largeur = colonnes.len();
+    let mut l = livre("Notes annexes", debut, colonnes);
+    l.paysage = true;
+    for n in notes {
+        let mut titre = intertitre(largeur, n.titre);
+        if let Corps::Detail(cellules) = &mut titre.corps {
+            cellules[0] = texte(n.numero);
+        }
+        l.rangees.push(titre);
+        if n.sans_objet {
+            l.rangees.push(intertitre(largeur, "Sans objet"));
+        }
+        for t in n.tableaux {
+            let legende: Vec<String> = t
+                .colonnes
+                .iter()
+                .skip(1)
+                .enumerate()
+                .map(|(i, c)| format!("({}) {c}", i + 1))
+                .collect();
+            l.rangees.push(intertitre(largeur, &legende.join(" ; ")));
+            for (libelle, valeurs) in t.lignes {
+                let mut cellules = vec![Valeur::Vide, texte(libelle)];
+                cellules.extend(valeurs);
+                cellules.resize(largeur, Valeur::Vide);
+                l.rangees.push(detail(cellules));
+            }
+        }
         l.rangees
-            .push(detail(vec![texte(numero), texte(titre), texte(premier)]));
-        l.rangees
-            .extend(paragraphes.map(|p| detail(vec![Valeur::Vide, Valeur::Vide, texte(p)])));
+            .extend(n.texte.lines().map(|p| intertitre(largeur, p)));
     }
     l
 }

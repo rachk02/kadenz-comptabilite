@@ -7,12 +7,12 @@ use std::sync::mpsc::channel;
 
 use chrono::{Local, NaiveDate};
 use compta_domaine::Monnaie;
-use compta_editions::etats::{self as modeles, Signalement};
+use compta_editions::etats::{self as modeles, NoteEditee, Signalement, TableauEdite};
 use compta_editions::texte::Polices;
-use compta_editions::{Edition, Livre, excel, pdf};
+use compta_editions::{Edition, Livre, Valeur, excel, pdf};
 use compta_stockage::{Dossier, Droit, Utilisateur};
 
-use super::lecture::{Contenu, Lu, Onglet, consulter, liste_des_notes};
+use super::lecture::{Contenu, Lu, Note, Onglet, consulter, lire_montant, liste_des_notes};
 use crate::session::Lecteur;
 
 const FERME: &str = "Le dossier n'est plus ouvert.";
@@ -61,6 +61,44 @@ pub(super) fn nom_propose(onglet: Onglet, exercice: &str, format: Format) -> Str
     format!("{nom}-{exercice}.{}", format.extension())
 }
 
+/// Une note à éditer : son texte, et ses tableaux si elle en a.
+fn note<'a>(c: &'a Contenu, n: &Note) -> NoteEditee<'a> {
+    let sans_objet = c.sans_objet.contains(n.numero);
+    let valeur = |texte: &str| match lire_montant(texte) {
+        Some(Some(m)) => Valeur::Montant(m.unites().into()),
+        Some(None) => Valeur::Vide,
+        None => Valeur::Texte(texte.into()),
+    };
+    NoteEditee {
+        numero: n.numero,
+        titre: n.titre,
+        texte: c.notes.get(n.numero).map_or("", String::as_str),
+        sans_objet,
+        tableaux: c
+            .tableaux
+            .get(n.numero)
+            .filter(|_| !sans_objet)
+            .into_iter()
+            .flat_map(|t| &t.tableaux)
+            .map(|t| TableauEdite {
+                colonnes: t.colonnes.clone(),
+                lignes: t
+                    .lignes
+                    .iter()
+                    .map(|l| {
+                        let libelle = if l.source.is_empty() {
+                            l.libelle.clone()
+                        } else {
+                            format!("{} (comptes {})", l.libelle, l.source)
+                        };
+                        (libelle, l.cases.iter().map(|k| valeur(&k.texte)).collect())
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 /// L'état montré, avec ses messages et ses comptes signalés.
 fn livre(c: &Contenu, onglet: Onglet) -> Livre {
     let debut = c.exercice.debut();
@@ -80,13 +118,7 @@ fn livre(c: &Contenu, onglet: Onglet) -> Livre {
         Onglet::Bilan => modeles::bilan(debut, &c.bilan, &signales),
         Onglet::Resultat => modeles::resultat(debut, &c.resultat, &signales),
         Onglet::Flux => modeles::flux(debut, &c.flux, &signales),
-        Onglet::Notes => modeles::notes(
-            debut,
-            liste_des_notes().iter().map(|n| {
-                let texte = c.notes.get(n.numero).map_or("", String::as_str);
-                (n.numero, n.titre, texte)
-            }),
-        ),
+        Onglet::Notes => modeles::notes(debut, liste_des_notes().iter().map(|n| note(c, n))),
     }
 }
 

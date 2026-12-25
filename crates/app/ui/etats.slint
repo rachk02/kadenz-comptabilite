@@ -34,6 +34,7 @@ export struct NoteUi {
     titre: string,
     saisie: bool,
     brouillon: bool,
+    sans-objet: bool,
 }
 
 export struct ChampRepartitionUi {
@@ -50,7 +51,32 @@ export struct QuestionUi {
     champs: [ChampRepartitionUi],
 }
 
+export struct CaseNoteUi {
+    cle: string,
+    texte: string,
+    editable: bool,
+}
+
+export struct LigneNoteUi {
+    libelle: string,
+    // Comptes dont viennent les montants calculés.
+    source: string,
+    total: bool,
+    cases: [CaseNoteUi],
+}
+
+export struct TableauNoteUi {
+    colonnes: [string],
+    lignes: [LigneNoteUi],
+}
+
 export global EtatsApi {
+    in property <[TableauNoteUi]> note-tableaux;
+    in property <[string]> note-avertissements;
+    in property <bool> note-en-tableau;
+    in property <bool> note-sans-objet;
+    callback modifier-case(string, string);
+    callback basculer-sans-objet();
     in property <[QuestionUi]> bilan-questions;
     in property <[QuestionUi]> flux-questions;
     in property <string> question-erreur;
@@ -655,9 +681,9 @@ component Notes inherits HorizontalLayout {
                         overflow: elide;
                     }
 
-                    if n.brouillon || n.saisie: Text {
+                    if n.brouillon || n.saisie || n.sans-objet: Text {
                         horizontal-alignment: Theme.debut;
-                        text: n.brouillon ? @tr("Non enregistrée") : @tr("Saisie");
+                        text: n.brouillon ? @tr("Non enregistrée") : n.sans-objet ? @tr("Sans objet") : @tr("Saisie");
                         color: Theme.texte-secondaire;
                         font-size: Theme.taille-petite;
                     }
@@ -676,7 +702,91 @@ component Notes inherits HorizontalLayout {
         }
 
         Secondaire {
-            text: @tr("Modèle officiel, page {}. La note n'est pas calculée : son contenu se saisit ici.", EtatsApi.note-page);
+            text: !EtatsApi.note-en-tableau ? @tr("Modèle officiel, page {}. La note n'est pas calculée : son contenu se saisit ici.", EtatsApi.note-page)
+                : EtatsApi.note-sans-objet ? @tr("Modèle officiel, page {}. Note marquée sans objet.", EtatsApi.note-page)
+                : @tr("Modèle officiel, page {}. Les cases encadrées se saisissent ; les autres viennent de la balance, comptes notés sous le libellé.", EtatsApi.note-page);
+        }
+
+        if EtatsApi.note-en-tableau: HorizontalLayout {
+            alignment: start;
+
+            Bouton {
+                text: EtatsApi.note-sans-objet ? @tr("Remplir la note") : @tr("Sans objet");
+                enabled: EtatsApi.lecture-seule == "";
+                clicked => {
+                    EtatsApi.basculer-sans-objet();
+                }
+            }
+        }
+
+        for texte in EtatsApi.note-avertissements: Secondaire {
+            text: texte;
+        }
+
+        if EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet: ScrollView {
+            vertical-stretch: 3;
+
+            VerticalLayout {
+                alignment: start;
+                spacing: 12px;
+
+                for t in EtatsApi.note-tableaux: VerticalLayout {
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+
+                        for titre[i] in t.colonnes: Secondaire {
+                            width: i == 0 ? 220px : 110px;
+                            text: titre;
+                            font-size: Theme.taille-petite;
+                            vertical-alignment: bottom;
+                        }
+                    }
+
+                    for l in t.lignes: HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+
+                        VerticalLayout {
+                            width: 220px;
+                            alignment: center;
+
+                            Text {
+                                text: l.libelle;
+                                horizontal-alignment: Theme.debut;
+                                color: Theme.texte;
+                                font-weight: l.total ? 700 : 400;
+                                wrap: word-wrap;
+                            }
+
+                            if l.source != "": Secondaire {
+                                text: l.source;
+                                font-size: Theme.taille-petite;
+                            }
+                        }
+
+                        for k in l.cases: HorizontalLayout {
+                            width: 110px;
+
+                            if k.editable: ChampLigne {
+                                text: k.texte;
+                                read-only: EtatsApi.lecture-seule != "";
+                                horizontal-alignment: Theme.fin;
+                                edited(texte) => {
+                                    EtatsApi.modifier-case(k.cle, texte);
+                                }
+                            }
+                            if !k.editable: Montant {
+                                text: k.texte;
+                                vertical-alignment: center;
+                                font-weight: l.total ? 700 : 500;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if EtatsApi.note-citations.length > 0: ScrollView {
@@ -697,6 +807,8 @@ component Notes inherits HorizontalLayout {
 
         ZoneTexte {
             vertical-stretch: 1;
+            // Sous un tableau, le commentaire laisse la place aux lignes.
+            max-height: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet ? 72px : 4000px;
             text <=> EtatsApi.note-texte;
             read-only: EtatsApi.lecture-seule != "";
             edited(texte) => {

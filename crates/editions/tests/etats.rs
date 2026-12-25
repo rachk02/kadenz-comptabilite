@@ -145,8 +145,21 @@ fn les_etats_suivent_les_modeles_en_pdf_et_excel() {
     );
     assert_eq!(cellules(&livres[2], "ZC")[3], Valeur::Vide);
 
-    let notes = etats::notes(exercice.debut(), [("3A", "IMMOBILISATION BRUTE", "é\nè")]);
-    assert_eq!(notes.rangees.len(), 2);
+    let notes = etats::notes(
+        exercice.debut(),
+        [etats::NoteEditee {
+            numero: "3A",
+            titre: "IMMOBILISATION BRUTE",
+            texte: "é\nè",
+            tableaux: vec![etats::TableauEdite {
+                colonnes: vec!["Rubriques".into(), "Montant brut à la clôture".into()],
+                lignes: vec![("Matériel de transport".into(), vec![Valeur::Montant(900)])],
+            }],
+            ..etats::NoteEditee::default()
+        }],
+    );
+    // Titre, noms des colonnes, une ligne, deux paragraphes.
+    assert_eq!(notes.rangees.len(), 5);
     assert!(
         !pdf::pdf(&notes, &edition, &Polices::embarquees())
             .unwrap()
