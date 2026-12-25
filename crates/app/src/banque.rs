@@ -46,10 +46,8 @@ fn solde(texte: &str) -> Option<i64> {
 struct Fichier {
     nom: String,
     octets: Arc<Vec<u8>>,
-    /// Ce qui est fixé : réglage retenu du compte, puis réponses de l'utilisateur.
+    /// Le réglage retenu du compte, et les réponses de l'utilisateur.
     choix: Choix,
-    /// Ce qui a été fixé vient du réglage retenu.
-    retenu: bool,
     /// Le relevé admis et le format qui l'a lu.
     admis: Option<(Releve, FormatReleve)>,
     doutes: Vec<Doute>,
@@ -69,8 +67,12 @@ struct Etat {
     /// Rang de la dernière lecture du fichier : les précédentes sont jetées.
     lecture: u64,
     dernier_pointage: Option<i64>,
+    /// Le relevé qui peut se retirer, lu dans le dossier avec l'état.
     dernier_releve: Option<i64>,
+    /// Change quand l'état affiché est à relire.
     tour: u64,
+    /// Change avec le dossier.
+    dossier: u64,
 }
 
 thread_local! {
@@ -127,6 +129,7 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
             envoi: e.envoi.take(),
             tour: e.tour,
             lecture: e.lecture,
+            dossier: e.dossier.wrapping_add(1),
             ..Etat::default()
         };
     });
@@ -210,14 +213,29 @@ fn ligne_ui(e: &Element, choisie: bool) -> LigneSuivi {
 
 type Rapproche = Result<EtatRapprochement, String>;
 
-fn lire_etat(d: &mut Dossier, u: &Utilisateur, c: &NumeroCompte, arrete: NaiveDate) -> Rapproche {
-    d.etat_rapprochement(u, c, arrete)
-        .map_err(|e| e.to_string())
+/// L'état, et à côté le relevé retirable : il reste quand aucun relevé ne
+/// couvre la date d'arrêté.
+type Lu = (Option<i64>, Rapproche);
+
+fn lire_etat(
+    d: &mut Dossier,
+    u: &Utilisateur,
+    c: &NumeroCompte,
+    arrete: NaiveDate,
+) -> Resultat<Lu> {
+    let retirable = d.releve_retirable(u, c)?;
+    let rapproche = d
+        .etat_rapprochement(u, c, arrete)
+        .map_err(|e| e.to_string());
+    Ok((retirable, rapproche))
 }
 
-fn recevoir_etat(f: &FenetrePrincipale, lu: Rapproche) {
+fn recevoir_etat(f: &FenetrePrincipale, (retirable, lu): Lu) {
     let a = api(f);
     a.set_lu(true);
+    etat(|e| e.dernier_releve = retirable);
+    a.set_releve_a_retirer(retirable.is_some());
+    a.set_pointage_a_annuler(etat(|e| e.dernier_pointage.is_some()));
     let r = match lu {
         Ok(r) => r,
         Err(e) => {
@@ -298,7 +316,7 @@ fn actualiser(f: &FenetrePrincipale) {
     });
     travailler(
         envoi(),
-        move |d, u| Ok(lire_etat(d, u, &compte, arrete)),
+        move |d, u| lire_etat(d, u, &compte, arrete),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
@@ -330,32 +348,58 @@ fn ecrire<T: Send + 'static>(
         return;
     }
     a.set_occupe(true);
-    let tour = etat(|e| e.tour);
+    // Le résultat d'une écriture se dit toujours, même si l'écran a relu entre-temps.
+    let (tour, dossier, octets) = etat(|e| {
+        (
+            e.tour,
+            e.dossier,
+            e.fichier.as_ref().map(|x| x.octets.clone()),
+        )
+    });
+    let suivi = compte.clone();
     travailler(
         envoi(),
         move |d, u| {
             let rendu = geste(d, u, &compte)?;
-            Ok((rendu, lire_etat(d, u, &compte, arrete)))
+            Ok((rendu, lire_etat(d, u, &compte, arrete)?))
         },
         move |f, r| {
             api(f).set_occupe(false);
-            if etat(|e| e.tour) != tour {
+            if etat(|e| e.dossier) != dossier {
                 return;
+            }
+            // Un autre compte est affiché : son fichier et son état ne bougent pas.
+            if compte_choisi() != Some(suivi) {
+                return match r {
+                    Ok(_) => dire(f, reussite, false),
+                    Err(e) => dire(f, &e, true),
+                };
             }
             match r {
                 Ok((rendu, lu)) => {
-                    let (pointage, releve) = etat(|e| {
+                    let (perime, meme_fichier) = etat(|e| {
                         e.choisis.clear();
                         apres(e, rendu);
-                        (e.dernier_pointage.is_some(), e.dernier_releve.is_some())
+                        let meme = e
+                            .fichier
+                            .as_ref()
+                            .zip(octets.as_ref())
+                            .is_some_and(|(x, o)| Arc::ptr_eq(&x.octets, o));
+                        (e.tour != tour, meme)
                     });
-                    if reussite == "Relevé importé." {
+                    if reussite == "Relevé importé." && meme_fichier {
+                        etat(|e| {
+                            e.fichier = None;
+                            e.lecture = e.lecture.wrapping_add(1);
+                        });
                         effacer_fichier(f);
                         api(f).set_vue(0);
                     }
-                    api(f).set_pointage_a_annuler(pointage);
-                    api(f).set_releve_a_retirer(releve);
-                    recevoir_etat(f, lu);
+                    if perime {
+                        actualiser(f);
+                    } else {
+                        recevoir_etat(f, lu);
+                    }
                     dire(f, reussite, false);
                 }
                 Err(e) => {
@@ -386,7 +430,7 @@ fn effacer_fichier(f: &FenetrePrincipale) {
 
 /// Les champs d'un choix, pour les retenir par compte de banque.
 fn en_json(format: &FormatReleve) -> serde_json::Value {
-    let c = Choix::de(format);
+    let c = *Choix::de(format).retenu.unwrap_or_default();
     serde_json::json!({
         "separateur": c.separateur, "format_date": c.format_date, "date": c.date,
         "libelle": c.libelle, "reference": c.reference, "debit_credit": c.debit_credit,
@@ -396,7 +440,7 @@ fn en_json(format: &FormatReleve) -> serde_json::Value {
 
 fn de_json(v: &serde_json::Value) -> Choix {
     let texte = |c: &str| v[c].as_str().map(String::from);
-    Choix {
+    let retenu = Choix {
         separateur: v["separateur"].as_u64().and_then(|n| u8::try_from(n).ok()),
         format_date: texte("format_date"),
         date: texte("date"),
@@ -407,6 +451,11 @@ fn de_json(v: &serde_json::Value) -> Choix {
         debit: texte("debit"),
         credit: texte("credit"),
         inverse: v["inverse"].as_bool(),
+        retenu: None,
+    };
+    Choix {
+        retenu: Some(Box::new(retenu)),
+        ..Choix::default()
     }
 }
 
@@ -439,18 +488,14 @@ fn parcourir(f: &FenetrePrincipale) {
     travailler(
         envoi(),
         move |d, _| {
+            // Ce que le réglage retenu vaut pour ce fichier, l'analyse le dit.
             let retenu = d.lecture_releve(&compte)?.map(|v| de_json(&v));
             let nom = chemin
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             Ok(std::fs::read(&chemin)
                 .map_err(|e| format!("Fichier illisible : {e}"))
-                .map(|octets| {
-                    // Le réglage retenu ne vaut que s'il lit encore ce fichier.
-                    let retenu = retenu
-                        .filter(|c| analyser(&octets, c, None).is_ok_and(|a| a.refus.is_none()));
-                    (nom, octets, retenu)
-                }))
+                .map(|octets| (nom, octets, retenu)))
         },
         move |f, r| {
             if etat(|e| e.tour) != tour {
@@ -463,7 +508,6 @@ fn parcourir(f: &FenetrePrincipale) {
                         e.fichier = Some(Fichier {
                             nom,
                             octets: Arc::new(octets),
-                            retenu: retenu.is_some(),
                             choix: retenu.unwrap_or_default(),
                             admis: None,
                             doutes: Vec::new(),
@@ -573,12 +617,13 @@ fn montrer_apercu(f: &FenetrePrincipale, lu: Analyse) {
             false,
         ),
     };
-    let retenu = etat(|e| e.fichier.as_ref().is_some_and(|x| x.retenu));
     a.set_compris(
         format!(
             "{}{source} ; dates {} ; date « {} » ; libellé « {} » ; {montants}.",
-            if retenu {
+            if lu.retenu {
                 "Réglages retenus pour ce compte. "
+            } else if lu.ecarte {
+                "Les colonnes diffèrent du réglage retenu : il n'est pas repris. "
             } else {
                 ""
             },
@@ -664,7 +709,6 @@ fn fixer(f: &FenetrePrincipale, choix: impl FnOnce(&[String]) -> Choix) {
         let fichier = e.fichier.as_mut()?;
         let choix = choix(&fichier.en_tete);
         fichier.choix.completer(&choix);
-        fichier.retenu = false;
         Some(())
     });
     if change.is_some() {
@@ -732,10 +776,7 @@ fn importer(f: &FenetrePrincipale) {
             let _ = d.regler_lecture_releve(u, c, &lecture);
             Ok(id)
         },
-        |e, id| {
-            e.dernier_releve = Some(id);
-            e.fichier = None;
-        },
+        |_, _| {},
     );
 }
 
@@ -888,7 +929,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
             &f,
             "Relevé retiré.",
             move |d, u, _| d.annuler_releve(u, releve),
-            |e, ()| e.dernier_releve = None,
+            |_, ()| {},
         );
     });
     quand!(on_parcourir, |f| { parcourir(&f) });

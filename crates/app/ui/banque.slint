@@ -429,12 +429,14 @@ export component PageBanque inherits Rectangle {
             ListView {
                 vertical-stretch: 1;
                 for l in BanqueApi.apercu: HorizontalLayout {
-                    height: 32px;
                     spacing: 10px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
                     padding-left: 4px;
                     padding-right: 18px;
                     Cellule { width: 84px; text: l.date; }
-                    Cellule { width: 110px; text: l.reference; }
+                    // Entière, sur plusieurs lignes au besoin.
+                    Text { width: 110px; text: l.reference; horizontal-alignment: Theme.debut; vertical-alignment: center; wrap: char-wrap; }
                     // Le libellé passe à la ligne : jamais coupé sans recours.
                     Text { horizontal-stretch: 1; text: l.libelle; horizontal-alignment: Theme.debut; vertical-alignment: center; wrap: word-wrap; }
                     Nombre { text: l.debit; }

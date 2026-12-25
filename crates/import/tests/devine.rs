@@ -47,7 +47,16 @@ fn des_dates_ambigues_ne_s_importent_pas_sans_reponse() {
 #[test]
 fn le_sens_se_verifie_par_les_soldes_et_se_demande_sinon() {
     let texte = "Date;Libellé;Montant\n20/03/2027;Retrait;500\n21/03/2027;Dépôt;-800\n";
+    // Sens déduit inversé : montré tel, mais à confirmer (soldes intervertis ?).
     let a = analyser(texte.as_bytes(), &Choix::default(), soldes(1000, 1300)).unwrap();
+    assert_eq!(a.doutes.len(), 1);
+    assert!(a.releve().is_err());
+    let a = analyser(
+        texte.as_bytes(),
+        &a.doutes[0].reponses[0].1,
+        soldes(1000, 1300),
+    )
+    .unwrap();
     assert_eq!(montants(&a), [-500, 800]);
     assert!(matches!(
         a.format.montant,
@@ -136,4 +145,31 @@ fn somme_nulle_en_debit_credit_et_colonnes_du_meme_nom() {
     let double = "Date;Libellé;Montant;Montant\n20/03/2027;Virement;500;900\n";
     let a = analyser(double.as_bytes(), &Choix::default(), soldes(0, 500)).unwrap();
     assert!(a.releve().is_err());
+}
+
+#[test]
+fn un_reglage_retenu_confirme_par_le_fichier_ne_redemande_rien() {
+    let texte = "Date;Libellé;Montant\n20/03/2027;Retrait;500\n21/03/2027;Dépôt;-800\n";
+    let a = analyser(texte.as_bytes(), &Choix::default(), soldes(1000, 1300)).unwrap();
+    let a = analyser(
+        texte.as_bytes(),
+        &a.doutes[0].reponses[0].1,
+        soldes(1000, 1300),
+    )
+    .unwrap();
+    let mut choix = Choix::de(&a.format);
+    let a = analyser(texte.as_bytes(), &choix, soldes(1000, 1300)).unwrap();
+    assert!(a.retenu && a.doutes.is_empty(), "{:?}", a.doutes);
+    assert!(a.releve().is_ok());
+    // Somme nulle : le réglage ne confirme rien, une réponse explicite lève le doute.
+    let nul = "Date;Libellé;Montant\n20/03/2027;Aller;500\n21/03/2027;Retour;-500\n";
+    let a = analyser(nul.as_bytes(), &choix, soldes(100, 100)).unwrap();
+    assert!(a.releve().is_err());
+    choix.completer(&a.doutes[0].reponses[0].1);
+    let a = analyser(nul.as_bytes(), &choix, soldes(100, 100)).unwrap();
+    assert!(a.releve().is_ok(), "{:?}", a.doutes);
+    // Autres colonnes : le réglage est écarté en entier, et dit.
+    let autre = "Date;Description;Amount\n20/03/2027;Deposit;500\n";
+    let a = analyser(autre.as_bytes(), &choix, soldes(0, 500)).unwrap();
+    assert!(a.ecarte && !a.retenu);
 }

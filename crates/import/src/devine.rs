@@ -23,7 +23,8 @@ const DATES: [(&str, &str); 6] = [
     ("%d.%m.%Y", "JJ.MM.AAAA"),
 ];
 
-/// Ce que l'utilisateur, ou le réglage retenu du compte, a fixé. Le reste se
+/// Ce que l'utilisateur a répondu ou réglé, qui fait autorité ; `retenu`, le
+/// réglage du compte, ne vaut que ce que le fichier confirme. Le reste se
 /// devine. `reference` vide : aucune colonne de référence.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choix {
@@ -38,6 +39,7 @@ pub struct Choix {
     pub debit: Option<String>,
     pub credit: Option<String>,
     pub inverse: Option<bool>,
+    pub retenu: Option<Box<Choix>>,
 }
 
 impl Choix {
@@ -60,8 +62,15 @@ impl Choix {
         );
     }
 
-    /// Le choix qui redonne ce format.
+    /// Le réglage retenu après un import lu avec ce format.
     pub fn de(f: &FormatReleve) -> Choix {
+        Choix {
+            retenu: Some(Box::new(Choix::champs(f))),
+            ..Choix::default()
+        }
+    }
+
+    fn champs(f: &FormatReleve) -> Choix {
         let mut c = Choix {
             separateur: Some(f.separateur),
             format_date: Some(f.format_date.clone()),
@@ -103,6 +112,10 @@ pub struct Analyse {
     /// Pourquoi les lignes ne se lisent pas.
     pub refus: Option<Refus>,
     pub doutes: Vec<Doute>,
+    /// Les colonnes du réglage retenu ont servi.
+    pub retenu: bool,
+    /// Le réglage retenu ne correspond pas à ce fichier : il n'est pas repris.
+    pub ecarte: bool,
     soldes: Option<(Montant, Montant)>,
 }
 
@@ -324,10 +337,13 @@ fn choisir(
     fixer: impl Fn(String) -> Choix,
     doutes: &mut Vec<Doute>,
 ) -> String {
-    if let Some(f) = fixee
-        && t.en_tete.contains(f)
-    {
-        return f.clone();
+    if let Some(f) = fixee {
+        // Absente : vide, donc à choisir dans les réglages.
+        return if t.en_tete.contains(f) {
+            f.clone()
+        } else {
+            String::new()
+        };
     }
     let Some(premiere) = candidates.first() else {
         return String::new();
@@ -354,6 +370,7 @@ pub fn analyser(
     choix: &Choix,
     soldes: Option<(Montant, Montant)>,
 ) -> Result<Analyse, Refus> {
+    let explicite = choix;
     let classeur = est_classeur(octets);
     let mut doutes = Vec::new();
     let (t, separateur) = if classeur {
@@ -364,6 +381,36 @@ pub fn analyser(
         (t, s)
     };
     let c = colonnes(&t.en_tete);
+
+    // Le réglage retenu ne vaut que si toutes ses colonnes sont là.
+    let retenu = explicite.retenu.as_deref();
+    let applique = retenu.filter(|r| {
+        [
+            &r.date,
+            &r.libelle,
+            &r.reference,
+            &r.montant,
+            &r.debit,
+            &r.credit,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|n| n.is_empty() || t.en_tete.contains(n))
+    });
+    let (servi, ecarte) = (applique.is_some(), retenu.is_some() && applique.is_none());
+    // Séparateur, date et sens se relisent toujours sur le fichier.
+    let mut fixe = applique.map_or_else(Choix::default, |r| Choix {
+        date: r.date.clone(),
+        libelle: r.libelle.clone(),
+        reference: r.reference.clone(),
+        debit_credit: r.debit_credit,
+        montant: r.montant.clone(),
+        debit: r.debit.clone(),
+        credit: r.credit.clone(),
+        ..Choix::default()
+    });
+    fixe.completer(explicite);
+    let choix = &fixe;
 
     let mut dates = c.dates.clone();
     if dates.is_empty() {
@@ -397,6 +444,10 @@ pub fn analyser(
                 .collect();
             // Deux formats qui donnent les mêmes dates ne sont pas un doute.
             lisibles.dedup_by(|a, b| a.2 == b.2);
+            // Le format retenu vient en tête, sans lever la question.
+            if let Some(r) = applique.and_then(|r| r.format_date.as_deref()) {
+                lisibles.sort_by_key(|(f, ..)| *f != r);
+            }
             if lisibles.len() > 1 && !t.lignes.is_empty() {
                 doutes.push(Doute {
                     question: "Les dates se lisent de deux façons : comment sont-elles écrites ?"
@@ -475,17 +526,26 @@ pub fn analyser(
         );
         ColonnesMontant::Signe {
             colonne,
-            inverse: choix.inverse.unwrap_or(false),
+            inverse: choix
+                .inverse
+                .or(applique.and_then(|r| r.inverse))
+                .unwrap_or(false),
         }
     };
 
     let existe = |f: &Option<String>| f.as_ref().filter(|n| t.en_tete.contains(n)).cloned();
-    let libelle = existe(&choix.libelle)
-        .or_else(|| c.libelles.first().map(|s| (*s).clone()))
-        .unwrap_or_default();
+    // Une colonne fixée et absente se redemande, sans repli sur une autre.
+    let libelle = match &choix.libelle {
+        Some(_) => existe(&choix.libelle).unwrap_or_default(),
+        None => c
+            .libelles
+            .first()
+            .map_or_else(String::new, |s| (*s).clone()),
+    };
     let reference = match &choix.reference {
         Some(r) if r.is_empty() => None,
-        r => existe(r).or_else(|| c.references.first().map(|s| (*s).clone())),
+        Some(_) => existe(&choix.reference),
+        None => c.references.first().map(|s| (*s).clone()),
     };
     let mut format = FormatReleve {
         separateur,
@@ -524,31 +584,47 @@ pub fn analyser(
         let ecart = i128::from(cloture.unites()) - i128::from(ouverture.unites());
         let (tel_quel, a_l_envers) = (somme == ecart, -somme == ecart);
         match &mut format.montant {
+            // `tel_quel` et `a_l_envers` valent ici pour le sens montré.
             ColonnesMontant::Signe { inverse, .. } if choix.inverse.is_none() => {
-                if a_l_envers && !tel_quel {
+                let retenu = applique.and_then(|r| r.inverse);
+                let question = match (tel_quel, a_l_envers, retenu) {
+                    (true, true, _) => Some(
+                        "Les soldes ne disent pas le sens : un montant positif est-il une entrée ou une sortie ?",
+                    ),
+                    (false, true, _) => Some(
+                        "Les soldes tapés contredisent le sens attendu, ou sont intervertis. Vérifiez-les : un montant positif est-il une entrée ou une sortie ?",
+                    ),
+                    _ => None,
+                };
+                // Sans réglage retenu, l'aperçu montre le sens que donnent les soldes.
+                if a_l_envers && !tel_quel && retenu.is_none() {
                     *inverse = true;
                     for l in &mut lues {
                         l.montant = Montant::new(-l.montant.unites());
                     }
-                } else if tel_quel && a_l_envers {
+                }
+                if let Some(question) = question {
                     let fixer = |i| Choix {
                         inverse: Some(i),
                         ..Choix::default()
                     };
+                    let mut reponses = vec![
+                        ("Positif : une entrée".into(), fixer(false)),
+                        ("Positif : une sortie".into(), fixer(true)),
+                    ];
+                    if *inverse {
+                        reponses.reverse();
+                    }
                     doutes.push(Doute {
-                        question: "Les soldes ne disent pas le sens : un montant positif est-il une entrée ou une sortie ?"
-                            .into(),
-                        reponses: vec![
-                            ("Positif : une entrée".into(), fixer(false)),
-                            ("Positif : une sortie".into(), fixer(true)),
-                        ],
+                        question: question.into(),
+                        reponses,
                     });
                 }
             }
             ColonnesMontant::DebitCredit { debit, credit } if a_l_envers && !tel_quel => {
                 doutes.push(Doute {
                     question:
-                        "Les soldes ne concordent que si les deux colonnes sont lues à l'envers."
+                        "Les soldes ne concordent que si les deux colonnes sont lues à l'envers, ou les soldes sont intervertis : vérifiez-les."
                             .into(),
                     reponses: vec![(
                         format!("« {debit} » : les entrées ; « {credit} » : les sorties"),
@@ -561,7 +637,9 @@ pub fn analyser(
                 });
             }
             ColonnesMontant::DebitCredit { debit, credit }
-                if tel_quel && a_l_envers && (choix.debit.is_none() || choix.credit.is_none()) =>
+                if tel_quel
+                    && a_l_envers
+                    && (explicite.debit.is_none() || explicite.credit.is_none()) =>
             {
                 let fixer = |d: &str, c: &str| {
                     (
@@ -609,6 +687,8 @@ pub fn analyser(
         lignes: lues,
         refus: refus_lecture,
         doutes,
+        retenu: servi,
+        ecarte,
         soldes,
     })
 }

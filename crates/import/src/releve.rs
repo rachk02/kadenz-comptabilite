@@ -16,7 +16,7 @@ use crate::Refus;
 pub enum ColonnesMontant {
     /// Une colonne signée ; `inverse` si la banque note ses crédits en négatif.
     Signe { colonne: String, inverse: bool },
-    /// Deux colonnes, au sens du relevé ; le signe écrit est ignoré.
+    /// Deux colonnes, au sens du relevé ; un montant négatif y est refusé.
     DebitCredit { debit: String, credit: String },
 }
 
@@ -241,11 +241,14 @@ pub(crate) fn lignes(table: &Table, format: &FormatReleve) -> Result<Vec<LigneRe
                 let v = lire(c)?;
                 if *inverse { -v } else { v }
             }
+            // Un signe moins peut rappeler le sens comme l'inverser (contre-passation) :
+            // il ne se devine pas.
             (_, (d, Some(c))) => match (champ(d).is_empty(), champ(c).is_empty()) {
-                (false, true) => -lire(d)?.abs(),
-                (true, false) => lire(c)?.abs(),
+                (false, true) => -positif(lire(d)?, champ(d), ligne)?,
+                (true, false) => positif(lire(c)?, champ(c), ligne)?,
                 (false, false) => {
-                    let (debit, credit) = (lire(d)?.abs(), lire(c)?.abs());
+                    let debit = positif(lire(d)?, champ(d), ligne)?;
+                    let credit = positif(lire(c)?, champ(c), ligne)?;
                     if debit != 0 && credit != 0 {
                         return Err(Refus::a_la_ligne(
                             ligne,
@@ -276,6 +279,17 @@ pub(crate) fn lignes(table: &Table, format: &FormatReleve) -> Result<Vec<LigneRe
         ));
     }
     Ok(lignes)
+}
+
+fn positif(valeur: i64, lue: &str, ligne: u64) -> Result<i64, Refus> {
+    if valeur < 0 {
+        return Err(Refus::a_la_ligne(
+            ligne,
+            "Montant négatif dans une colonne débit ou crédit : « {} ». Le sens ne se devine pas.",
+            &[&lue],
+        ));
+    }
+    Ok(valeur)
 }
 
 /// Le relevé n'est admis que si ouverture et mouvements donnent la clôture.
