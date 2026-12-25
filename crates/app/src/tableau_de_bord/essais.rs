@@ -74,9 +74,10 @@ fn chaque_montant_est_la_somme_de_son_detail() {
         ("Résultat provisoire", "500"),
     ] {
         let c = carte(&v, titre);
-        assert_eq!(c.montant, attendu, "{titre}");
+        assert_eq!(c.montant, format!("{attendu}\u{a0}FCFA"), "{titre}");
         let d = &v.details[usize::try_from(c.id).unwrap()];
-        assert_eq!(montant(Montant::new(somme(d))), d.total);
+        assert_eq!(francs(Montant::new(somme(d))), d.total);
+        assert_eq!(d.ecritures.len(), d.lignes.len());
         assert_eq!(d.total, c.montant);
     }
     assert_eq!(carte(&v, "Résultat provisoire").note, "Bénéfice");
@@ -101,12 +102,15 @@ fn les_comptes_d_attente_se_lisent_un_par_un() {
     assert!(attente[0].texte.ends_with("solde débiteur de 120."));
     assert!(attente[1].texte.ends_with("solde créditeur de 120."));
     let d = &v.details[usize::try_from(attente[1].id).unwrap()];
-    assert_eq!(d.total, "-120");
+    assert_eq!(d.total, "-120\u{a0}FCFA");
     assert_eq!(somme(d), -120);
     // En janvier, rien n'est encore passé par ces comptes.
     let janvier = vue(&e, 1, le(2025, 2, 1));
     assert!(janvier.alertes.is_empty());
-    assert_eq!(carte(&janvier, "Trésorerie").montant, "1\u{a0}000");
+    assert_eq!(
+        carte(&janvier, "Trésorerie").montant,
+        "1\u{a0}000\u{a0}FCFA"
+    );
     assert_eq!(
         carte(&janvier, "Résultat provisoire").periode,
         "Du 01/01/2025 au 31/01/2025"
@@ -152,7 +156,7 @@ fn un_brouillard_se_dit_sans_compter() {
     );
     e.d.enregistrer_brouillon(&e.u, None, &p).unwrap();
     let v = vue(&e, 0, le(2025, 2, 1));
-    assert_eq!(carte(&v, "Trésorerie").montant, "700");
+    assert_eq!(carte(&v, "Trésorerie").montant, "700\u{a0}FCFA");
     assert_eq!(v.alertes[0].code, VERS_BROUILLARD);
     assert!(v.alertes[0].texte.starts_with("1 brouillard "));
 }
@@ -190,7 +194,7 @@ fn un_client_qui_a_tout_paye_ne_laisse_aucune_creance() {
     );
     let v = vue(&e, 0, le(2025, 2, 1));
     assert_eq!(carte(&v, "Créances").montant, "Aucune créance");
-    assert_eq!(carte(&v, "Trésorerie").montant, "1\u{a0}180");
+    assert_eq!(carte(&v, "Trésorerie").montant, "1\u{a0}180\u{a0}FCFA");
 }
 
 #[test]
@@ -245,6 +249,67 @@ fn apres_la_cloture_l_exercice_suivant_est_montre_par_defaut() {
     )
     .unwrap();
     assert_eq!(defaut(&e), 1);
+}
+
+#[test]
+fn la_courbe_suit_la_tresorerie_mois_par_mois() {
+    let e = essai("tdb courbe");
+    // Exercice passé : douze mois, et le dernier point est le montant de la carte.
+    let v = vue(&e, 0, le(2026, 2, 1));
+    assert_eq!(v.tendance.textes.len(), 12);
+    assert_eq!(v.tendance.textes[0], "janvier 2025 : 1\u{a0}000\u{a0}FCFA");
+    assert_eq!(v.tendance.textes[1], "février 2025 : 700\u{a0}FCFA");
+    // Un mois sans écriture ne bouge pas le solde.
+    assert_eq!(v.tendance.textes[2], "mars 2025 : 700\u{a0}FCFA");
+    assert!(
+        v.tendance.textes[11].ends_with(&carte(&v, "Trésorerie").montant),
+        "{}",
+        v.tendance.textes[11]
+    );
+    // Exercice en cours : rien après le mois d'aujourd'hui.
+    assert_eq!(vue(&e, 0, le(2025, 4, 10)).tendance.fin, "avril 2025");
+    assert!(
+        vue(&Essai::temporaire("tdb sans courbe"), 0, le(2025, 2, 1))
+            .tendance
+            .textes
+            .is_empty()
+    );
+}
+
+#[test]
+fn la_mention_de_decouvert_suit_le_signe() {
+    let mut e = essai("tdb decouvert");
+    assert_eq!(carte(&vue(&e, 0, le(2025, 2, 1)), "Trésorerie").note, "");
+    e.passer(
+        "OD",
+        le(2025, 3, 5),
+        &[("601", Debit, 900), ("521", Credit, 900)],
+    );
+    let v = vue(&e, 0, le(2025, 4, 1));
+    let c = carte(&v, "Trésorerie");
+    assert_eq!(c.montant, "-200\u{a0}FCFA");
+    assert_eq!(c.note, "Négative en cas de découvert");
+    assert!(v.tendance.courbe.zero < 1.0);
+}
+
+#[test]
+fn une_reference_ne_se_coupe_qu_apres_un_separateur() {
+    assert_eq!(
+        coupable("VIR-20251231-07"),
+        "VIR-\u{200b}20251231-\u{200b}07"
+    );
+    assert_eq!(coupable("A/B_C"), "A/\u{200b}B_\u{200b}C");
+    assert_eq!(coupable("FAC12"), "FAC12");
+}
+
+#[test]
+fn une_ligne_du_detail_retrouve_son_ecriture() {
+    let e = essai("tdb fiche");
+    let v = vue(&e, 0, le(2025, 2, 1));
+    let d = &v.details[0];
+    let lue = lire_fiche(&e.d, &e.u, &d.ecritures[1]).unwrap().unwrap();
+    assert_eq!(lue.titre, d.lignes[1][1].replacen("OD", "Écriture OD", 1));
+    assert!(lue.total.ends_with("FCFA") && lue.lignes.len() >= 2);
 }
 
 struct Plateforme(Rc<MinimalSoftwareWindow>);
@@ -401,12 +466,54 @@ fn l_ecran_s_ouvre_se_referme_et_s_oublie() {
     api.invoke_ouvrir(0);
     assert!(api.get_detail_ouvert());
     b.image("detail", 1200, 791);
+    // La fiche jouée à la main : le fil de travail n'existe pas ici.
+    let cible = cible(0).expect("ligne sans écriture");
+    montrer_fiche(
+        &b.f,
+        lire_fiche(&e.d, &e.u, &cible).map_err(|e| e.to_string()),
+    );
+    assert!(api.get_fiche_ouverte());
+    b.image("detail-fiche", 1200, 791);
+    b.image("detail-fiche-etroit", 1000, 680);
+    b.echap();
+    assert!(!api.get_fiche_ouverte() && api.get_detail_ouvert());
+    b.image("detail", 1200, 791);
     b.echap();
     assert!(!api.get_detail_ouvert(), "Échap ne ferme pas le détail");
 
+    // Découvert, grands montants et référence longue.
+    let mut p = e.piece(
+        "OD",
+        le(2025, 3, 4),
+        &[
+            ("601", Debit, 2_480_000_000),
+            ("521", Credit, 2_480_000_000),
+        ],
+    );
+    p.reference_piece = "VIR-20251231-07".into();
+    e.d.valider(&e.u, &[p], &compta_stockage::Suivi::default())
+        .unwrap();
+    montrer(&b.f, Some(vue(&e, 0, le(2025, 7, 10))));
+    b.image("decouvert", 1200, 791);
+    b.image("decouvert-etroit", 1000, 680);
+    api.invoke_ouvrir(0);
+    b.image("reference", 1200, 791);
+    for j in 1..=28 {
+        e.passer(
+            "OD",
+            le(2025, 4, j),
+            &[("521", Debit, 1_000_000), ("701", Credit, 1_000_000)],
+        );
+    }
+    montrer(&b.f, Some(vue(&e, 0, le(2025, 7, 10))));
+    api.invoke_ouvrir(0);
+    b.image("detail-long", 1200, 791);
+    b.image("detail-long-etroit", 1000, 680);
+    b.echap();
+
     // Clic sur la première carte, puis Échap : la page a gardé le clavier.
     b.image("retour", 1200, 791);
-    b.clic(400.0, 120.0);
+    b.clic(400.0, 130.0);
     b.image("detail-clic", 1200, 791);
     assert!(api.get_detail_ouvert(), "le clic n'ouvre pas la carte");
     b.echap();
