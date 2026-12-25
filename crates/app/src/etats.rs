@@ -875,6 +875,7 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_bilan_questions(ModelRc::default());
     api.set_flux_questions(ModelRc::default());
     api.set_question_erreur("".into());
+    api.set_volet(0);
     api.set_note_tableaux(ModelRc::default());
     api.set_note_avertissements(ModelRc::default());
     api.set_note_en_tableau(false);

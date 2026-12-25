@@ -80,6 +80,8 @@ export global EtatsApi {
     in property <[QuestionUi]> bilan-questions;
     in property <[QuestionUi]> flux-questions;
     in property <string> question-erreur;
+    // Volet sous le titre : 0 replié, 1 à répartir, 2 comptes signalés.
+    in-out property <int> volet: 0;
     callback repondre(string, int);
     callback champ-reparti(string, string, string);
     callback repartir(string);
@@ -377,16 +379,8 @@ component Questions inherits VerticalLayout {
 component Anomalies inherits VerticalLayout {
     in property <[CompteEtatUi]> comptes;
 
-    spacing: 2px;
-    // Le tableau prend toute la place restante.
-    vertical-stretch: 0;
-
-    Section {
-        text: root.comptes.length == 1 ? @tr("1 compte signalé") : @tr("{} comptes signalés", root.comptes.length);
-    }
-
     ScrollView {
-        height: min(root.comptes.length, 3) * 42px;
+        height: min(root.comptes.length, 5) * 42px;
 
         VerticalLayout {
             alignment: start;
@@ -447,7 +441,53 @@ component Anomalies inherits VerticalLayout {
     }
 }
 
-// Un état : ses messages, son tableau, ses comptes signalés.
+// « À répartir » et « Comptes signalés », repliés pour laisser la hauteur au
+// tableau ; un clic ouvre, un second referme.
+component Volet inherits VerticalLayout {
+    in property <[QuestionUi]> questions;
+    in property <[CompteEtatUi]> anomalies;
+
+    spacing: 8px;
+    vertical-stretch: 0;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        if root.questions.length > 0: Bouton {
+            text: @tr("À répartir ({})", root.questions.length);
+            primary: EtatsApi.volet == 1;
+            clicked => {
+                EtatsApi.volet = EtatsApi.volet == 1 ? 0 : 1;
+            }
+        }
+
+        if root.anomalies.length > 0: Bouton {
+            text: @tr("Comptes signalés ({})", root.anomalies.length);
+            primary: EtatsApi.volet == 2;
+            clicked => {
+                EtatsApi.volet = EtatsApi.volet == 2 ? 0 : 2;
+            }
+        }
+    }
+
+    if EtatsApi.volet == 1 && root.questions.length > 0: Flickable {
+        height: min(corps.preferred-height, 220px);
+        content-height: corps.preferred-height;
+
+        corps := Questions {
+            width: parent.width;
+            alignment: start;
+            questions: root.questions;
+        }
+    }
+
+    if EtatsApi.volet == 2 && root.anomalies.length > 0: Anomalies {
+        comptes: root.anomalies;
+    }
+}
+
+// Un état : ses messages, son volet, son tableau.
 component Etat inherits VerticalLayout {
     in property <int> onglet;
     in property <[ColonneEtat]> colonnes;
@@ -463,6 +503,11 @@ component Etat inherits VerticalLayout {
         text: texte;
     }
 
+    if root.questions.length > 0 || root.anomalies.length > 0: Volet {
+        questions: root.questions;
+        anomalies: root.anomalies;
+    }
+
     Tableau {
         colonnes: root.colonnes;
         lignes: root.lignes;
@@ -470,13 +515,6 @@ component Etat inherits VerticalLayout {
         ouvrir(rang) => {
             EtatsApi.ouvrir(root.onglet, rang);
         }
-    }
-
-    if root.questions.length > 0: Questions {
-        questions: root.questions;
-    }
-    if root.anomalies.length > 0: Anomalies {
-        comptes: root.anomalies;
     }
 }
 
@@ -852,6 +890,7 @@ export component PageEtats inherits FocusScope {
     }
 
     changed onglet => {
+        EtatsApi.volet = 0;
         EtatsApi.fermer-fiche();
     }
 
