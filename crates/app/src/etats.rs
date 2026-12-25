@@ -56,8 +56,17 @@ struct Ecran {
 
 /// Les questions d'un état, avec les montants en cours de frappe.
 fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionUi> {
-    let Some(code) = e.contenu.as_ref().map(|c| c.exercice.code().clone()) else {
+    let Some(contenu) = e.contenu.as_ref() else {
         return ModelRc::default();
+    };
+    let code = contenu.exercice.code().clone();
+    let libelle = |reference: &str| -> SharedString {
+        [&contenu.bilan.actif, &contenu.bilan.passif]
+            .into_iter()
+            .flat_map(|e| &e.postes)
+            .find(|p| p.modele.reference == reference)
+            .map(|p| p.modele.libelle.as_str().into())
+            .unwrap_or_default()
     };
     modele(
         questions
@@ -72,6 +81,7 @@ fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionU
                         .iter()
                         .map(|(r, m)| ChampRepartitionUi {
                             reference: r.as_str().into(),
+                            libelle: libelle(r),
                             texte: e
                                 .parts
                                 .get(&(code.clone(), q.compte.clone(), r.clone()))
@@ -442,6 +452,19 @@ fn choisir_note(e: &mut Ecran, f: &FenetrePrincipale, rang: i32) {
     api.set_note_titre(format!("Note {} : {}", note.numero, note.titre).into());
     api.set_note_page(note.page.into());
     api.set_note_citations(textes(c.citations(note.numero, &e.notes)));
+    let portes = c.montants_cites(note.numero, &e.notes);
+    api.set_note_question(
+        if portes.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "Marquer la note {} sans objet ? Les états portent pourtant un montant : {}.",
+                note.numero,
+                portes.join(" ; ")
+            )
+        }
+        .into(),
+    );
     let enregistre = c.notes.get(note.numero).cloned().unwrap_or_default();
     let brouillon = e.brouillons.get(&(c.exercice.code().clone(), note.numero));
     let cle = (c.exercice.code().clone(), note.numero);
@@ -885,6 +908,7 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_note_avertissements(ModelRc::default());
     api.set_note_en_tableau(false);
     api.set_note_sans_objet(false);
+    api.set_note_question("".into());
     api.set_notes(ModelRc::default());
     api.set_note_titre("".into());
     api.set_note_page("".into());

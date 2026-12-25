@@ -414,8 +414,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         questions_bilan.push(Question {
             compte: compte.as_str().to_string(),
             texte: format!(
-                "Compte {} : {} à répartir entre les postes {}. La source ne donne \
-                 pas la clé.{}",
+                "Compte {} : {}\u{a0}FCFA à répartir entre les postes {}.{}",
                 compte.as_str(),
                 montant(a_repartir),
                 postes.join(", "),
@@ -460,8 +459,8 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         .into_iter()
         .map(|compte| Question {
             texte: format!(
-                "Compte {compte} : la source ne dit pas s'il entre dans les variations \
-                 d'exploitation (FD à l'actif, FE au passif)."
+                "Compte {compte} : entre-t-il dans les variations d'exploitation \
+                 (FD à l'actif, FE au passif) ?"
             ),
             choix: vec!["Exploitation".into(), "Hors exploitation".into()],
             choisi: reponses.get(&compte).map(|oui| usize::from(!oui)),
@@ -1019,6 +1018,24 @@ impl Contenu {
             .map(|p| {
                 format!(
                     "{} {} : {}",
+                    p.modele.reference,
+                    p.modele.libelle,
+                    montant(p.montant)
+                )
+            })
+            .collect()
+    }
+
+    /// Les postes non nuls qui renvoient à la note.
+    pub(crate) fn montants_cites(&self, numero: &str, notes: &[Note]) -> Vec<String> {
+        [&self.bilan.actif, &self.bilan.passif, &self.resultat]
+            .into_iter()
+            .flat_map(|e| &e.postes)
+            .filter(|p| p.montant != Montant::ZERO)
+            .filter(|p| notes_citees(&p.modele.note, notes).contains(&numero))
+            .map(|p| {
+                format!(
+                    "{} {} {}\u{a0}FCFA",
                     p.modele.reference,
                     p.modele.libelle,
                     montant(p.montant)

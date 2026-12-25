@@ -1,4 +1,4 @@
-import { TextEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // Polices : ABC Diatype si ses fichiers sont là à la compilation, sinon Inter
 // (build.rs écrit polices.slint).
@@ -419,9 +419,9 @@ export component ChampLigne inherits Rectangle {
     }
 }
 
-// Zone de saisie de plusieurs lignes : le TextEdit standard dans un cadre aux
+// Zone de saisie de plusieurs lignes : un TextInput qui défile, dans un cadre aux
 // couleurs de Theme, pour que la zone se voie en mode clair comme en mode sombre
-// (voir ChampLigne). Mêmes propriétés que le TextEdit : text, wrap,
+// (voir ChampLigne). Mêmes propriétés que le TextEdit standard : text, wrap,
 // font-family, font-size, read-only, edited.
 export component ZoneTexte inherits Rectangle {
     in-out property <string> text <=> editeur.text;
@@ -434,22 +434,45 @@ export component ZoneTexte inherits Rectangle {
 
     min-height: 60px;
     border-radius: Theme.rayon;
-    border-width: 1px;
-    border-color: editeur.has-focus ? Theme.focus : Theme.contour;
+    // Le focus se voit sur les quatre côtés, comme dans ChampLigne : TextEdit de
+    // std-widgets ne soulignait que le bas.
+    border-width: editeur.has-focus && root.enabled ? 2px : 1px;
+    border-color: editeur.has-focus && root.enabled ? Theme.focus : Theme.contour;
+    animate border-color { duration: Affichage.duree; }
     background: root.enabled ? Theme.champ : Theme.fond-lateral;
+    forward-focus: editeur;
 
-    editeur := TextEdit {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        wrap: root.wrap;
-        read-only: root.read-only;
-        enabled: root.enabled;
-        font-family: root.font-family;
-        font-size: root.font-size;
-        edited(texte) => {
-            root.edited(texte);
+    defile := ScrollView {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 14px;
+        height: parent.height - 16px;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, editeur.preferred-height);
+
+        editeur := TextInput {
+            width: defile.visible-width;
+            height: defile.content-height;
+            single-line: false;
+            wrap: root.wrap;
+            read-only: root.read-only;
+            enabled: root.enabled;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            color: Theme.texte;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.texte-sur-accent;
+            edited => {
+                root.edited(self.text);
+            }
+            // Le curseur reste en vue.
+            cursor-position-changed(p) => {
+                if (p.y + defile.content-y < 0) {
+                    defile.content-y = -p.y;
+                } else if (p.y + 20px + defile.content-y > defile.visible-height) {
+                    defile.content-y = defile.visible-height - p.y - 20px;
+                }
+            }
         }
     }
 }
