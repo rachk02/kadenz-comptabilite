@@ -152,6 +152,8 @@ pub(crate) fn rattacher(
                 "rang": rang,
                 "nom": p.nom,
                 "empreinte": p.empreinte.to_string(),
+                "ajoutee_le": p.ajoutee_le,
+                "ajoutee_par": p.ajoutee_par,
             })),
         )?;
     }
@@ -178,7 +180,10 @@ pub(crate) fn verifier_pieces_jointes(conn: &Connection) -> Resultat<()> {
                  SELECT 1 FROM piece_jointe p
                  WHERE p.id = CAST(a.entite_id AS INTEGER)
                      AND p.ecriture = json_extract(a.apres, '$.rang')
-                     AND lower(hex(p.empreinte)) = json_extract(a.apres, '$.empreinte'))
+                     AND lower(hex(p.empreinte)) = json_extract(a.apres, '$.empreinte')
+                     AND p.nom = json_extract(a.apres, '$.nom')
+                     AND p.ajoutee_le = json_extract(a.apres, '$.ajoutee_le')
+                     AND p.ajoutee_par = json_extract(a.apres, '$.ajoutee_par'))
              UNION ALL
              SELECT p.nom FROM piece_jointe p
              WHERE p.ecriture IS NOT NULL AND NOT EXISTS (

@@ -1141,6 +1141,7 @@ mod relecture_a;
 mod relecture_banque_a;
 mod relecture_cloture_a;
 mod relecture_cloture_b;
+mod relecture_saisie_suite;
 mod relecture_suivi;
 
 mod relecture_livres_a;

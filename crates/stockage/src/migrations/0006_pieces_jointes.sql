@@ -26,10 +26,17 @@ WHEN NEW.ecriture IS NOT NULL OR EXISTS (SELECT 1 FROM piece_jointe WHERE id = N
 BEGIN SELECT RAISE(ABORT, 'une pièce se joint à un brouillard'); END;
 
 -- Le seul changement permis : du brouillard à l'écriture qui vient d'être
--- validée, la pièce restant la même.
+-- validée depuis lui (l'audit de cette validation vient d'être écrit, le
+-- brouillard existe encore), la pièce restant la même.
 CREATE TRIGGER piece_jointe_modification BEFORE UPDATE ON piece_jointe
 WHEN OLD.ecriture IS NOT NULL
     OR NEW.ecriture IS NOT (SELECT rang FROM chaine)
+    OR NOT EXISTS (SELECT 1 FROM brouillon WHERE id = OLD.brouillon)
+    OR NOT EXISTS (
+        SELECT 1 FROM audit
+        WHERE entite = 'brouillon' AND action = 'validation'
+            AND entite_id = CAST(OLD.brouillon AS TEXT)
+            AND json_extract(apres, '$.rang') = NEW.ecriture)
     OR NEW.id IS NOT OLD.id OR NEW.nom IS NOT OLD.nom
     OR NEW.empreinte IS NOT OLD.empreinte OR NEW.contenu IS NOT OLD.contenu
     OR NEW.ajoutee_le IS NOT OLD.ajoutee_le OR NEW.ajoutee_par IS NOT OLD.ajoutee_par
