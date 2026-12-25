@@ -106,6 +106,16 @@ fn dossier_fictif(depot: &Depot) -> (Dossier, Utilisateur) {
     (d, u)
 }
 
+fn clore_2025(d: &mut Dossier, u: &Utilisateur) {
+    let le = jour(2026, 1, 15);
+    for mois in 1..=11 {
+        let ecart = d.ecart_horloge(u, le).unwrap();
+        crate::cloture::clore_mois(d, u, jour(2025, mois, 1), le, ecart).unwrap();
+    }
+    let ecart = d.ecart_horloge(u, le).unwrap();
+    crate::cloture::clore_exercice(d, u, &exercice("2025"), le, ecart, &Suivi::default()).unwrap();
+}
+
 struct Racine(std::path::PathBuf);
 
 impl Racine {
@@ -151,6 +161,12 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
         );
     }
     assert!(c.listes().iter().any(|l| l.0 == "À ventiler (1)"));
+    let suivant = lu(&d, &u, 1).listes();
+    assert!(
+        suivant
+            .iter()
+            .any(|l| l.0 == "À ventiler, exercice précédent (1)")
+    );
 
     let cible = c.smt.a_ventiler[0].ecriture.clone();
     let ecriture = c.ecritures[&cible].clone();
@@ -202,16 +218,13 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
     }
     assert!(garder_ventilation(&mut d, &saisie, &ecriture, &tapes("", "")).is_err());
 
+    // Le renvoi (1) reste sous le bilan.
+    let c = lu(&d, &u, 0);
+    let renvoi = |o| c.messages(o).iter().any(|m| m.starts_with("(1)"));
+    assert!(renvoi(0) && !renvoi(1) && !renvoi(2));
+
     // Clôture de 2025, puis affectation au brouillard, une seule fois.
-    for mois in 1..=11 {
-        let le = jour(2026, 1, 15);
-        let ecart = d.ecart_horloge(&u, le).unwrap();
-        crate::cloture::clore_mois(&mut d, &u, jour(2025, mois, 1), le, ecart).unwrap();
-    }
-    let le = jour(2026, 1, 15);
-    let ecart = d.ecart_horloge(&u, le).unwrap();
-    crate::cloture::clore_exercice(&mut d, &u, &exercice("2025"), le, ecart, &Suivi::default())
-        .unwrap();
+    clore_2025(&mut d, &u);
     let n1 = exercice("2026");
     assert!(crate::cloture::affecter(&mut d, &u, &n1).is_err());
     d.regler_parametre(&u, compta_stockage::ENTREPRISE_INDIVIDUELLE, &true.into())
@@ -226,10 +239,32 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
     );
 }
 
-/// Prépare le dossier des captures dans `COMPTA_BANC_SMT`.
+/// Prépare le dossier des captures dans `COMPTA_BANC_SMT`. Avec
+/// `COMPTA_BANC_SMT_CLOS`, 2025 est ventilé et clos, le réglage « entreprise
+/// individuelle » est mis et les PDF des états sont écrits dans ce dossier.
 #[test]
 #[ignore = "banc des captures"]
 fn banc_des_captures_smt() {
     let racine = std::env::var("COMPTA_BANC_SMT").unwrap();
-    dossier_fictif(&Depot::new(std::path::Path::new(&racine)));
+    let (mut d, u) = dossier_fictif(&Depot::new(std::path::Path::new(&racine)));
+    let Ok(sortie) = std::env::var("COMPTA_BANC_SMT_CLOS") else {
+        return;
+    };
+    let c = lu(&d, &u, 0);
+    let ecriture = c.ecritures[&c.smt.a_ventiler[0].ecriture].clone();
+    let mut tapes = vec![String::new(); RUBRIQUES.len()];
+    tapes[0] = "100 000".into();
+    tapes[7] = "10 000".into();
+    garder_ventilation(&mut d, &u, &ecriture, &tapes).unwrap();
+    std::fs::create_dir_all(&sortie).unwrap();
+    let onglets = [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes];
+    for (i, onglet) in onglets.into_iter().enumerate() {
+        let date = jour(2025, 12, 31);
+        let p = export::preparer(&d, &u, 0, onglet, (None, Some(2)), date).unwrap();
+        let chemin = std::path::Path::new(&sortie).join(format!("{i}.pdf"));
+        std::fs::write(chemin, p.rendre(Format::Pdf).unwrap()).unwrap();
+    }
+    clore_2025(&mut d, &u);
+    d.regler_parametre(&u, compta_stockage::ENTREPRISE_INDIVIDUELLE, &true.into())
+        .unwrap();
 }

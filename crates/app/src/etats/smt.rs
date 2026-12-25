@@ -283,7 +283,13 @@ impl Contenu {
             _ => {}
         }
         if onglet < 3 {
-            textes.extend(smt.mentions.iter().cloned());
+            // Le renvoi (1) des immobilisations n'a de sens que sous le bilan.
+            textes.extend(
+                smt.mentions
+                    .iter()
+                    .filter(|m| onglet == 0 || !m.starts_with("(1)"))
+                    .cloned(),
+            );
         }
         if onglet == 2 {
             textes.push(format!(
@@ -451,11 +457,14 @@ impl Contenu {
     /// Les listes repliées sous le titre, les vides omises.
     pub(crate) fn listes(&self) -> Vec<(String, Vec<Element>)> {
         let smt = &self.smt;
-        let a_ventiler = smt
+        // Celles de l'exercice précédent bloquent la colonne N-1 : liste à part.
+        let (a_ventiler, avant): (Vec<_>, Vec<_>) = smt
             .a_ventiler
             .iter()
-            .map(|a| self.element(&a.ecriture))
-            .collect::<Vec<_>>();
+            .map(|a| &a.ecriture)
+            .partition(|r| r.exercice == *self.exercice.code());
+        let a_ventiler = a_ventiler.into_iter().map(|r| self.element(r)).collect();
+        let avant = avant.into_iter().map(|r| self.element(r)).collect();
         let a_preciser = smt.a_preciser.iter().map(|r| self.element(r)).collect();
         let ventilees = self
             .ventilations
@@ -483,6 +492,7 @@ impl Contenu {
             .collect();
         [
             ("À ventiler", a_ventiler),
+            ("À ventiler, exercice précédent", avant),
             ("À préciser", a_preciser),
             ("Ventilées", ventilees),
             ("Hors résultat", hors),
