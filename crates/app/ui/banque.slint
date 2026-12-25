@@ -1,0 +1,448 @@
+// Rapprochement bancaire : import du relevé CSV ou Excel avec aperçu, pointage, état.
+// L'état est dans BanqueApi et dans banque.rs ; base et fichiers hors de l'interface.
+import { ListView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+import { Bouton, Case, ChampLigne, Confirmation, MessageErreur, Segments, Theme, Titre } from "composants.slint";
+import { ChampCompletion } from "completion.slint";
+import { Cellule, Libelle, LigneSuivi, ListeSuivi, Nombre } from "lettrage.slint";
+
+export struct DouteUi {
+    question: string,
+    reponses: [string],
+}
+
+export global BanqueApi {
+    in-out property <string> compte;
+    in property <[string]> comptes-proposes;
+    in property <bool> compte-choisi;
+    in-out property <int> vue;
+    in property <string> message;
+    in property <bool> erreur;
+    in property <bool> occupe;
+    in property <bool> peut-saisir;
+    in property <string> monnaie;
+
+    // État de rapprochement.
+    in-out property <string> arrete;
+    in property <bool> lu;
+    // Pourquoi il n'y a pas d'état (aucun relevé à cette date).
+    in property <string> sans-etat;
+    in property <string> solde-livres;
+    in property <string> solde-banque;
+    in property <string> ecart;
+    in property <bool> ecart-nul;
+    in property <string> dernier-mouvement;
+    in property <string> anomalie;
+    in property <[LigneSuivi]> lignes;
+    in-out property <int> curseur;
+    in property <string> selection;
+    in property <bool> pointable;
+    // Le dernier geste de cette séance qui peut être repris.
+    in property <bool> pointage-a-annuler;
+    in property <bool> releve-a-retirer;
+
+    // Import. La lecture est devinée ; les rangs montrent ce qui a été compris.
+    in property <string> fichier;
+    in-out property <string> ouverture;
+    in-out property <string> cloture;
+    in property <string> compris;
+    in property <[DouteUi]> doutes;
+    in property <[LigneSuivi]> apercu;
+    in property <string> resume-apercu;
+    in property <bool> importable;
+    // Pourquoi « Importer » reste inactif.
+    in property <string> raison;
+    in property <bool> raison-erreur;
+    in-out property <bool> ajuster;
+    in property <bool> classeur;
+    in property <[string]> entetes;
+    in property <[string]> entetes-reference;
+    in-out property <int> separateur;
+    in-out property <int> format-date;
+    in-out property <int> colonne-date;
+    in-out property <int> colonne-libelle;
+    in-out property <int> colonne-reference;
+    // 0 : une colonne signée ; 1 : débit et crédit.
+    in-out property <int> mode-montant;
+    in-out property <int> colonne-montant;
+    in-out property <int> colonne-debit;
+    in-out property <int> colonne-credit;
+    in-out property <bool> inverse;
+
+    callback ouvrir();
+    callback chercher-compte(string);
+    callback choisir-compte(int);
+    callback quitter-compte();
+    callback actualiser();
+    callback basculer(int);
+    callback decocher();
+    callback pointer();
+    callback depointer(int);
+    callback annuler-pointage();
+    callback retirer-releve();
+    callback parcourir();
+    callback relire();
+    callback regler(int, int);
+    callback repondre(int, int);
+    callback importer();
+}
+
+component Saisi inherits VerticalLayout {
+    in property <string> nom;
+    in-out property <string> texte <=> champ.text;
+    callback modifie();
+    spacing: 3px;
+    Libelle { text: root.nom; }
+    champ := ChampLigne { edited => { root.modifie(); } }
+}
+
+component Colonne inherits VerticalLayout {
+    in property <string> nom;
+    in property <[string]> noms;
+    in-out property <int> rang <=> liste.current-index;
+    callback choisi(int);
+    spacing: 3px;
+    Libelle { text: root.nom; }
+    liste := ListeDeroulante {
+        model: root.noms;
+        selected => { root.choisi(self.current-index); }
+    }
+}
+
+component Montre inherits VerticalLayout {
+    in property <string> nom;
+    in property <string> valeur;
+    in property <color> encre: Theme.texte;
+    spacing: 3px;
+    Libelle { text: root.nom; wrap: no-wrap; }
+    Text {
+        text: root.valeur;
+        color: root.encre;
+        horizontal-alignment: Theme.debut;
+        font-weight: 600;
+    }
+}
+
+export component PageBanque inherits Rectangle {
+    // Demande à confirmer : 1 pointer, 2 dépointer, 3 annuler le dernier
+    // pointage, 4 importer, 5 retirer le dernier relevé.
+    property <int> demande;
+    property <int> rang;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.demande != 0 && Confirmation.accepte) {
+            if (root.demande == 1) { BanqueApi.pointer(); }
+            if (root.demande == 2) { BanqueApi.depointer(root.rang); }
+            if (root.demande == 3) { BanqueApi.annuler-pointage(); }
+            if (root.demande == 4) { BanqueApi.importer(); }
+            if (root.demande == 5) { BanqueApi.retirer-releve(); }
+        }
+        root.demande = 0;
+    }
+
+    function confirmer(demande: int, message: string, bouton: string, danger: bool) {
+        root.demande = demande;
+        Confirmation.demander(message, bouton, danger);
+    }
+
+    init => {
+        BanqueApi.ouvrir();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Titre {
+                horizontal-stretch: 1;
+                text: @tr("Banque");
+            }
+            if BanqueApi.vue == 0 && BanqueApi.pointage-a-annuler: Bouton {
+                text: @tr("Annuler le dernier pointage");
+                enabled: !BanqueApi.occupe;
+                clicked => {
+                    root.confirmer(3, @tr("Annuler le dernier pointage ? Ses lignes redeviennent en suspens."), @tr("Dépointer"), true);
+                }
+            }
+            if BanqueApi.vue == 0: Bouton {
+                primary: true;
+                text: @tr("Pointer");
+                enabled: BanqueApi.pointable && BanqueApi.peut-saisir && !BanqueApi.occupe;
+                clicked => {
+                    root.confirmer(1, @tr("Pointer les lignes choisies ? Les écritures ne changent pas, et le pointage pourra être défait."), @tr("Pointer"), false);
+                }
+            }
+            if BanqueApi.vue == 1 && BanqueApi.releve-a-retirer: Bouton {
+                text: @tr("Retirer le dernier relevé");
+                enabled: !BanqueApi.occupe;
+                clicked => {
+                    root.confirmer(5, @tr("Retirer le dernier relevé importé ? Ses lignes quittent le rapprochement."), @tr("Retirer"), true);
+                }
+            }
+            if BanqueApi.vue == 1: Bouton {
+                text: @tr("Parcourir");
+                enabled: BanqueApi.compte-choisi && !BanqueApi.occupe;
+                clicked => { BanqueApi.parcourir(); }
+            }
+            if BanqueApi.vue == 1: Bouton {
+                primary: true;
+                text: @tr("Importer");
+                enabled: BanqueApi.importable && BanqueApi.apercu.length > 0 && BanqueApi.peut-saisir && !BanqueApi.occupe;
+                clicked => {
+                    root.confirmer(4, @tr("Importer ce relevé ? {} : {}", BanqueApi.fichier, BanqueApi.resume-apercu), @tr("Importer"), false);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Segments {
+                model: [@tr("Rapprochement"), @tr("Importer un relevé")];
+                current-index <=> BanqueApi.vue;
+                selected(r) => {
+                    if (r == 0) { BanqueApi.actualiser(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            z: 20;
+            spacing: 8px;
+            alignment: start;
+            Libelle { text: @tr("Compte de trésorerie"); wrap: no-wrap; }
+            ChampCompletion {
+                width: 360px;
+                texte <=> BanqueApi.compte;
+                propositions: BanqueApi.comptes-proposes;
+                aucun-resultat: @tr("Aucun compte de classe 5 ne correspond.");
+                chercher(t) => { BanqueApi.chercher-compte(t); }
+                choisir(r) => { BanqueApi.choisir-compte(r); }
+                quitter => { BanqueApi.quitter-compte(); }
+            }
+            if BanqueApi.vue == 0: Libelle { text: @tr("Arrêté au"); wrap: no-wrap; }
+            if BanqueApi.vue == 0: ChampLigne {
+                width: 120px;
+                text <=> BanqueApi.arrete;
+                placeholder-text: @tr("JJ/MM/AAAA");
+                accepted => { BanqueApi.actualiser(); }
+            }
+        }
+
+        // Place réservée : rien ne bouge sous la souris quand le message arrive.
+        Text {
+            text: BanqueApi.message;
+            color: BanqueApi.erreur ? Theme.erreur : Theme.texte;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+        if !BanqueApi.peut-saisir && BanqueApi.compte-choisi: Libelle {
+            text: @tr("Votre compte consulte seulement : il n'importe ni ne pointe.");
+        }
+
+        if BanqueApi.vue == 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            if !BanqueApi.compte-choisi || !BanqueApi.lu || BanqueApi.sans-etat != "": VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 10px;
+                Libelle {
+                    horizontal-alignment: center;
+                    text: !BanqueApi.compte-choisi ? @tr("Choisissez un compte de trésorerie.")
+                        : !BanqueApi.lu ? @tr("Lecture du rapprochement...")
+                        : BanqueApi.sans-etat;
+                }
+                if BanqueApi.compte-choisi && BanqueApi.lu: HorizontalLayout {
+                    alignment: center;
+                    Bouton {
+                        text: @tr("Importer un relevé");
+                        clicked => { BanqueApi.vue = 1; }
+                    }
+                }
+            }
+
+            if BanqueApi.compte-choisi && BanqueApi.lu && BanqueApi.sans-etat == "": VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 24px;
+                    alignment: start;
+                    Montre { nom: @tr("Solde des livres ({})", BanqueApi.monnaie); valeur: BanqueApi.solde-livres; }
+                    Montre { nom: @tr("Solde de la banque ({})", BanqueApi.monnaie); valeur: BanqueApi.solde-banque; }
+                    Montre { nom: @tr("Écart inexpliqué ({})", BanqueApi.monnaie); valeur: BanqueApi.ecart; encre: BanqueApi.ecart-nul ? Theme.texte : Theme.erreur; }
+                    Montre { nom: @tr("Dernier mouvement de la banque"); valeur: BanqueApi.dernier-mouvement; }
+                }
+                if BanqueApi.anomalie != "": MessageErreur { text: BanqueApi.anomalie; wrap: word-wrap; }
+                Libelle {
+                    text: BanqueApi.lignes.length == 0 ? @tr("Rien en suspens : les livres et le relevé concordent.")
+                        : BanqueApi.selection != "" ? BanqueApi.selection
+                        : @tr("Cochez les lignes des livres et du relevé qui se répondent (flèches et espace).");
+                }
+                ListeSuivi {
+                    vertical-stretch: 1;
+                    lignes: BanqueApi.lignes;
+                    monnaie: BanqueApi.monnaie;
+                    entree: @tr("Entrées ({})", BanqueApi.monnaie);
+                    sortie: @tr("Sorties ({})", BanqueApi.monnaie);
+                    geste: @tr("Dépointer");
+                    peut-defaire: BanqueApi.peut-saisir && !BanqueApi.occupe;
+                    curseur <=> BanqueApi.curseur;
+                    basculer(r) => { BanqueApi.basculer(r); }
+                    decocher => { BanqueApi.decocher(); }
+                    defaire(r) => {
+                        root.rang = r;
+                        root.confirmer(2, @tr("Défaire ce pointage ? Ses lignes redeviennent en suspens."), @tr("Dépointer"), true);
+                    }
+                }
+            }
+        }
+
+        if BanqueApi.vue == 1 && BanqueApi.fichier == "": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Libelle {
+                horizontal-alignment: center;
+                text: !BanqueApi.compte-choisi ? @tr("Choisissez un compte de trésorerie.")
+                    : @tr("Choisissez le relevé de la banque, CSV ou Excel. Rien n'est écrit avant « Importer ».");
+            }
+        }
+
+        if BanqueApi.vue == 1 && BanqueApi.fichier != "": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Saisi { width: 220px; nom: @tr("Solde d'ouverture ({})", BanqueApi.monnaie); texte <=> BanqueApi.ouverture; modifie => { BanqueApi.relire(); } }
+                Saisi { width: 220px; nom: @tr("Solde de clôture ({})", BanqueApi.monnaie); texte <=> BanqueApi.cloture; modifie => { BanqueApi.relire(); } }
+                VerticalLayout {
+                    alignment: end;
+                    Bouton {
+                        discret: true;
+                        text: BanqueApi.ajuster ? @tr("Replier la lecture") : @tr("Ajuster la lecture");
+                        clicked => { BanqueApi.ajuster = !BanqueApi.ajuster; }
+                    }
+                }
+            }
+            Text {
+                text: BanqueApi.fichier + ". " + BanqueApi.compris;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            for d[i] in BanqueApi.doutes: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: d.question;
+                    font-weight: 600;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for r[j] in d.reponses: Bouton {
+                        text: r;
+                        clicked => { BanqueApi.repondre(i, j); }
+                    }
+                }
+            }
+
+            if BanqueApi.ajuster: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    if !BanqueApi.classeur: Libelle { text: @tr("Séparateur"); wrap: no-wrap; }
+                    if !BanqueApi.classeur: Segments {
+                        model: [";", ",", @tr("Tabulation")];
+                        current-index <=> BanqueApi.separateur;
+                        selected(r) => { BanqueApi.regler(0, r); }
+                    }
+                    Libelle { text: @tr("Dates"); wrap: no-wrap; }
+                    ListeDeroulante {
+                        width: 180px;
+                        model: [@tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ"), @tr("JJ-MM-AAAA"), @tr("MM-JJ-AAAA"), @tr("JJ.MM.AAAA")];
+                        current-index <=> BanqueApi.format-date;
+                        selected => { BanqueApi.regler(1, self.current-index); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Colonne { nom: @tr("Colonne de la date"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-date; choisi(r) => { BanqueApi.regler(2, r); } }
+                    Colonne { nom: @tr("Colonne du libellé"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-libelle; choisi(r) => { BanqueApi.regler(3, r); } }
+                    Colonne { nom: @tr("Colonne de la référence"); noms: BanqueApi.entetes-reference; rang <=> BanqueApi.colonne-reference; choisi(r) => { BanqueApi.regler(4, r); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: end;
+                        Segments {
+                            model: [@tr("Montant signé"), @tr("Débit et crédit")];
+                            current-index <=> BanqueApi.mode-montant;
+                            selected(r) => { BanqueApi.regler(5, r); }
+                        }
+                    }
+                    if BanqueApi.mode-montant == 0: Colonne { nom: @tr("Colonne du montant"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-montant; choisi(r) => { BanqueApi.regler(6, r); } }
+                    if BanqueApi.mode-montant == 0: VerticalLayout {
+                        alignment: end;
+                        padding-bottom: 5px;
+                        HorizontalLayout {
+                            alignment: start;
+                            Case {
+                                text: @tr("Crédits notés en négatif");
+                                checked: BanqueApi.inverse;
+                                // La case a déjà basculé.
+                                toggled => { BanqueApi.regler(9, self.checked ? 1 : 0); }
+                            }
+                        }
+                    }
+                    if BanqueApi.mode-montant == 1: Colonne { nom: @tr("Colonne du débit (sorties)"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-debit; choisi(r) => { BanqueApi.regler(7, r); } }
+                    if BanqueApi.mode-montant == 1: Colonne { nom: @tr("Colonne du crédit (entrées)"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-credit; choisi(r) => { BanqueApi.regler(8, r); } }
+                }
+            }
+
+            if BanqueApi.raison != "": Text {
+                text: BanqueApi.raison;
+                color: BanqueApi.raison-erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            Libelle { text: BanqueApi.resume-apercu; }
+            HorizontalLayout {
+                spacing: 10px;
+                padding-left: 4px;
+                padding-right: 18px;
+                Libelle { width: 84px; text: @tr("Date"); }
+                Libelle { width: 110px; text: @tr("Référence"); }
+                Libelle { horizontal-stretch: 1; text: @tr("Libellé"); }
+                Libelle { width: 110px; text: @tr("Entrées ({})", BanqueApi.monnaie); horizontal-alignment: Theme.fin; }
+                Libelle { width: 110px; text: @tr("Sorties ({})", BanqueApi.monnaie); horizontal-alignment: Theme.fin; }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for l in BanqueApi.apercu: HorizontalLayout {
+                    spacing: 10px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    padding-left: 4px;
+                    padding-right: 18px;
+                    Cellule { width: 84px; text: l.date; }
+                    // Entière, sur plusieurs lignes au besoin.
+                    Text { width: 110px; text: l.reference; horizontal-alignment: Theme.debut; vertical-alignment: center; wrap: char-wrap; }
+                    // Le libellé passe à la ligne : jamais coupé sans recours.
+                    Text { horizontal-stretch: 1; text: l.libelle; horizontal-alignment: Theme.debut; vertical-alignment: center; wrap: word-wrap; }
+                    Nombre { text: l.debit; }
+                    Nombre { text: l.credit; }
+                }
+            }
+        }
+    }
+}

@@ -190,7 +190,7 @@ fn premier_exercice_borne_meme_ajoute_apres_coup() {
     assert!(creer(2017).is_err());
 }
 
-/// Une base au schéma 2 qui porte déjà des écritures monte au schéma 3.
+/// Une base au schéma 2 qui porte déjà des écritures monte au dernier schéma.
 #[test]
 fn base_du_schema_2_avec_ecritures() {
     let mut e = Essai::neuf();
@@ -199,7 +199,8 @@ fn base_du_schema_2_avec_ecritures() {
     e.dossier
         .conn
         .execute_batch(
-            "DROP TABLE pointage_element; DROP TABLE pointage; DROP TABLE releve_ligne;
+            "DROP TABLE tiers_compte; DROP TABLE tiers;
+             DROP TABLE pointage_element; DROP TABLE pointage; DROP TABLE releve_ligne;
              DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage;
              PRAGMA user_version = 2;",
         )

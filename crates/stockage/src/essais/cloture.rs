@@ -195,11 +195,26 @@ fn controles_listes_et_refus() {
     }
     let refus = cloturer(&mut e, 2027).unwrap_err().to_string();
     assert!(refus.starts_with("Clôture refusée."), "{refus}");
+    let natures: Vec<_> = e
+        .dossier
+        .controles_cloture_exercice(&e.admin, &code(2027), aujourd_hui())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.nature)
+        .collect();
+    for attendue in [
+        crate::Nature::MoisOuverts,
+        crate::Nature::Brouillards,
+        crate::Nature::ExerciceSuivant,
+    ] {
+        assert!(natures.contains(&attendue), "{attendue:?} : {natures:?}");
+    }
     let mensuels = e
         .dossier
         .controles_cloture_mensuelle(&e.admin, le(2027, 1, 20))
         .unwrap();
     assert!(mensuels[0].message.contains("pas terminée"), "{mensuels:?}");
+    assert_eq!(mensuels[0].nature, crate::Nature::PeriodeNonTerminee);
 
     e.dossier.supprimer_brouillon(&e.admin, id).unwrap();
     e.dossier
@@ -657,4 +672,28 @@ fn relecture_un_a_nouveau_enregistre_apres_coup_reste_visible_dans_le_compte() {
     let lignes = e.dossier.grand_livre(&e.admin, &filtre, 0, 100).unwrap();
     assert_eq!(ouvertures.ouverture.credit, Montant::new(50_000));
     assert!(lignes.total > 0, "solde à la balance, compte vide");
+}
+
+#[test]
+fn seconde_report_annonce_possible_mais_refuse() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    e.dossier.clore_exercice(&e.admin, aujourd_hui()).unwrap();
+    e.brute()
+        .execute_batch("DROP TRIGGER ligne_modification; UPDATE ligne SET montant = 900")
+        .unwrap();
+    let annonces = e
+        .dossier
+        .controles_report_a_nouveaux(&e.admin, &code(2027))
+        .unwrap();
+    let refus = e
+        .dossier
+        .reporter_a_nouveaux(&e.admin, &code(2027), &Suivi::default())
+        .unwrap_err();
+    assert!(
+        annonces.iter().any(|c| c.bloquant),
+        "aucun bloquant annoncé {annonces:?}, refus réel : {refus}"
+    );
 }

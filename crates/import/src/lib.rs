@@ -3,10 +3,12 @@
 //! stricte, correspondance des journaux, comptes et tiers, aperçu puis
 //! écriture.
 
+mod devine;
 mod dossier;
 mod lecture;
 mod releve;
 
+pub use devine::{Analyse, Choix, Doute, analyser};
 pub use dossier::{Apercu, Correspondances, PieceApercue, apercu, importer};
 pub use lecture::{ClePiece, LigneCsv, PieceCsv, lire};
 pub use releve::{ColonnesMontant, FormatReleve, lire_releve};

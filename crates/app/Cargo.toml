@@ -10,6 +10,7 @@ chrono.workspace = true
 compta-domaine.workspace = true
 compta-editions.workspace = true
 compta-etats.workspace = true
+compta-import.workspace = true
 compta-plan.workspace = true
 compta-stockage.workspace = true
 rfd.workspace = true

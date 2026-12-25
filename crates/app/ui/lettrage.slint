@@ -1,0 +1,466 @@
+// Lettrage des comptes de tiers et balance âgée. L'état est dans LettrageApi et
+// dans lettrage.rs ; la base se lit et s'écrit hors de l'interface.
+import { ListView } from "std-widgets.slint";
+import { Bouton, Case, ChampLigne, Confirmation, MessageErreur, Segments, Theme, Titre } from "composants.slint";
+import { ChampCompletion } from "completion.slint";
+
+export struct LigneSuivi {
+    // Non vide : la ligne est un intertitre.
+    titre: string,
+    date: string,
+    reference: string,
+    libelle: string,
+    debit: string,
+    credit: string,
+    // Numéro du lettrage, ou état du pointage.
+    marque: string,
+    choisie: bool,
+    cochable: bool,
+    defaisable: bool,
+    // Rang du lettrage proposé, à partir de 1 ; 0 sinon.
+    proposition: int,
+}
+
+export struct LigneAgeeUi {
+    compte: string,
+    intitule: string,
+    tranches: [string],
+    total: string,
+    anomalie: string,
+}
+
+export global LettrageApi {
+    in-out property <string> compte;
+    in property <[string]> comptes-proposes;
+    in property <bool> compte-choisi;
+    in-out property <int> vue;
+    in property <[LigneSuivi]> lignes;
+    in-out property <int> curseur;
+    in property <int> propositions;
+    // 0 non lettrées, 1 lettrées, 2 toutes.
+    in-out property <int> filtre: 2;
+    in property <string> ambigues;
+    in property <int> choisies;
+    in property <string> selection;
+    in property <bool> soldee;
+    in property <bool> peut-saisir;
+    in property <string> message;
+    in property <bool> erreur;
+    in property <bool> occupe;
+    in property <bool> lu;
+    in property <string> monnaie;
+
+    // Balance âgée : 0 clients (41), 1 fournisseurs (40).
+    in-out property <int> tiers;
+    in-out property <string> arrete;
+    in-out property <string> bornes: "30, 60, 90";
+    in property <[string]> tranches;
+    in property <[LigneAgeeUi]> agees;
+    in property <[string]> totaux;
+    in property <string> total;
+    in property <bool> balance-lue;
+
+    callback ouvrir();
+    callback chercher-compte(string);
+    callback choisir-compte(int);
+    callback quitter-compte();
+    callback basculer(int);
+    callback decocher();
+    callback lettrer();
+    callback delettrer(int);
+    callback proposer();
+    callback accepter(int);
+    callback accepter-tout();
+    callback filtrer();
+    callback balance();
+}
+
+export component Libelle inherits Text {
+    color: Theme.texte-secondaire;
+    font-size: Theme.taille-petite;
+    horizontal-alignment: Theme.debut;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+export component Cellule inherits Text {
+    horizontal-alignment: Theme.debut;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Nombre inherits Text {
+    width: 110px;
+    horizontal-alignment: Theme.fin;
+    vertical-alignment: center;
+}
+
+// Liste cochable au clavier : flèches, espace, Échap.
+export component ListeSuivi inherits VerticalLayout {
+    in property <[LigneSuivi]> lignes;
+    in property <string> monnaie;
+    in property <string> geste;
+    in property <bool> peut-defaire;
+    in property <string> entree: @tr("Débit ({})", root.monnaie);
+    in property <string> sortie: @tr("Crédit ({})", root.monnaie);
+    in-out property <int> curseur;
+    callback basculer(int);
+    callback decocher();
+    callback defaire(int);
+
+    property <int> survolee: -1;
+    property <int> detaillee: root.survolee >= 0 && root.survolee < root.lignes.length ? root.survolee : root.curseur;
+
+    function montrer() {
+        if (root.curseur * 40px + liste.content-y < 0) {
+            liste.content-y = -root.curseur * 40px;
+        }
+        if ((root.curseur + 1) * 40px + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (root.curseur + 1) * 40px;
+        }
+    }
+
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 10px;
+        padding-left: 4px;
+        padding-right: 18px;
+        Rectangle { width: 22px; }
+        Libelle { width: 84px; text: @tr("Date"); }
+        Libelle { width: 110px; text: @tr("Référence"); }
+        Libelle { horizontal-stretch: 1; text: @tr("Libellé"); }
+        Libelle { width: 110px; text: root.entree; horizontal-alignment: Theme.fin; }
+        Libelle { width: 110px; text: root.sortie; horizontal-alignment: Theme.fin; }
+        Libelle { width: 180px; text: @tr("Suivi"); }
+    }
+
+    clavier := FocusScope {
+        vertical-stretch: 1;
+        key-pressed(e) => {
+            if (Confirmation.ouverte) {
+                return reject;
+            }
+            if (e.text == Key.DownArrow) {
+                root.curseur = max(0, min(root.lignes.length - 1, root.curseur + 1));
+                root.montrer();
+                return accept;
+            }
+            if (e.text == Key.UpArrow) {
+                root.curseur = max(0, root.curseur - 1);
+                root.montrer();
+                return accept;
+            }
+            if (e.text == " ") {
+                root.basculer(root.curseur);
+                return accept;
+            }
+            if (e.text == Key.Escape) {
+                root.decocher();
+                return accept;
+            }
+            return reject;
+        }
+
+        liste := ListView {
+            for l[i] in root.lignes: Rectangle {
+                height: 40px;
+                background: i == root.curseur && l.titre == "" ? Theme.accent-survol : l.proposition > 0 ? Theme.doux : transparent;
+
+                TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            root.survolee = i;
+                        } else if (root.survolee == i) {
+                            root.survolee = -1;
+                        }
+                    }
+                    clicked => {
+                        root.curseur = i;
+                        root.basculer(i);
+                        clavier.focus();
+                    }
+                }
+
+                if l.titre != "": Cellule {
+                    x: 4px;
+                    width: parent.width - 22px;
+                    height: parent.height;
+                    text: l.titre;
+                    font-weight: 600;
+                }
+
+                if l.titre == "": HorizontalLayout {
+                    spacing: 10px;
+                    padding-left: 4px;
+                    padding-right: 18px;
+
+                    VerticalLayout {
+                        width: 22px;
+                        alignment: center;
+                        if l.cochable: Case {
+                            checked: l.choisie;
+                            toggled => {
+                                root.basculer(i);
+                                clavier.focus();
+                            }
+                        }
+                    }
+                    Cellule { width: 84px; text: l.date; }
+                    Cellule { width: 110px; text: l.reference; }
+                    Cellule { horizontal-stretch: 1; text: l.libelle; }
+                    Nombre { text: l.debit; }
+                    Nombre { text: l.credit; }
+                    HorizontalLayout {
+                        width: 180px;
+                        spacing: 6px;
+                        alignment: start;
+                        if l.marque != "": Cellule { text: l.marque; color: Theme.texte-secondaire; }
+                        if l.defaisable: Bouton {
+                            discret: true;
+                            text: l.proposition > 0 ? @tr("Accepter") : root.geste;
+                            enabled: root.peut-defaire;
+                            clicked => { root.defaire(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Le texte entier de la ligne suivie.
+    if root.detaillee >= 0 && root.detaillee < root.lignes.length && root.lignes[root.detaillee].titre == "": Text {
+        text: root.lignes[root.detaillee].reference + " : " + root.lignes[root.detaillee].libelle
+            + (root.lignes[root.detaillee].marque == "" ? "" : " (" + root.lignes[root.detaillee].marque + ")");
+        horizontal-alignment: Theme.debut;
+        wrap: word-wrap;
+    }
+}
+
+export component PageLettrage inherits Rectangle {
+    // Demande à confirmer : 1 lettrer, 2 délettrer, 3 accepter une proposition,
+    // 4 les accepter toutes.
+    property <int> demande;
+    property <int> rang;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.demande != 0 && Confirmation.accepte) {
+            if (root.demande == 1) { LettrageApi.lettrer(); }
+            if (root.demande == 2) { LettrageApi.delettrer(root.rang); }
+            if (root.demande == 3) { LettrageApi.accepter(root.rang); }
+            if (root.demande == 4) { LettrageApi.accepter-tout(); }
+        }
+        root.demande = 0;
+    }
+
+    init => {
+        LettrageApi.ouvrir();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Titre {
+                horizontal-stretch: 1;
+                text: @tr("Lettrage");
+            }
+            if LettrageApi.vue == 0: Bouton {
+                text: @tr("Proposer");
+                enabled: LettrageApi.compte-choisi && LettrageApi.peut-saisir && !LettrageApi.occupe;
+                clicked => { LettrageApi.proposer(); }
+            }
+            if LettrageApi.vue == 0: Bouton {
+                primary: true;
+                text: @tr("Lettrer");
+                enabled: LettrageApi.soldee && LettrageApi.peut-saisir && !LettrageApi.occupe;
+                clicked => {
+                    root.demande = 1;
+                    Confirmation.demander(@tr("Lettrer les {} lignes choisies ? Les écritures ne changent pas, et le lettrage pourra être défait.", LettrageApi.choisies), @tr("Lettrer"), false);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Segments {
+                model: [@tr("Lignes du compte"), @tr("Balance âgée")];
+                current-index <=> LettrageApi.vue;
+                selected(r) => {
+                    if (r == 1) { LettrageApi.balance(); }
+                }
+            }
+        }
+
+        // Place réservée : rien ne bouge sous la souris quand le message arrive.
+        Text {
+            text: LettrageApi.message;
+            color: LettrageApi.erreur ? Theme.erreur : Theme.texte;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        if LettrageApi.vue == 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            HorizontalLayout {
+                z: 20;
+                spacing: 8px;
+                alignment: start;
+                Libelle { text: @tr("Compte 40 ou 41"); wrap: no-wrap; }
+                ChampCompletion {
+                    width: 360px;
+                    texte <=> LettrageApi.compte;
+                    propositions: LettrageApi.comptes-proposes;
+                    aucun-resultat: @tr("Aucun compte 40 ou 41 ne correspond.");
+                    chercher(t) => { LettrageApi.chercher-compte(t); }
+                    choisir(r) => { LettrageApi.choisir-compte(r); }
+                    quitter => { LettrageApi.quitter-compte(); }
+                }
+            }
+
+            Libelle {
+                text: !LettrageApi.compte-choisi ? @tr("Choisissez un compte de tiers : ses lignes validées apparaissent ici.")
+                    : !LettrageApi.lu ? @tr("Lecture du compte...")
+                    : LettrageApi.lignes.length == 0 && LettrageApi.filtre == 2 ? @tr("Aucune ligne validée sur ce compte. Validez des écritures depuis le Brouillard.")
+                    : LettrageApi.lignes.length == 0 ? @tr("Aucune ligne pour ce filtre.")
+                    : LettrageApi.choisies == 0 ? @tr("Cochez les lignes qui se soldent, ou demandez des propositions.")
+                    : LettrageApi.selection;
+            }
+            if !LettrageApi.peut-saisir && LettrageApi.compte-choisi && LettrageApi.lu: Libelle {
+                text: @tr("Votre compte consulte seulement : il ne lettre pas.");
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Segments {
+                    model: [@tr("Non lettrées"), @tr("Lettrées"), @tr("Toutes")];
+                    current-index <=> LettrageApi.filtre;
+                    selected => { LettrageApi.filtrer(); }
+                }
+                if LettrageApi.propositions > 0: Libelle {
+                    text: LettrageApi.propositions == 1 ? @tr("1 proposition, surlignée.")
+                        : @tr("{} propositions, surlignées.", LettrageApi.propositions);
+                    wrap: no-wrap;
+                }
+                if LettrageApi.propositions > 0: Bouton {
+                    text: @tr("Accepter tout");
+                    enabled: LettrageApi.peut-saisir && !LettrageApi.occupe;
+                    clicked => {
+                        root.demande = 4;
+                        Confirmation.demander(@tr("Lettrer toutes les propositions ({}) ? Les écritures ne changent pas, et chaque lettrage pourra être défait.", LettrageApi.propositions), @tr("Lettrer"), false);
+                    }
+                }
+            }
+            if LettrageApi.ambigues != "": Text {
+                text: LettrageApi.ambigues;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+
+            ListeSuivi {
+                vertical-stretch: 1;
+                lignes: LettrageApi.lignes;
+                monnaie: LettrageApi.monnaie;
+                geste: @tr("Délettrer");
+                peut-defaire: LettrageApi.peut-saisir && !LettrageApi.occupe;
+                curseur <=> LettrageApi.curseur;
+                basculer(r) => { LettrageApi.basculer(r); }
+                decocher => { LettrageApi.decocher(); }
+                defaire(r) => {
+                    if (LettrageApi.lignes[r].proposition > 0) {
+                        root.demande = 3;
+                        root.rang = LettrageApi.lignes[r].proposition - 1;
+                        Confirmation.demander(@tr("Lettrer la proposition {} ? Toutes ses lignes surlignées sont réunies.", LettrageApi.lignes[r].marque), @tr("Lettrer"), false);
+                    } else {
+                        root.demande = 2;
+                        root.rang = r;
+                        Confirmation.demander(@tr("Défaire le lettrage {} ? Ses lignes redeviennent ouvertes.", LettrageApi.lignes[r].marque), @tr("Délettrer"), true);
+                    }
+                }
+            }
+        }
+
+        if LettrageApi.vue == 1: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Segments {
+                    model: [@tr("Clients"), @tr("Fournisseurs")];
+                    current-index <=> LettrageApi.tiers;
+                    selected => { LettrageApi.balance(); }
+                }
+                Libelle { text: @tr("Arrêtée au"); wrap: no-wrap; }
+                ChampLigne {
+                    width: 120px;
+                    text <=> LettrageApi.arrete;
+                    placeholder-text: @tr("JJ/MM/AAAA");
+                    // Actualisé dès que la date est entière, sans message pendant la frappe.
+                    edited(t) => {
+                        if (t.character-count == 10) { LettrageApi.balance(); }
+                    }
+                    accepted => { LettrageApi.balance(); }
+                }
+                Libelle { text: @tr("Tranches (jours)"); wrap: no-wrap; }
+                ChampLigne {
+                    width: 140px;
+                    text <=> LettrageApi.bornes;
+                    accepted => { LettrageApi.balance(); }
+                }
+            }
+            Libelle {
+                text: !LettrageApi.balance-lue ? @tr("Calcul de la balance âgée...")
+                    : LettrageApi.agees.length == 0 ? @tr("Aucun solde ouvert à cette date.")
+                    : @tr("Montants en {}. L'âge se compte depuis la date de valeur. Débit positif, crédit négatif.", LettrageApi.monnaie);
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                padding-left: 4px;
+                padding-right: 18px;
+                Libelle { horizontal-stretch: 1; text: LettrageApi.tiers == 0 ? @tr("Client ou compte") : @tr("Fournisseur ou compte"); }
+                for t in LettrageApi.tranches: Libelle { width: 96px; text: t; horizontal-alignment: Theme.fin; }
+                Libelle { width: 110px; text: @tr("Total"); horizontal-alignment: Theme.fin; }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for a in LettrageApi.agees: VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    padding-left: 4px;
+                    padding-right: 18px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: a.intitule + "  (" + a.compte + ")";
+                            horizontal-alignment: Theme.debut;
+                            wrap: word-wrap;
+                        }
+                        for t in a.tranches: Nombre { width: 96px; text: t; }
+                        Nombre { text: a.total; }
+                    }
+                    if a.anomalie != "": MessageErreur { text: a.anomalie; wrap: word-wrap; }
+                }
+            }
+            if LettrageApi.agees.length > 0: HorizontalLayout {
+                spacing: 10px;
+                padding-left: 4px;
+                padding-right: 18px;
+                Cellule { horizontal-stretch: 1; text: @tr("Total"); font-weight: 600; }
+                for t in LettrageApi.totaux: Nombre { width: 96px; text: t; font-weight: 600; }
+                Nombre { text: LettrageApi.total; font-weight: 600; }
+            }
+        }
+    }
+}

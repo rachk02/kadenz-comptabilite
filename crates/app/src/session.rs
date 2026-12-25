@@ -750,6 +750,9 @@ fn montrer_fiche(api: &SessionApi<'_>, champs: [SharedString; 5]) {
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
     crate::saisie::vider(f);
+    crate::lettrage::vider(f);
+    crate::banque::vider(f);
+    f.global::<crate::TiersApi>().invoke_oublier();
     let pied = f.global::<Pied>();
     pied.set_utilisateur("".into());
     pied.set_etat_donnees("".into());
@@ -997,12 +1000,19 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
             if api.get_occupe() {
                 return;
             }
+            // Restaurer remplace le dossier : une fiche saisie le retient aussi.
+            if matches!(ordre, Ordre::Restaurer) && crate::tiers::retenir(&f) {
+                return;
+            }
             // En quittant le dossier, une pièce commencée reste au brouillard ;
             // illisible, elle retient.
             let garde = if matches!(
                 ordre,
                 Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_) | Ordre::Apercu(..)
             ) {
+                if crate::tiers::retenir(&f) {
+                    return;
+                }
                 match crate::saisie::garder(&f) {
                     Ok(garde) => garde,
                     Err(e) => return crate::saisie::retenir(&f, &e),

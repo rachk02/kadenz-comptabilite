@@ -18,6 +18,7 @@ mod sauvegarde;
 mod structure;
 mod suivi;
 mod tableau_de_bord;
+mod tiers;
 mod tva;
 
 #[cfg(test)]
@@ -25,7 +26,7 @@ mod essais;
 
 pub use audit::EntreeAudit;
 pub use base::version_schema_application;
-pub use cloture::{Cloture, Controle};
+pub use cloture::{Cloture, Controle, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
@@ -41,6 +42,7 @@ pub use sauvegarde::{
 pub use structure::{Compte, JOURNAUX_PAR_DEFAUT, Journal};
 pub use suivi::Suivi;
 pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
+pub use tiers::{FicheTiers, SoldeTiers, Tiers, TypeTiers};
 pub use tva::TvaDossier;
 
 /// Point de coupure des essais : arrête le processus net à l'étape nommée par
