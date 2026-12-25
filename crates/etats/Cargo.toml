@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono.workspace = true
 compta-domaine.workspace = true
 compta-plan.workspace = true
 csv.workspace = true
