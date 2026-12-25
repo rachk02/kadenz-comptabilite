@@ -567,6 +567,15 @@ fn fichiers_tenus_sans_partage() {
         let tenu = tenir(&fichier);
         let refus = e.depot.ouvrir(&identifiant).unwrap_err();
         occupee(&refus);
+        let copie = liste_sauvegardes(&dossier, &identifiant).unwrap().remove(0);
+        let apercu = e
+            .depot
+            .apercu_restauration(&copie.chemin, MDP_SAUVEGARDE, None);
+        occupee(&apercu.expect_err("tenue n'est pas illisible"));
+        constat(
+            &format!("aperçu de restauration, {nom} tenue sans partage"),
+            "refusé, pas dit illisible",
+        );
         constat(
             &format!("{nom} tenue sans partage à l'ouverture"),
             &refus.to_string(),
@@ -738,5 +747,89 @@ fn racine_des_donnees_tres_longue() {
     constat(
         "données sous un chemin de plus de 260 caractères",
         "refusé avec message, rien de créé",
+    );
+}
+
+fn cles_et_bases(dossier: &Path) -> Vec<(String, Vec<u8>)> {
+    noms(dossier)
+        .into_iter()
+        .filter(|n| n.starts_with("compta."))
+        .map(|n| {
+            let octets = fs::read(dossier.join(&n)).unwrap();
+            (n, octets)
+        })
+        .collect()
+}
+
+#[test]
+fn restauration_achevee_puis_base_perdue_rien_ne_revient() {
+    for (cle_lisible, coupee) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut e = Essai::neuf();
+        e.valider("FAC-1", 100);
+        grossir(&mut e);
+        regler(&mut e, "Sauvegardes");
+        let copie = e.dossier.sauvegarder(&e.admin, &Suivi::default()).unwrap();
+        let chemin = e.dossier.chemin().to_owned();
+        let repertoire = chemin.parent().unwrap().to_owned();
+        let identifiant = e.dossier.identifiant().to_owned();
+        let (racine, depot) = (e.racine, e.depot);
+        e.dossier.fermer().unwrap();
+        if !cle_lisible {
+            fs::write(chemin_cle(&chemin), b"protegee ailleurs").unwrap();
+        }
+        if coupee {
+            // Arrêt après le dernier renommage : le témoin reste.
+            let mut c = commande_enfant("restauration", &racine.0, &identifiant);
+            c.env("COMPTA_COPIE", &copie)
+                .env("COMPTA_COUPURE", "echange_fait");
+            couper(&mut c, "echange_fait");
+        } else {
+            depot
+                .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default())
+                .unwrap();
+        }
+        fs::remove_file(&chemin).unwrap();
+        let avant = cles_et_bases(&repertoire);
+        assert!(depot.ouvrir(&identifiant).is_err());
+        assert!(depot.dossiers().unwrap().is_empty());
+        assert!(cles_et_bases(&repertoire) == avant);
+        // Une nouvelle restauration coupée ne réveille pas le vieux témoin.
+        let mut c = commande_enfant("restauration", &racine.0, &identifiant);
+        c.env("COMPTA_COPIE", &copie);
+        couper(&mut c, "pendant la copie");
+        assert!(depot.ouvrir(&identifiant).is_err());
+        assert!(!chemin.exists());
+        constat(
+            &format!("base perdue après une restauration achevée ({cle_lisible}, {coupee})"),
+            "aucune mise de côté ni clé déplacée",
+        );
+    }
+}
+
+#[test]
+fn rotation_apres_date_reculee_puis_corrigee() {
+    let mut e = Essai::neuf();
+    let dossier = regler(&mut e, "Sauvegardes");
+    let faire = |e: &Essai| {
+        e.dossier
+            .sauvegarde_automatique(&Suivi::default())
+            .unwrap()
+            .unwrap()
+    };
+    let avant: Vec<PathBuf> = (0..8).map(|_| faire(&e)).collect();
+    DATE_FAUSSE.set(Some("20010101-000000"));
+    let recul: Vec<PathBuf> = (0..5).map(|_| faire(&e)).collect();
+    DATE_FAUSSE.set(None);
+    let apres = faire(&e);
+    assert!(
+        recul.iter().chain([&apres]).all(|f| f.exists()),
+        "{:?}",
+        noms(&dossier)
+    );
+    assert_eq!(avant.iter().filter(|f| f.exists()).count(), 4);
+    assert!(avant[4..].iter().all(|f| f.exists()));
+    constat(
+        "date reculée puis corrigée, rotation",
+        "les plus anciennes en vrai partent, pas celles du recul",
     );
 }

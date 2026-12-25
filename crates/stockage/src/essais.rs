@@ -34,6 +34,15 @@ thread_local! {
     static PAGES_MAX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
+thread_local! {
+    /// Date du poste simulée pour le nom d'une sauvegarde.
+    static DATE_FAUSSE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn date_fausse() -> Option<&'static str> {
+    DATE_FAUSSE.get()
+}
+
 pub(crate) fn limiter(cible: &Connection) {
     let pages = PAGES_MAX.get();
     if pages > 0 {
