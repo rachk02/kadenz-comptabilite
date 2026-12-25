@@ -35,11 +35,14 @@ pub enum Motif {
     SansExercicePrecedent,
     /// Écritures dont la part payée ne se déduit pas des comptes.
     EcrituresAVentiler(usize),
+    /// Rien dans les écritures ne le donne.
+    ASaisir,
 }
 
 impl fmt::Display for Motif {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Motif::ASaisir => f.write_str("À saisir."),
             Motif::ResultatNonElucide => f.write_str(
                 "Non calculé : la formule officielle G = C-D+E-F (p. 1081) cite des lignes D \
                  et E que le modèle ne porte pas.",
@@ -407,10 +410,22 @@ fn encours(table: &Table, ligne: u8, soldes: &Soldes) -> Result<Montant, ErreurE
 
 type Colonne = (Case, Vec<(NumeroCompte, Montant)>);
 
+/// Les écritures sans aucune ligne que `touche` retient : de quoi écarter les
+/// écritures de solde passées par l'utilisateur.
+fn sans(
+    ecritures: &[EcritureValidee],
+    touche: fn(&str) -> bool,
+) -> impl Iterator<Item = &EcritureValidee> {
+    ecritures
+        .iter()
+        .filter(move |e| !e.lignes().iter().any(|l| touche(l.compte.as_str())))
+}
+
 /// Colonne d'un exercice du compte de résultat, par ligne.
 fn colonne(
     table: &Table,
     f: &Flux,
+    ecritures: &[EcritureValidee],
     n: &Soldes,
     n1: Option<&Soldes>,
 ) -> Result<BTreeMap<u8, Colonne>, ErreurEtat> {
@@ -442,7 +457,12 @@ fn colonne(
         };
         c.insert(ligne, (montant, Vec::new()));
     }
-    let dotations: Vec<_> = n
+    // Une dotation soldée au 13 reste une dotation de l'exercice.
+    let mut dotees = Soldes::new();
+    for l in sans(ecritures, |n| n.starts_with("13")).flat_map(EcritureValidee::lignes) {
+        ajouter(&mut dotees, &l.compte, signe(l.sens, l.montant)?)?;
+    }
+    let dotations: Vec<_> = dotees
         .iter()
         .filter(|(compte, s)| **s != Montant::ZERO && table.prend(RESULTAT, compte.as_str()))
         .map(|(compte, s)| (compte.clone(), *s))
@@ -480,11 +500,12 @@ pub fn calculer(
     let passif = bilan(&table, PASSIF, &s, s1.as_ref())?;
 
     let courant = flux(&table, n, ventilations)?;
-    let mut c = colonne(&table, &courant, &s, s1.as_ref())?;
+    let mut c = colonne(&table, &courant, n, &s, s1.as_ref())?;
     let p = match (n1, &s1) {
         (Some(n1), Some(s1)) => Some(colonne(
             &table,
             &flux(&table, n1, ventilations)?,
+            n1,
             s1,
             s2.as_ref(),
         )?),
@@ -515,9 +536,6 @@ pub fn calculer(
             .and_then(|s| s.get(compte))
             .copied()
             .unwrap_or_default();
-        if compte.as_str().starts_with("13") {
-            resultat_anterieur = resultat_anterieur.plus(solde)?;
-        }
         // La classe 9 est hors états.
         let sans_ligne = |m: Montant| {
             m != Montant::ZERO
@@ -531,6 +549,15 @@ pub fn calculer(
                 solde_precedent: avant,
                 raison: Raison::SansPoste,
             });
+        }
+    }
+
+    // Sans les écritures qui soldent les classes 6 à 8 : elles portent le
+    // résultat de l'exercice.
+    let soldes_de_gestion = |n: &str| n.starts_with(['6', '7', '8']);
+    for l in sans(n, soldes_de_gestion).flat_map(EcritureValidee::lignes) {
+        if l.compte.as_str().starts_with("13") {
+            resultat_anterieur = resultat_anterieur.plus(signe(l.sens, l.montant)?)?;
         }
     }
 
@@ -555,7 +582,10 @@ pub fn calculer(
 /// taxes, 9 autres dépenses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LigneJournal {
+    /// Date d'enregistrement : elle fixe le mois, comme dans les livres
+    /// (article 22).
     pub date: NaiveDate,
+    pub date_valeur: NaiveDate,
     pub ecriture: RefEcriture,
     pub libelle: String,
     pub recette: Montant,
@@ -583,7 +613,10 @@ pub fn journal_tresorerie(
     let table = Table::lire()?;
     let du_mois = (mois.year(), mois.month());
     let mut triees: Vec<&EcritureValidee> = ecritures.iter().collect();
-    triees.sort_by_key(|e| (e.donnees().date_valeur, e.rang()));
+    triees.sort_by_key(|e| {
+        let d = e.donnees();
+        (d.date_enregistrement, d.date_valeur, e.rang())
+    });
     let mut j = JournalSmt::default();
     let mut choisies = Vec::new();
     for e in triees {
@@ -600,7 +633,7 @@ pub fn journal_tresorerie(
         if recette == Montant::ZERO && depense == Montant::ZERO {
             continue;
         }
-        let le = (d.date_valeur.year(), d.date_valeur.month());
+        let le = (d.date_enregistrement.year(), d.date_enregistrement.month());
         let ouverture = d.journal.as_str() == A_NOUVEAUX;
         if le < du_mois || (ouverture && le == du_mois) {
             j.report = j.report.plus(net)?;
@@ -640,7 +673,8 @@ pub fn journal_tresorerie(
             }
         }
         j.lignes.push(LigneJournal {
-            date: e.donnees().date_valeur,
+            date: e.donnees().date_enregistrement,
+            date_valeur: e.donnees().date_valeur,
             ecriture: reference(e),
             libelle: e.donnees().libelle.clone(),
             recette,
@@ -651,6 +685,87 @@ pub fn journal_tresorerie(
     }
     j.solde_a_reporter = solde;
     Ok(j)
+}
+
+/// Une note annexe ou un journal de suivi du modèle (p. 1083 à 1088).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSmt {
+    pub titre: String,
+    pub page_pdf: u16,
+    /// Chaque tableau du modèle : ses colonnes imprimées.
+    pub colonnes: Vec<Vec<String>>,
+    /// Les autres lignes imprimées. Seuls les totaux que les comptes donnent
+    /// portent un montant ; le reste est à saisir.
+    pub lignes: Vec<LigneSmt>,
+}
+
+/// Les notes et journaux de suivi. Totaux remplis : le stock final et initial
+/// (note 2), les créances et les dettes au 31 décembre (`montant`) et au 1er
+/// janvier (`precedent`) de la note 3. Ces derniers sont les soldes entiers : la
+/// comptabilité ne dit pas ce qui est échu.
+pub fn notes(
+    n: &[EcritureValidee],
+    n1: Option<&[EcritureValidee]>,
+) -> Result<Vec<NoteSmt>, ErreurEtat> {
+    let table = Table::lire()?;
+    let s = soldes(n)?;
+    let s1 = n1.map(soldes).transpose()?;
+    let avant = |ligne| -> Result<Case, ErreurEtat> {
+        Ok(match &s1 {
+            Some(s1) => Ok(encours(&table, ligne, s1)?),
+            None => Err(Motif::SansExercicePrecedent),
+        })
+    };
+    let mut sortie: Vec<NoteSmt> = Vec::new();
+    for l in lignes(include_str!("../../plan/donnees/notes/smt.csv"))? {
+        let champ = |i| l.get(i).unwrap_or_default();
+        let etat = champ(0);
+        if !(etat.starts_with("NOTE") || etat.starts_with("JOURNAL")) {
+            continue;
+        }
+        let page_pdf = champ(5).parse().unwrap_or(0);
+        if sortie.last().is_none_or(|note| note.titre != etat) {
+            sortie.push(NoteSmt {
+                titre: etat.into(),
+                page_pdf,
+                colonnes: Vec::new(),
+                lignes: Vec::new(),
+            });
+        }
+        let Some(note) = sortie.last_mut() else {
+            continue;
+        };
+        if let Some(colonnes) = champ(3).strip_prefix("COLONNES : ") {
+            note.colonnes
+                .push(colonnes.split(" | ").map(String::from).collect());
+            continue;
+        }
+        let ordre = champ(1).parse().unwrap_or(0);
+        let mut ligne = LigneSmt {
+            ordre,
+            note: champ(2).into(),
+            libelle: champ(3).into(),
+            page_pdf,
+            montant: Err(Motif::ASaisir),
+            precedent: Err(Motif::ASaisir),
+            comptes: Vec::new(),
+        };
+        match (etat.split(' ').nth(1), ordre) {
+            (Some("2"), 3) => ligne.montant = Ok(encours(&table, 13, &s)?),
+            (Some("2"), 4) => ligne.montant = avant(13)?,
+            (Some("3"), 3) => {
+                ligne.montant = Ok(encours(&table, 14, &s)?);
+                ligne.precedent = avant(14)?;
+            }
+            (Some("3"), 5) => {
+                ligne.montant = Ok(encours(&table, 15, &s)?);
+                ligne.precedent = avant(15)?;
+            }
+            _ => {}
+        }
+        note.lignes.push(ligne);
+    }
+    Ok(sortie)
 }
 
 #[cfg(test)]

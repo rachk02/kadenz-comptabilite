@@ -7,7 +7,7 @@ use compta_domaine::{
     RefEcriture, Sens,
 };
 use compta_etats::Raison;
-use compta_etats::smt::{Motif, Rubrique, Smt, Ventilations, calculer, journal_tresorerie};
+use compta_etats::smt::{Motif, Rubrique, Smt, Ventilations, calculer, journal_tresorerie, notes};
 use proptest::prelude::*;
 
 /// Une écriture : le compte débité reçoit un montant positif, le crédité un négatif.
@@ -213,4 +213,51 @@ proptest! {
             .sum();
         prop_assert_eq!(montant(&s.resultat, 12).unwrap() + hors, variation);
     }
+}
+
+#[test]
+fn virement_non_solde_signale_hors_de_la_banque() {
+    let s = smt(&[e(1, "BQ", 2, &[("585", 30), ("521", -30)])]);
+    assert_eq!(montant(&s.actif, 6), Ok(-30));
+    assert_eq!(s.anomalies.len(), 1);
+    assert_eq!(s.anomalies[0].compte.as_str(), "585");
+}
+
+/// Une opération tardive paraît au mois de son enregistrement (article 22).
+#[test]
+fn journal_au_mois_d_enregistrement() {
+    let mut donnees = e(1, "BQ", 2, &[("521", 100), ("7011", -100)])
+        .donnees()
+        .clone();
+    donnees.date_enregistrement = NaiveDate::from_ymd_opt(2030, 4, 1).unwrap();
+    let tardive = [EcritureValidee::reconstruire(donnees, 1, 1, Empreinte::default()).unwrap()];
+    let banque = NumeroCompte::nouveau("521").unwrap();
+    let au = |mois| {
+        let le = NaiveDate::from_ymd_opt(2030, mois, 1).unwrap();
+        journal_tresorerie(&tardive, &banque, le).unwrap()
+    };
+    assert!(au(2).lignes.is_empty());
+    assert_eq!(au(4).lignes.len(), 1);
+    assert_eq!(au(5).report.unites(), 100);
+}
+
+#[test]
+fn ecritures_de_solde_de_l_utilisateur() {
+    let mut n = annee();
+    n.push(e(12, "OD", 12, &[("131", 40), ("6813", -40)]));
+    let s = smt(&n);
+    assert_eq!(montant(&s.resultat, 16), Ok(40));
+    assert_eq!(s.resultat_anterieur, Montant::ZERO);
+}
+
+#[test]
+fn notes_totaux_certains_le_reste_a_saisir() {
+    let n = notes(&annee(), None).unwrap();
+    let pages: Vec<u16> = n.iter().map(|n| n.page_pdf).collect();
+    assert_eq!(pages, [1083, 1084, 1085, 1086, 1087, 1088]);
+    let creances = n[2].lignes.iter().find(|l| l.ordre == 3).unwrap();
+    assert_eq!(creances.montant, Ok(Montant::new(150)));
+    assert_eq!(creances.precedent, Err(Motif::SansExercicePrecedent));
+    assert_eq!(n[0].lignes[0].montant, Err(Motif::ASaisir));
+    assert_eq!(n[2].colonnes.len(), 2);
 }
