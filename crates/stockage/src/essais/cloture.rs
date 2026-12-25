@@ -673,3 +673,27 @@ fn relecture_un_a_nouveau_enregistre_apres_coup_reste_visible_dans_le_compte() {
     assert_eq!(ouvertures.ouverture.credit, Montant::new(50_000));
     assert!(lignes.total > 0, "solde à la balance, compte vide");
 }
+
+#[test]
+fn seconde_report_annonce_possible_mais_refuse() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    e.dossier.clore_exercice(&e.admin, aujourd_hui()).unwrap();
+    e.brute()
+        .execute_batch("DROP TRIGGER ligne_modification; UPDATE ligne SET montant = 900")
+        .unwrap();
+    let annonces = e
+        .dossier
+        .controles_report_a_nouveaux(&e.admin, &code(2027))
+        .unwrap();
+    let refus = e
+        .dossier
+        .reporter_a_nouveaux(&e.admin, &code(2027), &Suivi::default())
+        .unwrap_err();
+    assert!(
+        annonces.iter().any(|c| c.bloquant),
+        "aucun bloquant annoncé {annonces:?}, refus réel : {refus}"
+    );
+}

@@ -31,6 +31,8 @@ export global ClotureApi {
     in property <[ControleUi]> controles-exercice;
     in property <string> titre-exercice;
     in property <string> alerte;
+    // L'autre lecture du délai, au survol.
+    in property <string> alerte-detail;
     in property <bool> alerte-grave;
 
     // Une raison vide : le bouton répond.
@@ -265,6 +267,19 @@ export component PageCloture inherits Rectangle {
             color: ClotureApi.alerte-grave ? Theme.erreur : Theme.texte-secondaire;
             wrap: word-wrap;
             horizontal-alignment: Theme.debut;
+            accessible-description: ClotureApi.alerte-detail;
+
+            survol := TouchArea {
+                changed has-hover => {
+                    if (self.has-hover) {
+                        Infobulle.x = max(8px, self.absolute-position.x);
+                        Infobulle.y = self.absolute-position.y + self.height + 6px;
+                        Infobulle.texte = ClotureApi.alerte-detail;
+                    } else {
+                        Infobulle.texte = "";
+                    }
+                }
+            }
         }
 
         Onglets {
@@ -404,6 +419,13 @@ export component PageCloture inherits Rectangle {
                         root.demander(3, ClotureApi.question-creer, @tr("Créer l'exercice"));
                     }
                 }
+            }
+
+            if ClotureApi.texte-reporter != "" && ClotureApi.raison-reporter != "": Text {
+                text: ClotureApi.raison-reporter;
+                color: Theme.erreur;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.debut;
             }
 
             ListView {

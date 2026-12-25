@@ -34,6 +34,15 @@ const MOIS: [&str; 12] = [
 
 pub(crate) const FERME: &str = "Aucun dossier n'est ouvert.";
 
+/// Un refus de relecture s'ajoute au message déjà là, sans l'écraser.
+pub(crate) fn avec_refus(deja: &str, refus: &str) -> String {
+    if deja.is_empty() || deja == refus {
+        refus.into()
+    } else {
+        format!("{deja} {refus}")
+    }
+}
+
 pub(crate) const SANS_REPONSE: &str = "Le travail n'a pas répondu : l'enregistrement a pu aboutir ou non. Vérifiez avant de recommencer.";
 
 /// Se déclenche si le travail est abandonné ou panique avant d'avoir répondu.
@@ -325,32 +334,27 @@ fn points(liste: &[Attendu], releves: &[Controle]) -> Vec<Point> {
     points
 }
 
-/// Alerte de l'article 22 : le texte, et s'il faut le marquer. Elle n'empêche rien.
-fn alerte(e: &EcheanceCloture) -> (String, bool) {
+/// Alerte de l'article 22 : une seule date en tête, la plus proche, les deux
+/// lectures au survol, et s'il faut la marquer. Elle n'empêche rien.
+fn alerte(e: &EcheanceCloture) -> (String, String, bool) {
     let periode = de(&mois(e.debut_periode.year(), e.debut_periode.month()));
-    let (date, civil) = (
+    let proche = jour(e.limite_de_date_a_date.min(e.limite_trimestre_civil));
+    let detail = format!(
+        "Deux lectures du délai : {} de date à date, {} en trimestres civils.",
         jour(e.limite_de_date_a_date),
-        jour(e.limite_trimestre_civil),
+        jour(e.limite_trimestre_civil)
     );
-    let limites = format!("{date} de date à date, {civil} en trimestres civils");
     let tete = format!("Article 22 : la clôture informatique du mois {periode}");
-    match e.etat {
-        EtatEcheance::Lointaine => (
-            format!("{tete} est à faire au plus tard : {limites}."),
-            false,
-        ),
-        EtatEcheance::Approche => (
-            format!("{tete} approche de sa date limite : {limites}."),
-            true,
-        ),
+    let (suite, grave) = match e.etat {
+        EtatEcheance::Lointaine => (format!("est à faire au plus tard le {proche}."), false),
+        EtatEcheance::Approche => (format!("approche de sa date limite, le {proche}."), true),
         EtatEcheance::DepasseeSelonUneLecture => (
-            format!(
-                "{tete} a passé sa date limite si le délai se compte de date à date ({date}), pas encore en trimestres civils ({civil})."
-            ),
+            format!("a passé sa date limite du {proche}, selon une des deux lectures."),
             true,
         ),
-        EtatEcheance::Depassee => (format!("{tete} a passé sa date limite : {limites}."), true),
-    }
+        EtatEcheance::Depassee => (format!("a passé sa date limite du {proche}."), true),
+    };
+    (format!("{tete} {suite}"), detail, grave)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -371,6 +375,7 @@ pub(crate) struct Vue {
     controles_mois: Vec<Point>,
     controles_exercice: Vec<Point>,
     alerte: String,
+    alerte_detail: String,
     alerte_grave: bool,
     a_clore: Option<NaiveDate>,
     texte_mois: String,
@@ -429,7 +434,7 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
         }
     }
     if let Some(e) = &lu.echeance {
-        (vue.alerte, vue.alerte_grave) = alerte(e);
+        (vue.alerte, vue.alerte_detail, vue.alerte_grave) = alerte(e);
     }
 
     // Clôture informatique d'un mois.
@@ -705,6 +710,7 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_controles_exercice(points_ui(&v.controles_exercice));
         api.set_titre_exercice(v.titre_exercice.as_str().into());
         api.set_alerte(v.alerte.as_str().into());
+        api.set_alerte_detail(v.alerte_detail.as_str().into());
         api.set_alerte_grave(v.alerte_grave);
         api.set_texte_mois(v.texte_mois.as_str().into());
         api.set_raison_mois(v.raison_mois.as_str().into());
@@ -760,11 +766,8 @@ fn afficher(f: &FenetrePrincipale) {
                 Ok(lu) => ecran(|e| e.vue = presenter(&lu)),
                 Err(message) => {
                     ecran(|e| e.vue = Vue::default());
-                    // Un message déjà là (travail sans réponse) n'est pas écrasé.
-                    if api.get_message().is_empty() {
-                        api.set_message(message.into());
-                        api.set_erreur(true);
-                    }
+                    api.set_message(avec_refus(&api.get_message(), &message).into());
+                    api.set_erreur(true);
                 }
             }
             montrer(&f);

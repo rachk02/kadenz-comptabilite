@@ -220,7 +220,7 @@ fn des_blocages_aux_a_nouveaux() {
 }
 
 #[test]
-fn l_alerte_de_l_article_22_dit_les_deux_dates() {
+fn l_alerte_de_l_article_22_dit_une_date_en_tete_et_les_deux_au_survol() {
     let mut echeance = EcheanceCloture {
         debut_periode: le(2027, 4, 1),
         fin_periode: le(2027, 4, 30),
@@ -228,7 +228,7 @@ fn l_alerte_de_l_article_22_dit_les_deux_dates() {
         limite_trimestre_civil: le(2027, 9, 30),
         etat: EtatEcheance::Lointaine,
     };
-    let (texte, grave) = alerte(&echeance);
+    let (texte, _, grave) = alerte(&echeance);
     assert!(texte.contains("du mois d'avril 2027") && !grave, "{texte}");
     for etat in [
         EtatEcheance::Approche,
@@ -236,9 +236,13 @@ fn l_alerte_de_l_article_22_dit_les_deux_dates() {
         EtatEcheance::Depassee,
     ] {
         echeance.etat = etat;
-        let (texte, grave) = alerte(&echeance);
+        let (texte, detail, grave) = alerte(&echeance);
         assert!(grave);
-        assert!(texte.contains("31/07/2027") && texte.contains("30/09/2027"));
+        assert!(
+            texte.contains("31/07/2027") && !texte.contains("30/09/2027"),
+            "{texte}"
+        );
+        assert!(detail.contains("31/07/2027") && detail.contains("30/09/2027"));
     }
 }
 

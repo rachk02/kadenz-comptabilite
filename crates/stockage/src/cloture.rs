@@ -249,7 +249,7 @@ fn controles_report(
             if !report.lignes.is_empty() && !hors_classe_9(deja).is_empty() {
                 // Un exercice déjà clos ne se reclôt pas : le report se refait seul.
                 let remede = if clos(exercice) {
-                    "corrigez en négatif ce qui a été saisi en trop à ce journal ; reportez ensuite les à-nouveaux s'ils manquent."
+                    "ces écritures se corrigent en négatif (article 20), ce que le logiciel ne propose pas encore à l'écran : le report reste refusé."
                 } else {
                     "corrigez-la en négatif puis clôturez, le report la remplace."
                 };
@@ -527,7 +527,14 @@ impl Dossier {
         exiger(&self.conn, acteur, Droit::Consulter)?;
         let tx = self.conn.unchecked_transaction()?;
         let calendrier = calendrier(&tx)?;
-        Ok(controles_report(&tx, &calendrier, code)?.0)
+        let (mut c, _) = controles_report(&tx, &calendrier, code)?;
+        // Le report refuse une chaîne rompue : l'annoncer d'avance.
+        match reprendre(&tx, &Suivi::default()) {
+            Ok(_) => {}
+            Err(Erreur::Annule) => return Err(Erreur::Annule),
+            Err(e) => c.push(bloque(Nature::Chaine, e.to_string())),
+        }
+        Ok(c)
     }
 
     /// Clôture d'exercice complète, en une transaction : contrôles, à-nouveaux

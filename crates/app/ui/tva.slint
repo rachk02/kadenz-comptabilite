@@ -61,6 +61,8 @@ export global TvaApi {
     in-out property <bool> occupe;
     in-out property <string> message;
     in-out property <bool> erreur;
+    // Faux tant que la page n'a pas montré le dernier message.
+    in-out property <bool> message-vu;
 
     callback afficher();
     callback ouvrir(id: int);
@@ -434,8 +436,17 @@ export component PageTva inherits FocusScope {
         }
         reject
     }
+    // Un message reçu hors de la page attend d'être vu une fois.
+    property <string> recu: TvaApi.message;
+    changed recu => {
+        TvaApi.message-vu = true;
+    }
     init => {
-        TvaApi.message = "";
+        if (TvaApi.message-vu) {
+            TvaApi.message = "";
+            TvaApi.erreur = false;
+        }
+        TvaApi.message-vu = true;
         TvaApi.afficher();
     }
 

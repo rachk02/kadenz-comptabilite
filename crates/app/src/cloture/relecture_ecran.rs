@@ -388,3 +388,141 @@ fn cloture_le_report_propose_est_refuse_a_coup_sur() {
         "{refus}"
     );
 }
+
+impl Banc {
+    fn image(&self) -> Vec<slint::Rgb8Pixel> {
+        slint::platform::update_timers_and_animations();
+        self.fenetre.request_redraw();
+        let mut image = vec![slint::Rgb8Pixel::default(); 1280 * 860];
+        self.fenetre.draw_if_needed(|r| {
+            r.render(&mut image, 1280);
+        });
+        image
+    }
+
+    fn un_ordre(&self) -> crate::session::Travail {
+        match self.ordres.try_recv() {
+            Ok(Ordre::Travail(t)) => t,
+            _ => panic!("un travail attendu"),
+        }
+    }
+}
+
+#[test]
+fn seconde_erreur_de_relecture_masquee_par_le_succes() {
+    let mut e = Essai::temporaire("rel masque");
+    let b = ouvrir_cloture(&mut e);
+    let api = b.f.global::<ClotureApi>();
+    api.invoke_clore_mois();
+    let _ = b.un_ordre()(Some((&mut e.d, &e.u)));
+    b.tourner();
+    // La relecture qui suit le geste échoue.
+    let _ = b.un_ordre()(None);
+    b.tourner();
+    assert!(
+        api.get_erreur(),
+        "écran vidé, titre « {} », seul message : « {} »",
+        api.get_titre_exercice(),
+        api.get_message()
+    );
+}
+
+#[test]
+fn seconde_motif_du_report_jamais_affiche() {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut e = Essai::temporaire("rel motif");
+    let b = ouvrir_cloture(&mut e);
+    let api = b.f.global::<ClotureApi>();
+    api.set_onglet(1);
+    b.tourner();
+    b.travailler(&mut e);
+    b.tourner();
+    api.set_texte_reporter("Reporter les à-nouveaux de 2025".into());
+    let empreinte = || {
+        let mut h = DefaultHasher::new();
+        for p in b.image() {
+            h.write(&[p.r, p.g, p.b]);
+        }
+        h.finish()
+    };
+    let survoler = |x: f32, y: f32| {
+        b.f.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            });
+        b.tourner();
+    };
+    let balayer = |motif: &str| {
+        api.set_raison_reporter(motif.into());
+        survoler(1.0, 859.0);
+        let repos = empreinte();
+        let mut vues = Vec::new();
+        for y in (70..230).step_by(20) {
+            for x in (560..1260).step_by(70) {
+                survoler(x as f32, y as f32);
+                vues.push(empreinte());
+            }
+        }
+        (repos, vues)
+    };
+    let (repos, a) = balayer("Le compte 521 est fermé mais garde un solde à reporter.");
+    assert!(
+        a.iter().any(|v| *v != repos),
+        "témoin : aucun survol ne change l'écran"
+    );
+    let (_, c) = balayer("Votre rôle ne permet pas de clôturer.");
+    assert!(
+        a != c,
+        "deux motifs différents, écrans identiques partout, survol compris"
+    );
+}
+
+#[test]
+fn seconde_tva_erreur_de_relecture_masquee_par_un_succes() {
+    let mut e = essai_tva("rel tva masque");
+    let b = Banc::neuf();
+    let api = b.f.global::<TvaApi>();
+    api.invoke_afficher();
+    b.travailler(&mut e);
+    b.tourner();
+    api.set_message("Taux ajouté.".into());
+    api.set_periode(2);
+    api.invoke_afficher();
+    let _ = b.un_ordre()(None);
+    b.tourner();
+    assert!(
+        api.get_erreur(),
+        "chiffres vidés ({} rangées), seul message : « {} »",
+        slint::Model::row_count(&api.get_rangees()),
+        api.get_message()
+    );
+}
+
+#[test]
+fn seconde_tva_refus_recu_hors_de_la_page_est_perdu() {
+    let mut e = essai_tva("rel tva refus");
+    let b = Banc::neuf();
+    b.f.global::<SessionApi>()
+        .set_ecran(EcranSession::Application);
+    b.f.show().unwrap();
+    b.f.set_page(Page::Tva);
+    b.tourner();
+    b.travailler(&mut e);
+    b.tourner();
+    let api = b.f.global::<TvaApi>();
+    api.set_nouveau_libelle("Essai".into());
+    api.set_nouveau_taux("abc".into());
+    api.set_nouveaux_comptes("443".into());
+    api.invoke_ajouter_taux();
+    b.f.set_page(Page::Brouillard);
+    b.tourner();
+    b.travailler(&mut e);
+    b.tourner();
+    b.travailler(&mut e);
+    b.f.set_page(Page::Tva);
+    b.tourner();
+    assert!(
+        !api.get_message().is_empty(),
+        "réglage refusé, aucun message au retour"
+    );
+}

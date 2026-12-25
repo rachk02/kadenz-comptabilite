@@ -9,14 +9,14 @@ use std::sync::mpsc::Sender;
 use chrono::Datelike;
 use compta_domaine::chiffre::{Chiffre, LigneSource, Orientation};
 use compta_domaine::ecriture::RefEcriture;
-use compta_domaine::tva::{EtatTva, NatureTva, TauxTva};
+use compta_domaine::tva::{CompteTva, EtatTva, NatureTva, TauxTva};
 use compta_domaine::{CodeExercice, CodeJournal, Montant, NumeroCompte};
 use compta_stockage::{
     Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, Resultat, TvaDossier, Utilisateur,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::cloture::{FERME, Garde, SANS_REPONSE, jour, mois};
+use crate::cloture::{FERME, Garde, SANS_REPONSE, avec_refus, jour, mois};
 use crate::session::{Lecteur, Ordre};
 use crate::{DetailTvaUi, FenetrePrincipale, JournalTvaUi, RangeeTvaUi, TauxTvaUi, TvaApi};
 
@@ -240,6 +240,16 @@ pub(crate) fn presenter(lu: &Lu) -> Result<Vue, compta_domaine::Erreur> {
     let collectee = union(Orientation::Credit, mouvements(etat, NatureTva::Collectee))?;
     let deductible = union(Orientation::Debit, mouvements(etat, NatureTva::Deductible))?;
     let solde = union(Orientation::Credit, [&collectee, &deductible])?;
+    let du_444 = |partie: fn(&CompteTva) -> &Chiffre| {
+        union(
+            Orientation::Credit,
+            etat.comptes
+                .iter()
+                .filter(|c| c.nature == NatureTva::Due)
+                .map(partie),
+        )
+    };
+    let (ouverture_444, passes_444) = (du_444(|c| &c.ouverture)?, du_444(|c| &c.mouvements)?);
     let due = union(
         Orientation::Credit,
         etat.comptes
@@ -247,6 +257,32 @@ pub(crate) fn presenter(lu: &Lu) -> Result<Vue, compta_domaine::Erreur> {
             .filter(|c| c.nature == NatureTva::Due)
             .flat_map(|c| [&c.ouverture, &c.mouvements]),
     )?;
+    let ecart = (due.montant != solde.montant).then(|| {
+        let pourquoi = if due.lignes.is_empty() {
+            "aucune écriture au 444, la TVA de la période n'y est pas passée".into()
+        } else if ouverture_444.montant != Montant::ZERO {
+            format!(
+                "{} à l'ouverture du 444, {} passés au 444 sur la période",
+                montant(ouverture_444.montant),
+                montant(passes_444.montant)
+            )
+        } else {
+            format!(
+                "{} passés au 444 sur la période, pour un solde de {}",
+                montant(passes_444.montant),
+                montant(solde.montant)
+            )
+        };
+        let causes = if due.lignes.is_empty() {
+            solde.clone()
+        } else {
+            due.clone()
+        };
+        (
+            format!("« Due (444) » diffère du solde : {pourquoi}."),
+            causes,
+        )
+    });
     vue.montants(
         TOTAL,
         periode,
@@ -257,6 +293,16 @@ pub(crate) fn presenter(lu: &Lu) -> Result<Vue, compta_domaine::Erreur> {
             Some(("due au 444", due)),
         ],
     );
+
+    if let Some((phrase, causes)) = ecart {
+        vue.texte(ENTETE, phrase, [""; 4]);
+        vue.texte(LIGNE, "Écritures en cause", ["", "", "", "Voir"]);
+        if let Some(r) = vue.rangees.last_mut() {
+            r.ids[3] = i32::try_from(vue.chiffres.len()).unwrap_or(-1);
+        }
+        vue.chiffres
+            .push(("Écart entre « Due (444) » et le solde".into(), causes));
+    }
 
     // Par mois : sur l'exercice entier ; un seul mois choisi est déjà au-dessus.
     if lu.periode == 0 && !etat.mois.is_empty() {
@@ -644,10 +690,8 @@ fn afficher(f: &FenetrePrincipale) {
                 Ok(Some((lu, vue))) => ecran(|e| (e.lu, e.vue) = (Some(lu), vue)),
                 Ok(None) => {}
                 Err(message) => {
-                    if api.get_message().is_empty() {
-                        api.set_message(message.into());
-                        api.set_erreur(true);
-                    }
+                    api.set_message(avec_refus(&api.get_message(), &message).into());
+                    api.set_erreur(true);
                 }
             }
             montrer(&f);
@@ -678,6 +722,7 @@ fn regler(
                 let api = f.global::<TvaApi>();
                 api.set_occupe(false);
                 api.set_erreur(true);
+                api.set_message_vu(false);
                 api.set_message(SANS_REPONSE.into());
                 afficher(&f);
             }
@@ -700,6 +745,7 @@ fn regler(
             if fait.is_ok() {
                 apres(&api);
             }
+            api.set_message_vu(false);
             api.set_message(fait.unwrap_or_else(|e| e).into());
             afficher(&f);
         });
