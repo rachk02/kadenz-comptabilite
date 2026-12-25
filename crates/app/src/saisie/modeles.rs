@@ -52,6 +52,7 @@ fn changer(
         },
         move |f, r| match r {
             Ok((modeles, choisir, lus)) => {
+                api(f).set_nommer(0);
                 recevoir(f, lus);
                 let rang = choisir.and_then(|id| modeles.iter().position(|m| m.id == id));
                 etat(|e| e.modeles = modeles);
@@ -87,7 +88,10 @@ fn nommer(f: &FenetrePrincipale, mode: i32) {
             a.get_libelle()
         }
         _ => match choisi(a.get_modele_choisi()) {
-            Some(m) => m.nom.into(),
+            Some(m) => {
+                etat(|e| e.renomme = Some(m.id));
+                m.nom.into()
+            }
             None => return,
         },
     };
@@ -122,13 +126,15 @@ fn enregistrer_nom(f: &FenetrePrincipale) {
             );
         }
         RENOMMER => {
-            let Some(m) = choisi(a.get_modele_choisi()) else {
+            // Le modèle pour lequel le nom a été demandé, pas celui sous le
+            // curseur maintenant.
+            let Some(id) = etat(|e| e.renomme) else {
                 return;
             };
             changer(
                 move |d, u| {
-                    d.renommer_modele(u, m.id, &nom)?;
-                    Ok(Some(m.id))
+                    d.renommer_modele(u, id, &nom)?;
+                    Ok(Some(id))
                 },
                 "Modèle renommé.".into(),
             );

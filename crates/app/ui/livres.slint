@@ -30,6 +30,11 @@ export struct LigneFicheUi {
     credit: string,
 }
 
+export struct PieceFicheUi {
+    id: int,
+    nom: string,
+}
+
 export global LivresApi {
     // Choix communs aux trois écrans.
     in property <[string]> exercices;
@@ -86,6 +91,9 @@ export global LivresApi {
     in property <[string]> fiche-infos;
     in property <[LigneFicheUi]> fiche-lignes;
     in property <string> fiche-total;
+    in property <[PieceFicheUi]> fiche-pieces;
+    in property <string> fiche-erreur;
+    callback ouvrir-piece(int);
 
     // Relit la vue (entrée sur un écran, choix changé, nouvel essai).
     callback afficher(vue: int);
@@ -534,6 +542,29 @@ component Fiche inherits FicheLaterale {
             Section {
                 horizontal-alignment: Theme.fin;
                 text: LivresApi.fiche-total;
+                wrap: word-wrap;
+            }
+
+            if LivresApi.fiche-pieces.length > 0: Section {
+                horizontal-alignment: Theme.debut;
+                text: @tr("Pièces jointes");
+            }
+            for p in LivresApi.fiche-pieces: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                    text: p.nom;
+                    wrap: word-wrap;
+                }
+                Bouton {
+                    text: @tr("Ouvrir");
+                    clicked => { LivresApi.ouvrir-piece(p.id); }
+                }
+            }
+            if LivresApi.fiche-erreur != "": MessageErreur {
+                text: LivresApi.fiche-erreur;
                 wrap: word-wrap;
             }
         }

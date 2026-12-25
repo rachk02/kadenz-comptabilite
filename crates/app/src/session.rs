@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// Pays des dossiers créés par cette version : code, nom, monnaie et symbole.
-const PAYS: (&str, &str, &str, &str) = ("BF", "Burkina Faso", "XOF", "F CFA");
+const PAYS: (&str, &str, &str, &str) = ("BF", "Burkina Faso", "XOF", "FCFA");
 const NOM_MONNAIE: &str = "Franc CFA";
 /// Deux avancées plus rapprochées que ceci sont un double clic.
 const DOUBLE_CLIC: Duration = Duration::from_millis(500);
@@ -749,7 +749,7 @@ fn montrer_fiche(api: &SessionApi<'_>, champs: [SharedString; 5]) {
 
 /// Vide tout ce qui vient du compte connecté.
 fn oublier(f: &FenetrePrincipale) {
-    crate::saisie::vider(f);
+    let perdus = crate::saisie::vider(f);
     crate::lettrage::vider(f);
     crate::banque::vider(f);
     f.global::<crate::TiersApi>().invoke_oublier();
@@ -760,7 +760,8 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_entreprise(Entreprise::default());
     api.set_comptes(modele(Vec::new()));
     api.set_alerte_sauvegarde("".into());
-    api.set_retour("".into());
+    api.set_retour_erreur(perdus.is_some());
+    api.set_retour(perdus.unwrap_or_default().into());
     api.set_avis("".into());
     montrer_fiche(&api, Default::default());
     api.set_sauvegardes(modele(Vec::new()));
@@ -1185,7 +1186,7 @@ mod essais {
             panic!("création refusée");
         };
         assert_eq!(cree.exercice, "2027, du 01/01/2027 au 31/12/2027");
-        assert_eq!(cree.monnaie, "F CFA (XOF)");
+        assert_eq!(cree.monnaie, "FCFA (XOF)");
         drop(session);
 
         let mut session = Session::new(donnees);

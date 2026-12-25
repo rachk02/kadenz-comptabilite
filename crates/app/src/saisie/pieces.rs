@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use compta_stockage::{Dossier, PIECES_MAX, TAILLE_MAX_PIECE, Utilisateur, nom_de_piece};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -56,24 +57,49 @@ fn lire(chemin: &Path) -> Result<Vec<u8>, String> {
     Ok(contenu)
 }
 
+/// Fichiers choisis confiés au fil de travail : seuls ceux qui sont joints en
+/// sortent, aucun ne se perd quand le travail échoue.
+pub(super) type Restants = Arc<Mutex<Vec<PathBuf>>>;
+
+pub(super) fn confier(fichiers: Vec<PathBuf>) -> Restants {
+    Arc::new(Mutex::new(fichiers))
+}
+
+pub(super) fn reprendre_restants(restants: &Restants) -> Vec<PathBuf> {
+    std::mem::take(&mut *restants.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+pub(super) fn noms(fichiers: &[PathBuf]) -> String {
+    let noms: Vec<String> = fichiers.iter().map(|c| nom_du_fichier(c)).collect();
+    noms.join(", ")
+}
+
 /// Joint les fichiers au brouillard qui vient d'être enregistré ; rend ce qui
 /// n'a pas pu l'être, avec la raison. Sur le fil de travail.
 pub(super) fn joindre_tout(
     d: &mut Dossier,
     u: &Utilisateur,
     brouillon: i64,
-    fichiers: &[PathBuf],
+    restants: &Restants,
 ) -> Vec<String> {
     let mut refus = Vec::new();
-    for chemin in fichiers {
+    let fichiers = restants
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    for chemin in &fichiers {
         let nom = nom_du_fichier(chemin);
         let joint = lire(chemin).and_then(|contenu| {
             d.joindre_piece(u, brouillon, &nom, &contenu)
                 .map(drop)
                 .map_err(|e| e.to_string())
         });
-        if let Err(raison) = joint {
-            refus.push(format!("{nom} : {raison}"));
+        match joint {
+            Ok(()) => restants
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|c| c != chemin),
+            Err(raison) => refus.push(format!("{nom} : {raison}")),
         }
     }
     refus
@@ -265,6 +291,20 @@ fn lancer(chemin: &Path) -> Result<(), String> {
     } else {
         Err("Aucun programme de ce poste n'ouvre ce fichier.".into())
     }
+}
+
+/// Ouvre la pièce d'une écriture validée, depuis les livres : consulter suffit.
+pub(crate) fn ouvrir_validee(
+    id: i64,
+    suite: impl FnOnce(&FenetrePrincipale, Result<(), String>) + Send + 'static,
+) {
+    travailler(
+        move |d, u| {
+            let (nom, contenu) = d.contenu_piece(u, id)?;
+            Ok(copier(id, &nom, &contenu).and_then(|c| lancer(&c)))
+        },
+        move |f, r| suite(f, r.and_then(|r| r)),
+    );
 }
 
 fn ouvrir(rang: i32) {
