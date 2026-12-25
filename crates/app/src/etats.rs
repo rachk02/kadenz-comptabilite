@@ -596,6 +596,18 @@ fn modifier_case(e: &mut Ecran, f: &FenetrePrincipale, cle: String, texte: Strin
     let Some(numero) = e.notes.get(rang).map(|n| n.numero) else {
         return;
     };
+    // Le modèle suit la frappe : une case redessinée (fenêtre redimensionnée)
+    // montre ce qui a été tapé.
+    for t in api.get_note_tableaux().iter() {
+        for l in t.lignes.iter() {
+            for (rang, mut k) in l.cases.iter().enumerate() {
+                if k.cle == cle.as_str() {
+                    k.texte = texte.as_str().into();
+                    l.cases.set_row_data(rang, k);
+                }
+            }
+        }
+    }
     e.cases
         .entry((c.exercice.code().clone(), numero))
         .or_default()
@@ -1054,6 +1066,16 @@ fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
             api.set_export_message(suite.unwrap_or_else(|e| e).into());
         });
     });
+}
+
+/// Les valeurs tapées dans les cases, pour les essais à l'écran.
+#[cfg(test)]
+pub(crate) fn cases_tapees() -> Vec<String> {
+    ECRAN.with(|e| {
+        e.borrow().as_ref().map_or_else(Vec::new, |e| {
+            e.cases.values().flat_map(|c| c.values().cloned()).collect()
+        })
+    })
 }
 
 pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {

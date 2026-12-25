@@ -579,12 +579,40 @@ component Notes inherits HorizontalLayout {
     // saisie pas enregistrée les ramène : rien ne se perd sans le voir.
     property <bool> a-saisir: !EtatsApi.note-sans-objet || EtatsApi.note-modifiee || EtatsApi.note-texte != "";
     property <bool> en-grille: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet;
+    // La zone de texte est refaite quand la note ou l'exercice change : ni
+    // sélection, ni curseur, ni annulation ne passent d'un texte à l'autre.
+    property <int> document: EtatsApi.note-choisie + 1000 * EtatsApi.exercice;
 
     VerticalLayout {
         width: 260px;
 
-        ListView {
+        liste := ScrollView {
+          content-width: self.visible-width;
+
+          VerticalLayout {
+            width: liste.visible-width;
+            alignment: start;
+
             for n[idx] in EtatsApi.notes: Rectangle {
+                // La note choisie reste en vue quand la fenêtre change de taille.
+                property <length> haut: self.y;
+                property <length> vue: liste.visible-height;
+                function montrer() {
+                    if (idx == EtatsApi.note-choisie) {
+                        if (self.y + liste.content-y < 0) {
+                            liste.content-y = -self.y;
+                        } else if (self.y + self.height + liste.content-y > liste.visible-height) {
+                            liste.content-y = liste.visible-height - self.y - self.height;
+                        }
+                    }
+                }
+                changed haut => {
+                    self.montrer();
+                }
+                changed vue => {
+                    self.montrer();
+                }
+
                 // Le titre entier : la ligne grandit avec lui.
                 height: max(62px, bloc.preferred-height + 12px);
                 border-radius: Theme.rayon;
@@ -624,6 +652,7 @@ component Notes inherits HorizontalLayout {
                     }
                 }
             }
+          }
         }
     }
 
@@ -685,10 +714,13 @@ component Notes inherits HorizontalLayout {
                     // Sans libellé fixe (liste des filiales), la première case en tient lieu.
                     property <bool> libre: t.lignes.length > 0 && t.lignes[0].libelle == "";
 
-                    spacing: 10px;
-
-                    for b in ceil((t.colonnes.length - 1) / grille.par-bloc): VerticalLayout {
+                    // Un nombre fixe : un modèle calculé sur la largeur reconstruit toutes
+                    // les cases au moindre remaniement, et la frappe perd sa case. Le modèle
+                    // officiel le plus large a 14 colonnes après le libellé.
+                    for b in 14: VerticalLayout {
+                      if b * grille.par-bloc < t.colonnes.length - 1: VerticalLayout {
                         spacing: 2px;
+                        padding-bottom: 10px;
 
                         HorizontalLayout {
                             alignment: start;
@@ -772,6 +804,7 @@ component Notes inherits HorizontalLayout {
                                 }
                             }
                         }
+                      }
                     }
                 }
 
@@ -782,7 +815,7 @@ component Notes inherits HorizontalLayout {
                     wrap: word-wrap;
                 }
 
-                ZoneTexte {
+                for _ in [root.document]: ZoneTexte {
                     height: 72px;
                     text <=> EtatsApi.note-texte;
                     read-only: EtatsApi.lecture-seule != "";
@@ -813,12 +846,16 @@ component Notes inherits HorizontalLayout {
             vertical-stretch: 1;
         }
 
-        if !root.en-grille && root.a-saisir: ZoneTexte {
+        if !root.en-grille && root.a-saisir: VerticalLayout {
             vertical-stretch: 1;
-            text <=> EtatsApi.note-texte;
-            read-only: EtatsApi.lecture-seule != "";
-            edited(texte) => {
-                EtatsApi.modifier-note(texte);
+
+            for _ in [root.document]: ZoneTexte {
+                vertical-stretch: 1;
+                text <=> EtatsApi.note-texte;
+                read-only: EtatsApi.lecture-seule != "";
+                edited(texte) => {
+                    EtatsApi.modifier-note(texte);
+                }
             }
         }
 
