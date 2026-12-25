@@ -1,6 +1,6 @@
 // Écran Clôture : onglets comme Stock de Kadenz. Chaque geste sans retour passe par
 // la confirmation commune ; un bouton grisé dit pourquoi au survol.
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Infobulle, Page, Pages } from "navigation.slint";
 import { Bouton, Confirmation, Onglets, Theme, Titre, TraitAttente } from "composants.slint";
 
@@ -77,6 +77,14 @@ export component BoutonDit inherits Rectangle {
     height: bouton.preferred-height;
     horizontal-stretch: 0;
 
+    // La zone de survol disparaît avec le blocage : la bulle aussi.
+    property <bool> bloque: root.raison != "" || root.attente;
+    changed bloque => {
+        if (!self.bloque) {
+            Infobulle.texte = "";
+        }
+    }
+
     bouton := Bouton {
         width: parent.width;
         text: root.text;
@@ -100,62 +108,58 @@ export component BoutonDit inherits Rectangle {
     }
 }
 
-component ListeControles inherits VerticalLayout {
-    in property <[ControleUi]> controles;
+component LigneControle inherits VerticalLayout {
+    in property <ControleUi> c;
 
-    alignment: start;
+    padding-top: 6px;
+    spacing: 4px;
 
-    for c in root.controles: VerticalLayout {
-        padding-top: 6px;
-        spacing: 4px;
+    HorizontalLayout {
+        height: 30px;
+        spacing: 12px;
 
-        HorizontalLayout {
-            height: 30px;
-            spacing: 12px;
-
-            Text {
-                width: 130px;
-                text: c.etat;
-                font-weight: c.rang == 1 ? 700 : 400;
-                color: c.rang == 1 ? Theme.erreur : c.rang == 2 ? Theme.texte : Theme.texte-secondaire;
-                vertical-alignment: center;
-                horizontal-alignment: Theme.debut;
-            }
-
-            Text {
-                horizontal-stretch: 1;
-                text: c.libelle;
-                color: Theme.texte;
-                wrap: word-wrap;
-                vertical-alignment: center;
-                horizontal-alignment: Theme.debut;
-            }
-
-            if c.lien != "": Bouton {
-                text: c.lien;
-                discret: true;
-                clicked => {
-                    ClotureApi.aller(c.code);
-                }
-            }
+        Text {
+            width: 130px;
+            text: root.c.etat;
+            font-weight: root.c.rang == 1 ? 700 : 400;
+            color: root.c.rang == 1 ? Theme.erreur : root.c.rang == 2 ? Theme.texte : Theme.texte-secondaire;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
         }
 
-        if c.message != "": HorizontalLayout {
-            padding-left: 142px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.c.libelle;
+            color: Theme.texte;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+        }
 
-            Text {
-                text: c.message;
-                font-size: Theme.taille-petite;
-                color: Theme.texte-secondaire;
-                wrap: word-wrap;
-                horizontal-alignment: Theme.debut;
+        if root.c.lien != "": Bouton {
+            text: root.c.lien;
+            discret: true;
+            clicked => {
+                ClotureApi.aller(root.c.code);
             }
         }
+    }
 
-        Rectangle {
-            height: 1px;
-            background: Theme.fond-discret;
+    if root.c.message != "": HorizontalLayout {
+        padding-left: 142px;
+
+        Text {
+            text: root.c.message;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
         }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.fond-discret;
     }
 }
 
@@ -189,11 +193,21 @@ export component PageCloture inherits Rectangle {
         Confirmation.prudent = true;
     }
 
+    // Un message ne survit ni à la visite ni à l'onglet.
+    function effacer() {
+        if (!ClotureApi.occupe) {
+            ClotureApi.message = "";
+            ClotureApi.erreur = false;
+        }
+    }
+
     property <int> onglet: ClotureApi.onglet;
     changed onglet => {
+        root.effacer();
         ClotureApi.afficher();
     }
     init => {
+        root.effacer();
         ClotureApi.afficher();
     }
 
@@ -279,9 +293,12 @@ export component PageCloture inherits Rectangle {
             vertical-stretch: 1;
             spacing: 8px;
 
-            ListeControles {
+            VerticalLayout {
                 vertical-stretch: 0;
-                controles: ClotureApi.controles-mois;
+
+                for c in ClotureApi.controles-mois: LigneControle {
+                    c: c;
+                }
             }
 
             ListView {
@@ -377,11 +394,11 @@ export component PageCloture inherits Rectangle {
                 }
             }
 
-            ScrollView {
+            ListView {
                 vertical-stretch: 1;
 
-                ListeControles {
-                    controles: ClotureApi.controles-exercice;
+                for c in ClotureApi.controles-exercice: LigneControle {
+                    c: c;
                 }
             }
         }

@@ -124,7 +124,8 @@ fn un_taux_regle_nomme_ses_montants() {
     assert!(ajouter_taux(&mut e.d, &e.u, "Essai", "10", "701").is_err());
     ajouter_taux(&mut e.d, &e.u, "Taux d'essai", "7,5", collectee.as_str()).unwrap();
     let (lu, vue) = vue(&e, 1);
-    assert_eq!(rangee(&vue, "Taux d'essai (7,5 %)").cellules[0], "180");
+    let cellules = &rangee(&vue, "Taux d'essai (7,5 %)").cellules;
+    assert_eq!((cellules[0].as_str(), cellules[2].as_str()), ("180", "180"));
     retirer_taux(&mut e.d, &e.u, &lu.taux[0]).unwrap();
     assert!(e.d.taux_tva().unwrap().is_empty());
     assert_eq!(centiemes("18 %"), Some(1_800));

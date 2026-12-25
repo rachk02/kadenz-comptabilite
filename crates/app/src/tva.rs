@@ -279,7 +279,7 @@ pub(crate) fn presenter(lu: &Lu) -> Result<Vue, compta_domaine::Erreur> {
 
     if !etat.taux.is_empty() {
         vue.texte(SECTION, "Par taux", [""; 4]);
-        vue.texte(ENTETE, "Taux", ["Collectée", "Déductible", "", ""]);
+        vue.texte(ENTETE, "Taux", ["Collectée", "Déductible", "Solde", ""]);
         let mut libelles: Vec<Option<&TauxTva>> = Vec::new();
         for t in &etat.taux {
             if !libelles.contains(&t.taux.as_ref()) {
@@ -297,13 +297,15 @@ pub(crate) fn presenter(lu: &Lu) -> Result<Vue, compta_domaine::Erreur> {
                 Some(t) => format!("{} ({})", t.libelle, taux_dit(t.centiemes)),
                 None => "Sans taux réglé".into(),
             };
+            let (collectee, deductible) = (de(NatureTva::Collectee), de(NatureTva::Deductible));
+            let solde = union(Orientation::Credit, collectee.iter().chain(&deductible))?;
             vue.montants(
                 LIGNE,
                 &nom,
                 [
-                    de(NatureTva::Collectee).map(|c| ("collectée", c)),
-                    de(NatureTva::Deductible).map(|c| ("déductible", c)),
-                    None,
+                    collectee.map(|c| ("collectée", c)),
+                    deductible.map(|c| ("déductible", c)),
+                    Some(("solde", solde)),
                     None,
                 ],
             );
@@ -456,6 +458,8 @@ pub(crate) fn retirer_taux(
 struct Ecran {
     envoi: Option<Sender<Ordre>>,
     generation: u64,
+    /// Change à la fermeture du dossier.
+    dossier: u64,
     lu: Option<Lu>,
     vue: Vue,
 }
@@ -603,8 +607,16 @@ fn afficher(f: &FenetrePrincipale) {
     let (exercice, periode) = (api.get_exercice(), api.get_periode());
     let faible = f.as_weak();
     Lecteur::new(envoi).lire(Box::new(move |ouvert| {
-        let lu = match ouvert {
-            Some((d, u)) => lire(d, u, exercice, periode).map_err(|e| e.to_string()),
+        // Lecture et présentation sur le fil de travail : les lignes sont copiées.
+        let montre = match ouvert {
+            Some((d, u)) => lire(d, u, exercice, periode)
+                .map_err(|e| e.to_string())
+                .and_then(|lu| match lu {
+                    Some(lu) => presenter(&lu)
+                        .map(|vue| Some((lu, vue)))
+                        .map_err(|e| e.to_string()),
+                    None => Ok(None),
+                }),
             None => Err(FERME.into()),
         };
         let _ = faible.upgrade_in_event_loop(move |f| {
@@ -613,12 +625,6 @@ fn afficher(f: &FenetrePrincipale) {
             }
             let api = f.global::<TvaApi>();
             api.set_lecture(false);
-            let montre = lu.and_then(|lu| match lu {
-                Some(lu) => presenter(&lu)
-                    .map(|vue| Some((lu, vue)))
-                    .map_err(|e| e.to_string()),
-                None => Ok(None),
-            });
             // Une lecture refusée ne laisse pas les anciens chiffres.
             ecran(|e| (e.lu, e.vue) = (None, Vue::default()));
             match montre {
@@ -644,10 +650,7 @@ fn regler(
     if api.get_occupe() {
         return;
     }
-    let Some((envoi, generation)) = ecran(|e| {
-        e.generation += 1;
-        e.envoi.clone().map(|envoi| (envoi, e.generation))
-    }) else {
+    let Some((envoi, dossier)) = ecran(|e| e.envoi.clone().map(|envoi| (envoi, e.dossier))) else {
         return;
     };
     api.set_occupe(true);
@@ -659,11 +662,12 @@ fn regler(
             None => Err(FERME.into()),
         };
         let _ = faible.upgrade_in_event_loop(move |f| {
-            let api = f.global::<TvaApi>();
-            api.set_occupe(false);
-            if ecran(|e| e.generation != generation) {
+            // Dossier refermé entre-temps : rien à dire ni à relire.
+            if ecran(|e| e.dossier != dossier) {
                 return;
             }
+            let api = f.global::<TvaApi>();
+            api.set_occupe(false);
             api.set_erreur(fait.is_err());
             if fait.is_ok() {
                 apres(&api);
@@ -677,6 +681,7 @@ fn regler(
 fn oublier(f: &FenetrePrincipale) {
     ecran(|e| {
         e.generation += 1;
+        e.dossier += 1;
         e.lu = None;
         e.vue = Vue::default();
     });

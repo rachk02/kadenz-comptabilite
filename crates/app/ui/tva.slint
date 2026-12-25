@@ -136,6 +136,8 @@ component Etat inherits VerticalLayout {
                 for cellule[i] in r.cellules: Rectangle {
                     width: 130px;
                     border-radius: Theme.rayon;
+                    border-width: clavier.has-focus ? 1px : 0px;
+                    border-color: Theme.accent;
                     background: zone.enabled && zone.has-hover ? Theme.doux-survol : transparent;
                     accessible-role: button;
                     accessible-enabled: r.ids[i] >= 0;
@@ -146,11 +148,22 @@ component Etat inherits VerticalLayout {
                         }
                     }
 
-                    zone := TouchArea {
+                    clavier := FocusScope {
                         enabled: r.ids[i] >= 0;
-                        mouse-cursor: self.enabled ? pointer : default;
-                        clicked => {
-                            TvaApi.ouvrir(r.ids[i]);
+                        key-pressed(e) => {
+                            if (e.text == Key.Return || e.text == " ") {
+                                TvaApi.ouvrir(r.ids[i]);
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        zone := TouchArea {
+                            enabled: r.ids[i] >= 0;
+                            mouse-cursor: self.enabled ? pointer : default;
+                            clicked => {
+                                TvaApi.ouvrir(r.ids[i]);
+                            }
                         }
                     }
 
@@ -295,10 +308,16 @@ component Reglages inherits VerticalLayout {
 
     vertical-stretch: 1;
 
-    ScrollView {
+    defile := ScrollView {
         vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: contenu.preferred-height;
 
-        VerticalLayout {
+        contenu := VerticalLayout {
+            y: 0px;
+            width: defile.visible-width;
+            height: self.preferred-height;
+            padding-right: 4px;
             alignment: start;
             spacing: 8px;
 

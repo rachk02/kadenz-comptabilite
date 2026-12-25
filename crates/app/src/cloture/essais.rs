@@ -243,14 +243,15 @@ fn l_alerte_de_l_article_22_dit_les_deux_dates() {
 }
 
 /// Dossier fictif pour le pilote d'essai : `COMPTA_DEMO` (dossier des données).
-/// Lancé à la demande seulement.
+/// Avec `COMPTA_DEMO_CLOTURE`, prêt pour la clôture de 2025, à côté d'un second
+/// dossier vide. Lancé à la demande seulement.
 #[test]
 #[ignore = "écrit le dossier d'essai du pilote"]
 fn preparer_le_dossier_du_pilote() {
     let Some(racine) = std::env::var_os("COMPTA_DEMO").map(PathBuf::from) else {
         return;
     };
-    let mut e = Essai::neuf(racine);
+    let mut e = Essai::neuf(racine.clone());
     e.passer(
         "OD",
         le(2025, 1, 10),
@@ -278,12 +279,21 @@ fn preparer_le_dossier_du_pilote() {
             ("444", Sens::Credit, 90_000),
         ],
     );
-    let attente = e.piece(
-        "OD",
-        le(2025, 2, 20),
-        &[("521", Sens::Debit, 25_000), ("701", Sens::Credit, 25_000)],
-    );
-    e.d.enregistrer_brouillon(&e.u, None, &attente).unwrap();
+    if std::env::var_os("COMPTA_DEMO_CLOTURE").is_some() {
+        creer_exercice(&mut e.d, &e.u, 2026).unwrap();
+        for m in 1..=11 {
+            clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui()).unwrap();
+        }
+        let vide = demonstration::nouveau_dossier("demonstration", MDP).unwrap();
+        Depot::new(&racine).creer(&vide).unwrap();
+    } else {
+        let attente = e.piece(
+            "OD",
+            le(2025, 2, 20),
+            &[("521", Sens::Debit, 25_000), ("701", Sens::Credit, 25_000)],
+        );
+        e.d.enregistrer_brouillon(&e.u, None, &attente).unwrap();
+    }
     // Le dossier reste pour le pilote.
     std::mem::forget(e);
 }

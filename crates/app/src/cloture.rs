@@ -355,15 +355,13 @@ fn refus_de_droit(droit: bool, geste: &str) -> Option<String> {
     (!droit).then(|| format!("Votre rôle ne permet pas de {geste}."))
 }
 
-/// Première raison de refus, et le nombre des autres.
+/// La bulle tient sur une ligne : le détail est déjà dans la liste.
 fn raison(points: &[Point]) -> Option<String> {
-    let bloquants: Vec<&Point> = points.iter().filter(|p| p.etat == Etat::Bloque).collect();
-    let premier = bloquants.first()?;
-    Some(match bloquants.len() - 1 {
-        0 => premier.message.clone(),
-        1 => format!("{} Un autre point bloque.", premier.message),
-        n => format!("{} {n} autres points bloquent.", premier.message),
-    })
+    match points.iter().filter(|p| p.etat == Etat::Bloque).count() {
+        0 => None,
+        1 => Some("1 point bloque : voir la liste.".into()),
+        n => Some(format!("{n} points bloquent : voir la liste.")),
+    }
 }
 
 /// Exercice à clore, sa première période ouverte, et si c'est la dernière.
@@ -752,6 +750,9 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
         let avancement = move |fait: u64, total: u64| {
             if fait.is_multiple_of(500) {
                 let _ = en_marche.upgrade_in_event_loop(move |f| {
+                    if ecran(|e| e.generation != generation) {
+                        return;
+                    }
                     f.global::<ClotureApi>().set_avancement(
                         format!("Vérification des écritures : {fait} sur {total}.").into(),
                     );
