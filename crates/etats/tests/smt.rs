@@ -325,6 +325,14 @@ fn tva_comptant_comme_a_terme() {
     ];
     let l2 = |n: &[EcritureValidee]| montant(&smt(n).resultat, 2);
     assert_eq!([l2(&comptant), l2(&a_terme)], [Ok(118), Ok(118)]);
+    for n in [&comptant[..], &a_terme[..]] {
+        assert!(
+            smt(n)
+                .mentions
+                .iter()
+                .any(|m| m.contains("taxes comprises"))
+        );
+    }
     let achat = [e(1, "BQ", 2, &[("6011", 100), ("4452", 18), ("521", -118)])];
     assert_eq!(montant(&smt(&achat).resultat, 5), Ok(118));
 }

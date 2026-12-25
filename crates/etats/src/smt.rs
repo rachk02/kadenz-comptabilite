@@ -113,7 +113,8 @@ pub struct Smt {
     /// TVA) : comptés en « autres », à préciser par une ventilation.
     pub a_preciser: Vec<RefEcriture>,
     pub a_ventiler: Vec<AVentiler>,
-    /// À montrer sous les états : le renvoi (1) des immobilisations (p. 1081).
+    /// À montrer sous les états : le renvoi (1) des immobilisations (p. 1081),
+    /// et que les montants sont toutes taxes comprises s'il y a de la TVA.
     pub mentions: Vec<String>,
 }
 
@@ -685,7 +686,14 @@ pub fn calculer(
         .filter_map(|l| l.get(3))
         .filter(|libelle| libelle.starts_with("(1)"))
         .map(String::from)
-        .collect();
+        .collect::<Vec<_>>();
+    let mut mentions = mentions;
+    if n.iter()
+        .flat_map(EcritureValidee::lignes)
+        .any(|l| table.prend("TVA", l.compte.as_str()))
+    {
+        mentions.push("Recettes et dépenses montrées toutes taxes comprises.".into());
+    }
 
     Ok(Smt {
         mentions,
