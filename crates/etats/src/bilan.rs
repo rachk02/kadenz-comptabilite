@@ -126,7 +126,7 @@ impl Tables {
                         };
                         let saisie = self.repartitions[exercice].get(numero).filter(|p| {
                             p.keys().all(|r| refs.contains(&r.as_str()))
-                                && Montant::somme(p.values().copied()).ok() == Some(attendu)
+                                && crate::repartition_valide(p, attendu)
                         });
                         if let Some(parts) = saisie {
                             for (r, part) in parts {

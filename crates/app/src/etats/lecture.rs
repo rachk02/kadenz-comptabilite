@@ -500,7 +500,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             .iter()
             .find(|(k, _)| k.as_str() == compte.as_str())
             .and_then(|(_, m)| m.oppose().ok());
-        if Montant::somme(parts.values().copied()).ok() != solde {
+        if !solde.is_some_and(|s| compta_etats::repartition_valide(parts, s)) {
             return format!(
                 "La répartition enregistrée du compte {compte} ne correspond plus au solde : \
                  elle n'est pas appliquée."

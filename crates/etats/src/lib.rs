@@ -173,6 +173,15 @@ pub struct Tables {
     exploitation: BTreeMap<String, bool>,
 }
 
+/// Une répartition vaut si sa somme est le solde et si aucune part n'est de
+/// signe contraire : une part négative fausserait un net.
+pub fn repartition_valide(parts: &BTreeMap<String, Montant>, attendu: Montant) -> bool {
+    Montant::somme(parts.values().copied()).ok() == Some(attendu)
+        && parts
+            .values()
+            .all(|m| m.unites() == 0 || m.unites().signum() == attendu.unites().signum())
+}
+
 /// Par compte partagé, le montant de chaque poste, dans le signe de la colonne.
 pub type Repartition = BTreeMap<String, BTreeMap<String, Montant>>;
 

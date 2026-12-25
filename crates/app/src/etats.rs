@@ -144,11 +144,10 @@ fn repartir(e: &mut Ecran, f: &FenetrePrincipale, compte: String) {
             }
         }
     }
-    let somme = Montant::somme(parts.values().copied()).ok();
-    if !parts.is_empty() && somme != Some(q.a_repartir) {
+    if !parts.is_empty() && !compta_etats::repartition_valide(&parts, q.a_repartir) {
         api.set_question_erreur(
             format!(
-                "La somme des postes doit être {} pour le compte {compte}.",
+                "La somme des postes doit être {} pour le compte {compte}, sans part de signe contraire.",
                 montant(q.a_repartir)
             )
             .into(),
