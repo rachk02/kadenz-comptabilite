@@ -942,3 +942,32 @@ fn virement_13_au_brouillard_suspend_la_proposition() {
     e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
     assert!(proposee(&e, 2028).is_none());
 }
+
+/// Relecture : l'horloge avancée doit rester signalée après la connexion, sans
+/// laquelle on n'atteint pas l'écran de clôture.
+#[test]
+fn relecture_la_connexion_ne_masque_pas_l_ecart_d_horloge() {
+    let mut e = avec_exercices(2028);
+    // La dernière opération date de 60 jours avant la date du poste.
+    let aujourd = chrono::Local::now().date_naive();
+    let ancienne = format!("{}T10:00:00", aujourd - chrono::Days::new(60));
+    e.dossier
+        .conn
+        .execute(
+            "INSERT INTO audit (date, utilisateur, entite, entite_id, action)
+             VALUES (?1, 'aïcha', 'ecriture', '1', 'validation')",
+            [ancienne],
+        )
+        .unwrap();
+    assert!(
+        e.dossier
+            .ecart_horloge(&e.admin, aujourd)
+            .unwrap()
+            .is_some()
+    );
+    let admin = e.dossier.connecter("aïcha", MDP).unwrap();
+    assert!(
+        e.dossier.ecart_horloge(&admin, aujourd).unwrap().is_some(),
+        "après la seule connexion, l'écart n'est plus signalé"
+    );
+}

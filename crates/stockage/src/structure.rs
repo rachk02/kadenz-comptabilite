@@ -148,10 +148,18 @@ pub struct EcartHorloge {
 }
 
 fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
+    // Ni la session (connexion, mot de passe), ni les sauvegardes, ni les
+    // éditions : la connexion précède toute clôture et masquerait l'écart.
     let Some(date) = conn
-        .query_row("SELECT date FROM audit ORDER BY id DESC LIMIT 1", [], |r| {
-            r.get::<_, String>(0)
-        })
+        .query_row(
+            "SELECT date FROM audit
+             WHERE entite NOT IN ('sauvegarde', 'edition')
+               AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
+                                  'reinitialisation_mot_de_passe')
+             ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get::<_, String>(0),
+        )
         .optional()?
     else {
         return Ok(None);
