@@ -703,6 +703,13 @@ component EcranChoix inherits EcranCarte {
 
         Rectangle { height: 8px; }
 
+        if SessionApi.avis != "": Text {
+            horizontal-alignment: Theme.debut;
+            text: SessionApi.avis;
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+
         if SessionApi.dossiers.length > 8: ChampLigne {
             placeholder-text: @tr("Rechercher");
             discret: true;

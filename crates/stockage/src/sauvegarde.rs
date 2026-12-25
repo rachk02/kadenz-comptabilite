@@ -800,6 +800,8 @@ fn preparer(
         return Err(Erreur::Annule);
     }
     chaine?;
+    // Une pièce jointe altérée ne revient pas sans le dire.
+    crate::pieces::verifier_pieces_jointes(&conn)?;
     let retirees = match courante {
         Some(avant) => Some(avant.difference(&maillons(&conn)?).count()),
         None => None,

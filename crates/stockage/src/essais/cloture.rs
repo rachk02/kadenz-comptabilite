@@ -792,3 +792,153 @@ fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
         .unwrap();
     assert_eq!(inscrites(&e).len(), avant + 1);
 }
+
+fn individuelle(e: &mut Essai) {
+    e.dossier
+        .regler_parametre(
+            &e.admin,
+            crate::ENTREPRISE_INDIVIDUELLE,
+            &serde_json::json!(true),
+        )
+        .unwrap();
+}
+
+fn lignes_de(b: &Brouillard) -> Vec<(String, Sens, i64)> {
+    b.lignes
+        .iter()
+        .map(|l| (l.compte.as_str().to_owned(), l.sens, l.montant.unites()))
+        .collect()
+}
+
+fn proposee(e: &Essai, a: i32) -> Option<Brouillard> {
+    e.dossier.affectation_proposee(&e.admin, &code(a)).unwrap()
+}
+
+/// Décision 7 : proposée au 103, jamais écrite sans validation.
+#[test]
+fn affectation_proposee_au_103_puis_validee() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    // Sans le réglage, rien n'est proposé.
+    assert!(proposee(&e, 2028).is_none());
+    individuelle(&mut e);
+
+    let avant = soldes(&e, 2028, None);
+    let b = proposee(&e, 2028).unwrap();
+    assert_eq!(b.journal, "OD");
+    assert_eq!(b.date_valeur, Some(le(2028, 1, 1)));
+    assert_eq!(
+        lignes_de(&b),
+        [
+            ("131".into(), Sens::Debit, 800),
+            ("103".into(), Sens::Credit, 800)
+        ]
+    );
+    // La proposition seule n'écrit rien.
+    assert_eq!(soldes(&e, 2028, None), avant);
+
+    // Au brouillard, elle ne se propose pas une seconde fois.
+    let id = e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
+    assert!(proposee(&e, 2028).is_none());
+    e.dossier
+        .valider_brouillons(&e.admin, &[id], &Suivi::default())
+        .unwrap();
+    assert!(proposee(&e, 2028).is_none());
+    assert!(!soldes(&e, 2028, None).iter().any(|(n, _)| n == "131"));
+    clore_les_mois(&mut e);
+    assert!(!bloquants(&e, 2028).contains("affectation"));
+    cloturer(&mut e, 2028).unwrap();
+}
+
+/// Une perte va au débit du 103 ; une affectation partielle laisse le reste.
+#[test]
+fn affectation_proposee_d_une_perte_et_d_un_reste() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    let charge = compte_de(&e, "601");
+    passer(&mut e, le(2027, 3, 5), &charge, &client, 500);
+    passer(&mut e, le(2027, 3, 6), &client, &vente, 200);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let perte = compte_de(&e, "139");
+    let report = compte_de(&e, "129");
+    passer(&mut e, le(2028, 2, 1), &report, &perte, 100);
+    assert_eq!(
+        lignes_de(&proposee(&e, 2028).unwrap()),
+        [
+            ("139".into(), Sens::Credit, 200),
+            ("103".into(), Sens::Debit, 200)
+        ]
+    );
+}
+
+/// Le résultat de 2028 viré du 138 au 131 n'est pas un résultat antérieur, et
+/// une affectation saisie à la main au brouillard empêche la proposition.
+#[test]
+fn affectation_sans_le_resultat_de_l_exercice_ni_double_brouillard() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let solde = compte_de(&e, "138");
+    let benefice = compte_de(&e, "131");
+    passer(&mut e, le(2028, 12, 31), &vente, &solde, 500);
+    passer(&mut e, le(2028, 12, 31), &solde, &benefice, 500);
+    let mut b = proposee(&e, 2028).unwrap();
+    assert_eq!(
+        lignes_de(&b),
+        [
+            ("131".into(), Sens::Debit, 800),
+            ("103".into(), Sens::Credit, 800)
+        ]
+    );
+    b.origine = "saisie".into();
+    e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
+    assert!(proposee(&e, 2028).is_none());
+}
+
+/// Le résultat viré au 1301 laisse le 131 à zéro : la proposition débite le
+/// 1301, affecté en partie ou non.
+#[test]
+fn affectation_depuis_le_compte_qui_porte_le_solde() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let benefice = compte_de(&e, "131");
+    let instance = compte_de(&e, "1301");
+    passer(&mut e, le(2028, 1, 15), &benefice, &instance, 800);
+    let du_1301 = |m| {
+        vec![
+            (instance.as_str().to_owned(), Sens::Debit, m),
+            ("103".into(), Sens::Credit, m),
+        ]
+    };
+    assert_eq!(lignes_de(&proposee(&e, 2028).unwrap()), du_1301(800));
+    let report = compte_de(&e, "121");
+    passer(&mut e, le(2028, 2, 1), &instance, &report, 300);
+    assert_eq!(lignes_de(&proposee(&e, 2028).unwrap()), du_1301(500));
+}
+
+#[test]
+fn virement_13_au_brouillard_suspend_la_proposition() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let mut b = proposee(&e, 2028).unwrap();
+    b.origine = "saisie".into();
+    b.lignes[1].compte = compte_de(&e, "1301");
+    e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
+    assert!(proposee(&e, 2028).is_none());
+}

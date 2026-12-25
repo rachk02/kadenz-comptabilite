@@ -20,7 +20,7 @@ pub fn nouveau_dossier(identifiant: &str, mot_de_passe: &str) -> Resultat<Nouvea
     let jour = |m, j| {
         NaiveDate::from_ymd_opt(2027, m, j).ok_or_else(|| refus("Date d'essai refusée.", &[]))
     };
-    let monnaie = Monnaie::nouvelle("XOF", "F CFA")?;
+    let monnaie = Monnaie::nouvelle("XOF", "FCFA")?;
     Ok(NouveauDossier {
         fiche: Fiche {
             raison_sociale: RAISON_SOCIALE.into(),

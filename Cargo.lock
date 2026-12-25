@@ -917,6 +917,7 @@ dependencies = [
 name = "compta-etats"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "compta-domaine",
  "compta-plan",
  "csv",

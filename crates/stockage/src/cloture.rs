@@ -6,8 +6,8 @@ use chrono::NaiveDate;
 use compta_domaine::cloture::{Report, contre_passation, report_a_nouveaux};
 use compta_domaine::livres::{Balance, Cumuls};
 use compta_domaine::{
-    Brouillard, Calendrier, CodeExercice, EcritureValidee, Exercice, Montant, NumeroCompte,
-    Periode, RefEcriture,
+    Brouillard, Calendrier, CodeExercice, EcritureValidee, Exercice, Ligne, Montant, NumeroCompte,
+    Periode, RefEcriture, Sens,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
@@ -74,6 +74,14 @@ fn signale(nature: Nature, message: impl Into<String>) -> Controle {
         message: message.into(),
     }
 }
+
+/// Réglage du dossier (`regler_parametre`, valeur `true`) : l'entité est une
+/// entreprise individuelle. La forme juridique est un texte libre : elle n'est
+/// pas devinée.
+pub const ENTREPRISE_INDIVIDUELLE: &str = "entreprise_individuelle";
+
+/// Compte « Capital personnel » (p. 219 et 297 du scan officiel).
+const CAPITAL_PERSONNEL: &str = "103";
 
 /// Résultat d'une clôture d'exercice ou d'un report.
 #[derive(Debug, Clone)]
@@ -215,7 +223,19 @@ fn controle_affectation(conn: &Connection, code: &CodeExercice) -> Resultat<Opti
     if !ouvert_13 {
         return Ok(None);
     }
-    let reste: i64 = conn.query_row(
+    let reste = reste_a_affecter(conn, code)?;
+    Ok((reste != 0).then(|| {
+        bloque(Nature::Affectation,
+            "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
+        )
+    }))
+}
+
+/// Ce qui reste au 13 du résultat antérieur : toutes les écritures de
+/// l'exercice, sauf celles qui soldent les classes 6 à 8. Un virement d'un
+/// compte 13 à l'autre ne le change pas.
+fn reste_a_affecter(conn: &Connection, code: &CodeExercice) -> Resultat<i64> {
+    Ok(conn.query_row(
         "SELECT coalesce(sum(iif(l.sens = 1, l.montant, -l.montant)), 0)
          FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
          WHERE e.exercice = ?1 AND l.compte >= '13' AND l.compte < '14'
@@ -223,12 +243,84 @@ fn controle_affectation(conn: &Connection, code: &CodeExercice) -> Resultat<Opti
                              AND g.compte >= '6' AND g.compte < '9')",
         [code.as_str()],
         |r| r.get(0),
+    )?)
+}
+
+/// Les comptes 13 à solder et leurs montants (débit moins crédit), dont la
+/// somme est `reste`. `None` si rien ne les désigne sûrement.
+fn porteurs(
+    conn: &Connection,
+    code: &CodeExercice,
+    ouverture: &[(NumeroCompte, Montant)],
+    reste: Montant,
+) -> Resultat<Option<Vec<(NumeroCompte, Montant)>>> {
+    let mut requete = conn.prepare(
+        "SELECT l.compte, sum(iif(l.sens = 1, l.montant, -l.montant))
+         FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+         WHERE e.exercice = ?1 AND l.compte >= '13' AND l.compte < '14'
+             AND NOT EXISTS (SELECT 1 FROM ligne g WHERE g.ecriture = e.rang
+                             AND g.compte >= '6' AND g.compte < '9')
+         GROUP BY l.compte ORDER BY l.compte",
     )?;
-    Ok((reste != 0).then(|| {
-        bloque(Nature::Affectation,
-            "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
-        )
-    }))
+    let mut soldes = Vec::new();
+    let mut lignes = requete.query([code.as_str()])?;
+    while let Some(r) = lignes.next()? {
+        let solde = Montant::new(r.get(1)?);
+        if solde != Montant::ZERO {
+            soldes.push((NumeroCompte::nouveau(&r.get::<_, String>(0)?)?, solde));
+        }
+    }
+    let sens = |m: Montant| m.unites().signum();
+    let memes: Vec<_> = soldes
+        .iter()
+        .filter(|(_, s)| sens(*s) == sens(reste))
+        .cloned()
+        .collect();
+    // Une ouverture avec bénéfice et perte reste telle quelle.
+    let de_l_ouverture = soldes.iter().all(|(compte, solde)| {
+        ouverture.iter().any(|(o, montant)| {
+            o == compte
+                && sens(*montant) == sens(*solde)
+                && solde.unites().unsigned_abs() <= montant.unites().unsigned_abs()
+        })
+    });
+    if memes.len() == soldes.len() || de_l_ouverture {
+        return Ok(Some(soldes));
+    }
+    // Un seul compte du bon côté et assez garni ; les autres viennent du
+    // résultat de l'exercice viré d'un compte 13 à l'autre.
+    Ok(match memes.as_slice() {
+        [(compte, solde)] if solde.unites().unsigned_abs() >= reste.unites().unsigned_abs() => {
+            Some(vec![(compte.clone(), reste)])
+        }
+        _ => None,
+    })
+}
+
+/// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
+/// elle touche le 13 sans toucher aux classes 6 à 8.
+fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
+    let mut requete = conn.prepare("SELECT contenu FROM brouillon")?;
+    let mut lignes = requete.query([])?;
+    while let Some(r) = lignes.next()? {
+        let Ok(b) = serde_json::from_str::<Brouillard>(&r.get::<_, String>(0)?) else {
+            continue;
+        };
+        let ailleurs = b
+            .date_valeur
+            .is_some_and(|d| d < exercice.debut() || d > exercice.fin());
+        let gestion = b
+            .lignes
+            .iter()
+            .any(|l| l.compte.as_str().starts_with(['6', '7', '8']));
+        // Un virement d'un compte 13 à l'autre aussi : il change le compte à
+        // débiter.
+        let sur_13 = b.lignes.iter().any(|l| l.compte.as_str().starts_with("13"));
+        if b.journal != JOURNAL_A_NOUVEAUX && !ailleurs && !gestion && sur_13 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Contrôles propres au report de `code` vers l'exercice suivant.
@@ -646,6 +738,85 @@ impl Dossier {
                 resultat: report.resultat,
             })
         })
+    }
+
+    /// Entreprise individuelle : l'écriture qui vire au compte 103 le résultat
+    /// resté au 131 ou au 139 à l'ouverture de l'exercice `code`. **Rien n'est
+    /// écrit** : l'utilisateur la relit puis la valide lui-même. `None` hors
+    /// entreprise individuelle, sans résultat à affecter, ou si elle attend
+    /// déjà au brouillard. Choix du logiciel (compte 103 d'après la p. 297).
+    pub fn affectation_proposee(
+        &self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+    ) -> Resultat<Option<Brouillard>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        if self.parametre(ENTREPRISE_INDIVIDUELLE)? != Some(json!(true)) {
+            return Ok(None);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let calendrier = calendrier(&tx)?;
+        let exercice = voisins(&calendrier, code)?.1;
+        let mut ouverture = soldes(&cumuls(&tx, code, Some(JOURNAL_A_NOUVEAUX))?)?;
+        ouverture.retain(|(n, _)| n.as_str().starts_with("13"));
+        let reste = Montant::new(reste_a_affecter(&tx, code)?);
+        if clos(exercice) || ouverture.is_empty() || reste == Montant::ZERO {
+            return Ok(None);
+        }
+        let origine = format!("affectation du résultat proposée, exercice {code}");
+        if affectation_au_brouillard(&tx, exercice)? {
+            return Ok(None);
+        }
+        let ligne = |compte: &str, solde: Montant| -> Resultat<Ligne> {
+            // `solde` : montant à passer, au débit s'il est positif.
+            let (sens, montant) = if solde > Montant::ZERO {
+                (Sens::Debit, solde)
+            } else {
+                (Sens::Credit, solde.oppose()?)
+            };
+            Ok(Ligne::new(NumeroCompte::nouveau(compte)?, sens, montant))
+        };
+        // Débiter les comptes 13 qui portent le solde aujourd'hui : le résultat
+        // peut avoir été viré au 130 ou au 1301.
+        let restes = porteurs(&tx, code, &ouverture, reste)?.ok_or_else(|| {
+            refus(
+                "Les comptes 13 ne disent pas lequel porte le résultat à affecter : saisissez l'affectation à la main.",
+                &[],
+            )
+        })?;
+        let mut lignes = Vec::new();
+        for (compte, solde) in &restes {
+            lignes.push(ligne(compte.as_str(), solde.oppose()?)?);
+        }
+        let capital = reste;
+        if lignes.is_empty() {
+            return Ok(None);
+        }
+        if capital != Montant::ZERO {
+            let utilisable: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM compte WHERE numero = ?1 AND ferme = 0)
+                     AND NOT EXISTS (SELECT 1 FROM compte
+                                     WHERE numero > ?1 AND numero < ?1 || ':')",
+                [CAPITAL_PERSONNEL],
+                |r| r.get(0),
+            )?;
+            if !utilisable {
+                return Err(refus(
+                    "Le compte {} est fermé ou subdivisé : saisissez l'affectation à la main.",
+                    &[&CAPITAL_PERSONNEL],
+                ));
+            }
+            lignes.push(ligne(CAPITAL_PERSONNEL, capital)?);
+        }
+        Ok(Some(Brouillard {
+            journal: "OD".into(),
+            date_valeur: Some(exercice.debut()),
+            reference_piece: format!("AFF-{code}"),
+            libelle: "Affectation du résultat au capital personnel".into(),
+            origine,
+            auteur: String::new(),
+            lignes,
+        }))
     }
 
     /// Contre-passe, au premier jour de l'exercice suivant, l'écriture de

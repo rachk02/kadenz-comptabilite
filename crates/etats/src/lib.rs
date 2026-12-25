@@ -15,6 +15,7 @@ use compta_plan as _;
 mod bilan;
 mod flux;
 pub mod selection;
+pub mod smt;
 
 pub use bilan::Bilan;
 pub use flux::{A_SAISIR, Exercices, Flux, LigneFlux, Saisies};

@@ -18,7 +18,7 @@ use compta_stockage::{Dossier, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat,
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::session::Lecteur;
-use crate::{FenetrePrincipale, LigneFicheUi, LivresApi, RangeeUi};
+use crate::{FenetrePrincipale, LigneFicheUi, LivresApi, PieceFicheUi, RangeeUi};
 
 /// Lignes lues à la fois.
 const TRANCHE: usize = 100;
@@ -631,6 +631,8 @@ struct FicheEcriture {
     /// Compte, libellé, débit, crédit.
     lignes: Vec<[String; 4]>,
     total: String,
+    /// Identifiant et nom des pièces jointes.
+    pieces: Vec<(i64, String)>,
 }
 
 fn fiche(
@@ -671,6 +673,11 @@ fn fiche(
         infos,
         lignes,
         total: format!("Total : {}", montant(total)),
+        pieces: dossier
+            .pieces_de_l_ecriture(u, cible)?
+            .into_iter()
+            .map(|p| (p.id, p.nom))
+            .collect(),
     }))
 }
 
@@ -1113,6 +1120,17 @@ fn montrer_fiche(
                     .collect::<Vec<_>>(),
             )));
             api.set_fiche_total(fiche.total.into());
+            api.set_fiche_erreur("".into());
+            api.set_fiche_pieces(ModelRc::new(VecModel::from(
+                fiche
+                    .pieces
+                    .into_iter()
+                    .map(|(id, nom)| PieceFicheUi {
+                        id: id as i32,
+                        nom: nom.into(),
+                    })
+                    .collect::<Vec<_>>(),
+            )));
             api.set_fiche_ouverte(true);
         }
         Ok(None) => api.set_erreur("Écriture introuvable.".into()),
@@ -1146,6 +1164,7 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_journaux(textes(Vec::new()));
     api.set_fiche_infos(textes(Vec::new()));
     api.set_fiche_lignes(ModelRc::default());
+    api.set_fiche_pieces(ModelRc::default());
     montrer(e, f);
 }
 
@@ -1238,6 +1257,19 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
     api.on_afficher(|vue| avec(|e, f| afficher(e, f, rang(vue))));
     api.on_ouvrir(|vue, ligne| avec(|e, f| ouvrir(e, f, rang(vue), ligne)));
     api.on_fermer_fiche(|| avec(fermer_fiche));
+    api.on_ouvrir_piece(|id| {
+        let mut generation = 0;
+        avec(|e, _| generation = e.fiche_generation);
+        crate::saisie::ouvrir_validee(id.into(), move |_, r| {
+            // La fiche a changé entre-temps : l'erreur n'est plus la sienne.
+            avec(|e, f| {
+                if e.fiche_generation == generation {
+                    f.global::<LivresApi>()
+                        .set_fiche_erreur(r.err().unwrap_or_default().into());
+                }
+            });
+        });
+    });
     api.on_oublier(|| avec(oublier));
 }
 

@@ -13,6 +13,8 @@ mod ecritures;
 mod erreur;
 mod import;
 mod lecture;
+mod modeles;
+mod pieces;
 mod rapprochement;
 mod sauvegarde;
 mod structure;
@@ -26,7 +28,7 @@ mod essais;
 
 pub use audit::EntreeAudit;
 pub use base::version_schema_application;
-pub use cloture::{Cloture, Controle, Nature};
+pub use cloture::{Cloture, Controle, ENTREPRISE_INDIVIDUELLE, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
@@ -34,6 +36,8 @@ pub use ecritures::SortBrouillon;
 pub use erreur::{Erreur, Resultat};
 pub use import::{ControleImport, empreinte_fichier, est_un_reglement};
 pub use lecture::{Filtre, LigneLivre, Tranche};
+pub use modeles::Modele;
+pub use pieces::{EXTENSIONS_PIECES, PIECES_MAX, PieceJointe, TAILLE_MAX_PIECE, nom_de_piece};
 pub use rapprochement::JOURNAL_A_NOUVEAUX;
 pub use sauvegarde::{
     AUTOMATIQUES_GARDEES, ApercuRestauration, Genre, InfoSauvegarde, Pertes, Reglage,

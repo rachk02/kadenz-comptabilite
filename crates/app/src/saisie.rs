@@ -2,8 +2,14 @@
 //! gardé ici, sur le fil de l'interface ; toute lecture et écriture de la base
 //! passe par le fil de travail (session.rs).
 
+mod modeles;
+mod pieces;
+
+pub(crate) use pieces::{ouvrir_validee, purger_copies};
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +17,7 @@ use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
 use compta_domaine::{Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
-use compta_stockage::{Dossier, Droit, Resultat, Suivi, Utilisateur};
+use compta_stockage::{Dossier, Droit, Modele, PieceJointe, Resultat, Suivi, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Ordre, Retour, Travail};
@@ -165,8 +171,25 @@ struct Etat {
     calendrier: Option<Calendrier>,
     /// Le brouillard ne montre que les refusées.
     filtre: bool,
+    /// Ce qui est cherché au brouillard ; `total` compte les réponses.
+    recherche: String,
+    total_general: usize,
+    /// Change à chaque relecture : une réponse dépassée est jetée.
+    lecture_tour: u64,
     /// Pièce de la grille en cours de validation.
     en_lot: Option<i64>,
+    modeles: Vec<Modele>,
+    /// Pièces déjà jointes au brouillard repris, et fichiers choisis qui
+    /// seront joints à l'enregistrement.
+    jointes: Vec<PieceJointe>,
+    a_joindre: Vec<PathBuf>,
+    /// Fichiers qui n'ont pu être joints à un brouillard quitté : ils
+    /// l'attendent.
+    en_attente: HashMap<i64, Vec<PathBuf>>,
+    /// Fichiers que la fermeture a déjà annoncés comme abandonnés.
+    averti: Vec<PathBuf>,
+    /// Modèle dont le nouveau nom est demandé.
+    renomme: Option<i64>,
 }
 
 thread_local! {
@@ -185,6 +208,7 @@ fn api(f: &FenetrePrincipale) -> SaisieApi<'_> {
 fn dire(f: &FenetrePrincipale, message: &str, erreur: bool) {
     api(f).set_message(message.into());
     api(f).set_erreur(erreur);
+    api(f).set_message_onglet(api(f).get_onglet());
 }
 
 fn activer(f: &FenetrePrincipale, champ: i32) {
@@ -323,6 +347,8 @@ fn piece_neuve(f: &FenetrePrincipale) {
         e.lignes.clear();
         e.repris = None;
         e.tour = e.tour.wrapping_add(1);
+        e.jointes.clear();
+        e.a_joindre.clear();
     });
     let a = api(f);
     a.set_reference("".into());
@@ -331,10 +357,21 @@ fn piece_neuve(f: &FenetrePrincipale) {
     a.set_reprise(false);
     vider_ligne(f);
     montrer_lignes(f);
+    pieces::montrer(f);
 }
 
 /// Rien du dossier précédent ne reste.
-pub(crate) fn vider(f: &FenetrePrincipale) {
+pub(crate) fn vider(f: &FenetrePrincipale) -> Option<String> {
+    let perdus = etat(|e| {
+        let mut perdus: Vec<PathBuf> = e.en_attente.drain().flat_map(|(_, v)| v).collect();
+        perdus.append(&mut e.a_joindre);
+        (!perdus.is_empty()).then(|| {
+            format!(
+                "Fichiers non joints, à rechoisir : {}.",
+                pieces::noms(&perdus)
+            )
+        })
+    });
     etat(|e| {
         let envoi = e.envoi.take();
         let tour = e.tour;
@@ -347,6 +384,8 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
         };
     });
     piece_neuve(f);
+    modeles::vider(f);
+    purger_copies();
     let a = api(f);
     a.set_journal("".into());
     a.set_date("".into());
@@ -357,6 +396,34 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
     a.set_brouillards(ModelRc::default());
     a.set_total_brouillards(0);
     a.set_choisies(0);
+    perdus
+}
+
+/// Ces fichiers restent à joindre à ce brouillard : dans la grille s'il y est,
+/// sinon ils l'y attendent.
+fn garder_en_attente(f: &FenetrePrincipale, id: i64, fichiers: Vec<PathBuf>) {
+    if fichiers.is_empty() {
+        return;
+    }
+    etat(|e| {
+        let ou = match e.repris == Some(id) {
+            true => &mut e.a_joindre,
+            false => e.en_attente.entry(id).or_default(),
+        };
+        for fichier in fichiers {
+            if !ou.contains(&fichier) {
+                ou.push(fichier);
+            }
+        }
+    });
+    pieces::montrer(f);
+}
+
+/// Dit ce qui n'a pas été gardé, là où l'on est : saisie et brouillard.
+fn alerter(f: &FenetrePrincipale, texte: &str) {
+    crate::donnees::consigner_erreur(texte);
+    dire(f, texte, true);
+    bilan(f, texte, true);
 }
 
 /// La pièce affichée, telle quelle, peut-être incomplète.
@@ -396,12 +463,33 @@ fn poser_ligne(f: &FenetrePrincipale) -> Result<(), String> {
 /// Montre la pièce et dit ce qui empêche de la quitter.
 pub(crate) fn retenir(f: &FenetrePrincipale, raison: &str) {
     f.set_page(Page::SaisirEcriture);
+    api(f).set_onglet(0);
     dire(f, raison, true);
 }
 
 /// Ce qui empêche de fermer le logiciel, s'il y a lieu.
 pub(crate) fn empechement(f: &FenetrePrincipale) -> Option<String> {
-    poser_ligne(f).err()
+    if let Err(e) = poser_ligne(f) {
+        return Some(e);
+    }
+    etat(|e| {
+        if !e.a_joindre.is_empty() {
+            return Some(format!(
+                "Pas encore joint : {}. Enregistrez la pièce, ou retirez le fichier.",
+                pieces::noms(&e.a_joindre)
+            ));
+        }
+        let fichiers: Vec<PathBuf> = e.en_attente.values().flatten().cloned().collect();
+        // Tout a déjà été dit : la seconde fermeture passe.
+        if fichiers.iter().all(|c| e.averti.contains(c)) {
+            return None;
+        }
+        e.averti.clone_from(&fichiers);
+        Some(format!(
+            "Pas encore joint : {}. Reprenez la pièce au brouillard, ou fermez à nouveau pour abandonner.",
+            pieces::noms(&fichiers)
+        ))
+    })
 }
 
 /// Avant de quitter la pièce : commencée, elle reste au brouillard, jamais de
@@ -415,18 +503,68 @@ pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
     poser_ligne(f)?;
     let commencee = etat(|e| e.repris.is_some() || !e.lignes.is_empty())
         || !a.get_reference().trim().is_empty()
-        || !a.get_libelle().trim().is_empty();
+        || !a.get_libelle().trim().is_empty()
+        || etat(|e| !e.a_joindre.is_empty());
     if !commencee {
         return Ok(None);
     }
     let brouillard = piece(f, "")?;
-    let repris = etat(|e| e.repris);
+    let (repris, fichiers) = etat(|e| (e.repris, std::mem::take(&mut e.a_joindre)));
     piece_neuve(f);
+    let restants = pieces::confier(fichiers);
+    let pour_le_fil = restants.clone();
+    let garde = brouillard.clone();
     Ok(Some(emballer(
-        move |d, u| d.enregistrer_brouillon(u, repris, &brouillard),
-        |_, r| {
-            if let Err(e) = r {
-                crate::donnees::consigner_erreur(&format!("Brouillard non gardé : {e}"));
+        move |d, u| {
+            let id = d.enregistrer_brouillon(u, repris, &garde)?;
+            let refus = pieces::joindre_tout(d, u, id, &pour_le_fil);
+            // La fenêtre peut se fermer avant la réponse : noté dès ici.
+            for raison in &refus {
+                crate::donnees::consigner_erreur(&format!("Pièce non jointe : {raison}"));
+            }
+            Ok((id, refus))
+        },
+        move |f, r| {
+            let reste = pieces::reprendre_restants(&restants);
+            let reference = brouillard.reference_piece.clone();
+            match r {
+                Ok((_, refus)) if refus.is_empty() => {}
+                Ok((id, refus)) => {
+                    garder_en_attente(f, id, reste);
+                    alerter(
+                        f,
+                        &format!(
+                            "Fichier non joint à la pièce {reference} : {}. Reprenez-la au brouillard : il y attend.",
+                            refus.join(" ; ")
+                        ),
+                    );
+                }
+                Err(e) => {
+                    let a = api(f);
+                    let libre = etat(|e| {
+                        e.repris.is_none() && e.lignes.is_empty() && e.a_joindre.is_empty()
+                    }) && a.get_reference().is_empty()
+                        && a.get_libelle().is_empty();
+                    // La grille est libre : la pièce y revient avec ses fichiers.
+                    // Sinon rien d'elle ne se mêle à la pièce en cours.
+                    let suite = if libre {
+                        charger(f, repris, brouillard);
+                        etat(|e| e.a_joindre.extend(reste));
+                        pieces::montrer(f);
+                        "Elle revient dans la saisie.".to_string()
+                    } else if let Some(id) = repris {
+                        garder_en_attente(f, id, reste);
+                        "Ses changements sont à ressaisir.".to_string()
+                    } else if reste.is_empty() {
+                        "Elle est à ressaisir.".to_string()
+                    } else {
+                        format!(
+                            "Elle est à ressaisir, avec ses fichiers : {}.",
+                            pieces::noms(&reste)
+                        )
+                    };
+                    alerter(f, &format!("Pièce {reference} non gardée. {suite} {e}"));
+                }
             }
         },
     )))
@@ -481,22 +619,44 @@ fn enregistrer(f: &FenetrePrincipale) {
         return dire(f, &e.message().to_string(), true);
     }
     let (repris, ouverture) = etat(|e| (e.repris, e.ouverture));
+    let fichiers = etat(|e| std::mem::take(&mut e.a_joindre));
     piece_neuve(f);
     dire(f, "", false);
     activer(f, REFERENCE);
     let envoye = brouillard.clone();
+    let restants = pieces::confier(fichiers);
+    let pour_le_fil = restants.clone();
     travailler(
-        move |d, u| d.enregistrer_brouillon(u, repris, &envoye),
+        move |d, u| {
+            let id = d.enregistrer_brouillon(u, repris, &envoye)?;
+            Ok((id, pieces::joindre_tout(d, u, id, &pour_le_fil)))
+        },
         move |f, r| {
             let reference = brouillard.reference_piece.clone();
+            let fichiers = pieces::reprendre_restants(&restants);
             match r {
-                Ok(_) if etat(|e| e.ouverture == ouverture) => dire(
-                    f,
-                    &format!("Pièce {reference} enregistrée au brouillard."),
-                    false,
-                ),
+                Ok((id, refus)) if etat(|e| e.ouverture == ouverture) => match refus.is_empty() {
+                    true => dire(
+                        f,
+                        &format!("Pièce {reference} enregistrée au brouillard."),
+                        false,
+                    ),
+                    false => {
+                        garder_en_attente(f, id, fichiers);
+                        dire(
+                            f,
+                            &format!(
+                                "Pièce {reference} au brouillard, mais fichier non joint : {}. Reprenez-la : il y attend.",
+                                refus.join(" ; ")
+                            ),
+                            true,
+                        );
+                    }
+                },
                 Ok(_) => {}
-                Err(e) if etat(|e| e.ouverture == ouverture) => rendre(f, repris, brouillard, &e),
+                Err(e) if etat(|e| e.ouverture == ouverture) => {
+                    rendre(f, repris, brouillard, fichiers, &e)
+                }
                 Err(e) => crate::donnees::consigner_erreur(&format!(
                     "Pièce {reference} non enregistrée : {e}"
                 )),
@@ -507,7 +667,13 @@ fn enregistrer(f: &FenetrePrincipale) {
 
 /// L'écriture a échoué : la pièce revient à l'écran, avec la raison. Une pièce
 /// commencée entre-temps reste au brouillard.
-fn rendre(f: &FenetrePrincipale, repris: Option<i64>, b: Brouillard, erreur: &str) {
+fn rendre(
+    f: &FenetrePrincipale,
+    repris: Option<i64>,
+    b: Brouillard,
+    fichiers: Vec<PathBuf>,
+    erreur: &str,
+) {
     let reference = b.reference_piece.clone();
     match garder(f) {
         Ok(autre) => {
@@ -515,17 +681,28 @@ fn rendre(f: &FenetrePrincipale, repris: Option<i64>, b: Brouillard, erreur: &st
                 poster(travail);
             }
             charger(f, repris, b);
+            etat(|e| e.a_joindre.extend(fichiers));
+            pieces::montrer(f);
             dire(
                 f,
                 &format!("Pièce {reference} non enregistrée. {erreur}"),
                 true,
             );
         }
-        Err(_) => dire(
-            f,
-            &format!("Pièce {reference} non enregistrée, à ressaisir. {erreur}"),
-            true,
-        ),
+        Err(_) => {
+            let choisis = match fichiers.is_empty() {
+                true => String::new(),
+                false => format!(" Fichiers à rechoisir : {}.", pieces::noms(&fichiers)),
+            };
+            if let Some(id) = repris {
+                garder_en_attente(f, id, fichiers);
+            }
+            dire(
+                f,
+                &format!("Pièce {reference} non enregistrée, à ressaisir. {erreur}{choisis}"),
+                true,
+            );
+        }
     }
 }
 
@@ -862,6 +1039,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     if a.get_date().is_empty() {
         a.set_date(ecrire_date(chrono::Local::now().date_naive()).into());
     }
+    a.set_nommer(0);
     dire(f, "", false);
     travailler(referentiels, |f, r| match r {
         Ok(lus) => {
@@ -949,15 +1127,23 @@ fn identifiant(rang: i32) -> Option<i64> {
 
 /// Redessine les lignes changées et les compteurs.
 fn montrer_brouillard(f: &FenetrePrincipale) {
-    let (lignes, total, choisies, refusees, filtre) = etat(|e| {
+    let (lignes, total, trouves, choisies, refusees, filtre) = etat(|e| {
         let lignes: Vec<LigneBrouillard> = visibles(e)
             .into_iter()
             .map(|i| ligne_brouillard(e, &e.brouillons[i]))
             .collect();
-        (lignes, e.total, e.choisies.len(), e.refus.len(), e.filtre)
+        (
+            lignes,
+            e.total_general,
+            e.total,
+            e.choisies.len(),
+            e.refus.len(),
+            e.filtre,
+        )
     });
     let a = api(f);
     a.set_total_brouillards(total as i32);
+    a.set_trouves(trouves as i32);
     a.set_choisies(choisies as i32);
     a.set_refusees(refusees as i32);
     a.set_filtre_refusees(filtre);
@@ -988,25 +1174,37 @@ fn bilan(f: &FenetrePrincipale, texte: &str, erreur: bool) {
 
 /// Relit le début du brouillard, au moins `voulu` lignes.
 fn relire(voulu: usize) {
+    let (recherche, tour) = etat(|e| {
+        e.lecture_tour = e.lecture_tour.wrapping_add(1);
+        e.lecture = true;
+        (e.recherche.clone(), e.lecture_tour)
+    });
     travailler(
         move |d, u| {
-            let tranche = d.brouillons(u, 0, voulu)?;
-            Ok((tranche, referentiels(d, u)?))
+            let tranche = d.brouillons_cherches(u, &recherche, 0, voulu)?;
+            let general = d.brouillons(u, 0, 0)?.total;
+            Ok((tranche, general, referentiels(d, u)?))
         },
-        |f, r| match r {
-            Ok((tranche, lus)) => {
-                recevoir(f, lus);
-                etat(|e| {
-                    e.total = tranche.total;
-                    e.brouillons = tranche.lignes;
-                    e.lecture = false;
-                });
-                montrer_brouillard(f);
-                api(f).set_lu(true);
+        move |f, r| {
+            if etat(|e| e.lecture_tour != tour) {
+                return;
             }
-            Err(e) => {
-                api(f).set_lu(true);
-                bilan(f, &e, true);
+            etat(|e| e.lecture = false);
+            match r {
+                Ok((tranche, general, lus)) => {
+                    recevoir(f, lus);
+                    etat(|e| {
+                        e.total = tranche.total;
+                        e.total_general = general;
+                        e.brouillons = tranche.lignes;
+                    });
+                    montrer_brouillard(f);
+                    api(f).set_lu(true);
+                }
+                Err(e) => {
+                    api(f).set_lu(true);
+                    bilan(f, &e, true);
+                }
             }
         },
     );
@@ -1016,12 +1214,17 @@ fn suite() {
     let demande = etat(|e| {
         let utile = !e.filtre && !e.lecture && e.brouillons.len() < e.total;
         e.lecture |= utile;
-        utile.then_some(e.brouillons.len())
+        utile.then(|| (e.brouillons.len(), e.recherche.clone(), e.lecture_tour))
     });
-    let Some(deja) = demande else { return };
+    let Some((deja, recherche, tour)) = demande else {
+        return;
+    };
     travailler(
-        move |d, u| d.brouillons(u, deja, TRANCHE),
-        |f, r| {
+        move |d, u| d.brouillons_cherches(u, &recherche, deja, TRANCHE),
+        move |f, r| {
+            if etat(|e| e.lecture_tour != tour) {
+                return;
+            }
             etat(|e| e.lecture = false);
             match r {
                 Ok(tranche) => {
@@ -1035,6 +1238,26 @@ fn suite() {
             }
         },
     );
+}
+
+/// Nouvelle recherche : les choix sont défaits, pour ne jamais valider une
+/// pièce que la liste ne montre pas.
+fn chercher_brouillons(f: &FenetrePrincipale, texte: &str) {
+    if api(f).get_validation() {
+        return;
+    }
+    etat(|e| {
+        e.recherche = texte.to_string();
+        e.choisies.clear();
+    });
+    api(f).set_curseur(0);
+    bilan(f, "", false);
+    montrer_brouillard(f);
+    relire(if etat(|e| e.filtre) {
+        etat(|e| e.total_general).max(TRANCHE)
+    } else {
+        TRANCHE
+    });
 }
 
 fn valider(f: &FenetrePrincipale) {
@@ -1061,6 +1284,19 @@ fn valider(f: &FenetrePrincipale) {
         },
     };
     etat(|e| e.en_lot = grille.as_ref().map(|g| g.0));
+    // Les fichiers choisis pour les pièces du lot se joignent avant de valider.
+    let fichiers: Vec<(i64, pieces::Restants)> = etat(|e| {
+        ids.iter()
+            .filter_map(|&id| {
+                let mut v = e.en_attente.remove(&id).unwrap_or_default();
+                if e.en_lot == Some(id) {
+                    v.append(&mut e.a_joindre);
+                }
+                (!v.is_empty()).then(|| (id, pieces::confier(v)))
+            })
+            .collect()
+    });
+    let pour_le_fil = fichiers.clone();
     a.set_validation(true);
     a.set_bilan("".into());
     a.set_avancement("Validation en cours...".into());
@@ -1083,15 +1319,37 @@ fn valider(f: &FenetrePrincipale) {
             if let Some((id, b)) = &grille {
                 d.enregistrer_brouillon(u, Some(*id), b)?;
             }
+            // Après la validation, plus rien ne se joint.
+            let mut refus = Vec::new();
+            for (id, restants) in &pour_le_fil {
+                refus.extend(pieces::joindre_tout(d, u, *id, restants));
+            }
+            if !refus.is_empty() {
+                return Ok(Err(refus.join(" ; ")));
+            }
             let sorts = d.valider_brouillons(u, &ids, &suivi)?;
-            Ok(sorts
+            Ok(Ok(sorts
                 .into_iter()
                 .map(|(id, sort)| (id, sort.err().map(|e| e.to_string())))
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>()))
         },
-        |f, r| {
+        move |f, r| {
             api(f).set_validation(false);
+            for (id, restants) in &fichiers {
+                garder_en_attente(f, *id, pieces::reprendre_restants(restants));
+            }
             let en_lot = etat(|e| e.en_lot.take());
+            let r = r.and_then(|r| {
+                r.map_err(|e| {
+                    format!(
+                        "Fichier non joint : {e}. Rétablissez-le, ou ouvrez la pièce et retirez-le."
+                    )
+                })
+            });
+            // Ce qui a été joint avant un échec se relit.
+            if let Some(id) = etat(|e| e.repris) {
+                pieces::relire_jointes(id);
+            }
             // La pièce de la grille est validée : elle n'y reste pas.
             if let (Some(id), Ok(sorts)) = (en_lot, &r)
                 && sorts.iter().any(|(i, refus)| *i == id && refus.is_none())
@@ -1150,6 +1408,7 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
     etat(|e| e.refus.remove(&id));
     // Déjà dans la grille, avec ses changements : ne rien recharger.
     if etat(|e| e.repris == Some(id)) {
+        api(f).set_onglet(0);
         return f.set_page(Page::SaisirEcriture);
     }
     // Une autre pièce commencée reste au brouillard.
@@ -1173,6 +1432,9 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
 fn charger(f: &FenetrePrincipale, id: Option<i64>, b: Brouillard) {
     let libelle_journal = etat(|e| {
         e.repris = id;
+        if let Some(attente) = id.and_then(|id| e.en_attente.remove(&id)) {
+            e.a_joindre = attente;
+        }
         e.journal = b.journal.clone();
         e.lignes = b
             .lignes
@@ -1197,7 +1459,12 @@ fn charger(f: &FenetrePrincipale, id: Option<i64>, b: Brouillard) {
     a.set_origine(b.origine.into());
     a.set_reprise(id.is_some());
     montrer_lignes(f);
+    pieces::montrer(f);
+    a.set_onglet(0);
     f.set_page(Page::SaisirEcriture);
+    if let Some(id) = id {
+        pieces::relire_jointes(id);
+    }
 }
 
 fn installer_brouillard(f: &FenetrePrincipale) {
@@ -1219,7 +1486,9 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         etat(|e| {
             e.choisies.clear();
             e.filtre = false;
+            e.recherche.clear();
         });
+        api(&f).set_recherche("".into());
         bilan(&f, "", false);
         api(&f).set_lu(false);
         api(&f).set_curseur(0);
@@ -1241,12 +1510,12 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         montrer_brouillard(&f);
     });
     a.on_tout_choisir(|| {
+        let (recherche, tour) = etat(|e| (e.recherche.clone(), e.lecture_tour));
         travailler(
-            |d, u| {
-                let total = d.brouillons(u, 0, 0)?.total;
-                d.brouillons(u, 0, total)
-            },
-            |f, r| match r {
+            move |d, u| d.brouillons_cherches(u, &recherche, 0, usize::MAX),
+            move |f, r| match r {
+                // La recherche a changé entre-temps : rien n'est choisi.
+                Ok(_) if etat(|e| e.lecture_tour != tour) => {}
                 Ok(tranche) => {
                     etat(|e| {
                         e.choisies = tranche
@@ -1275,6 +1544,9 @@ fn installer_brouillard(f: &FenetrePrincipale) {
             relire(total.max(TRANCHE));
         }
     });
+    quand!(on_chercher_brouillons, |f, texte| chercher_brouillons(
+        &f, &texte
+    ));
     quand!(on_tout_decocher, |f| {
         etat(|e| e.choisies.clear());
         montrer_brouillard(&f);
@@ -1283,6 +1555,11 @@ fn installer_brouillard(f: &FenetrePrincipale) {
         let mut ids: Vec<i64> = etat(|e| e.choisies.drain().collect());
         ids.sort_unstable();
         bilan(&f, "", false);
+        etat(|e| {
+            for id in &ids {
+                e.en_attente.remove(id);
+            }
+        });
         // Supprimée, la pièce reprise ne doit pas revenir par la grille.
         if etat(|e| e.repris.is_some_and(|r| ids.contains(&r))) {
             piece_neuve(&f);
@@ -1311,6 +1588,8 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     etat(|e| e.envoi = Some(envoi));
     installer_piece(f);
     installer_brouillard(f);
+    modeles::installer(f);
+    pieces::installer(f);
     let a = api(f);
     a.set_lignes(ModelRc::from(Rc::new(VecModel::<LigneSaisie>::default())));
     a.set_origine(ORIGINE.into());
@@ -1391,5 +1670,41 @@ mod essais {
         assert_eq!(chercher(&comptes, "éxploitation"), [3]);
         assert_eq!(chercher(&comptes, "zzz"), [0usize; 0]);
         assert_eq!(chercher(&comptes, "").len(), 4);
+    }
+}
+
+#[cfg(test)]
+mod relecture_seconde {
+    use super::*;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use std::rc::Rc;
+
+    struct P(Rc<MinimalSoftwareWindow>);
+    impl slint::platform::Platform for P {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// Averti une fois, le logiciel doit encore dire les fichiers choisis après.
+    #[test]
+    fn un_nouveau_fichier_en_attente_est_encore_annonce_a_la_fermeture() {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(P(w))).unwrap();
+        let f = FenetrePrincipale::new().unwrap();
+        etat(|e| e.en_attente.insert(1, vec!["premier.pdf".into()]));
+        assert!(empechement(&f).is_some());
+        // Il ne ferme pas : la pièce 1 est reprise, puis un autre fichier est refusé.
+        etat(|e| {
+            e.en_attente.clear();
+            e.en_attente.insert(2, vec!["second.pdf".into()]);
+        });
+        let dit = empechement(&f);
+        assert!(
+            dit.is_some(),
+            "second.pdf abandonné à la fermeture sans un mot"
+        );
     }
 }

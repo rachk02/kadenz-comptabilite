@@ -17,6 +17,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0002_import.sql"),
     include_str!("migrations/0003_lettrage_banque.sql"),
     include_str!("migrations/0004_tiers.sql"),
+    include_str!("migrations/0005_modeles.sql"),
+    include_str!("migrations/0006_pieces_jointes.sql"),
 ];
 
 pub fn version_schema_application() -> u32 {
