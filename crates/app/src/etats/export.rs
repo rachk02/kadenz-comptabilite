@@ -97,7 +97,14 @@ fn note<'a>(c: &'a Contenu, n: &Note) -> NoteEditee<'a> {
                         } else {
                             format!("{} (comptes {})", l.libelle, l.source)
                         };
-                        (libelle, l.cases.iter().map(|k| valeur(&k.texte)).collect())
+                        // Sans libellé fixe, la première case en tient lieu.
+                        let (libelle, cases) = match l.cases.split_first() {
+                            Some((premiere, reste)) if libelle.is_empty() => {
+                                (premiere.texte.clone(), reste)
+                            }
+                            _ => (libelle, &l.cases[..]),
+                        };
+                        (libelle, cases.iter().map(|k| valeur(&k.texte)).collect())
                     })
                     .collect(),
             })

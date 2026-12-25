@@ -427,10 +427,19 @@ pub(crate) fn composer(
         }
     }
     let (incertaines, mut avertissements) = incertaines(note, bilan);
+    // Liste des filiales : ni libellé fixe ni total, cinq lignes du modèle.
+    if let Some((_, lignes)) = groupes
+        .iter_mut()
+        .find(|(c, _)| c.starts_with("Dénomination sociale|"))
+    {
+        *lignes = (101..106).map(|ordre| (ordre, "")).collect();
+    }
     let mut tableaux = Vec::new();
     for (colonnes, lignes) in groupes {
         let colonnes: Vec<String> = colonnes.split('|').map(str::to_string).collect();
-        let valeurs = colonnes.len().saturating_sub(1);
+        // Sans libellé fixe, la première colonne se saisit aussi.
+        let libre = lignes.iter().all(|l| l.1.is_empty());
+        let valeurs = colonnes.len().saturating_sub(usize::from(!libre));
         let ordres: Vec<u16> = lignes.iter().map(|l| l.0).collect();
         // Le tableau des filiales de la note 4 n'a pas de colonnes d'exercice.
         let par_exercice = note.starts_with('3') || colonnes.iter().any(|c| c == "Année N");
@@ -635,7 +644,8 @@ mod essais {
         assert_eq!(case(&n, "Marchandises", 2).texte, "50,0 %");
         assert!(!case(&n, "Marchandises", 0).editable);
         let filiales = composer("4", &bilan, true, true, &BTreeMap::new()).unwrap();
-        assert!(case(&filiales, "Liste des filiales et participations :", 0).editable);
-        assert!(case(&filiales, "Liste des filiales et participations :", 2).editable);
+        let liste = &filiales.tableaux[1];
+        assert_eq!(liste.lignes.len(), 5);
+        assert!(liste.lignes[0].cases.len() == 6 && liste.lignes[0].cases[0].editable);
     }
 }

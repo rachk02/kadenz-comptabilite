@@ -749,7 +749,7 @@ component Notes inherits HorizontalLayout {
                         alignment: start;
                         spacing: 4px;
 
-                        VerticalLayout {
+                        if l.libelle != "": VerticalLayout {
                             width: 220px;
                             alignment: center;
 
@@ -767,8 +767,8 @@ component Notes inherits HorizontalLayout {
                             }
                         }
 
-                        for k in l.cases: HorizontalLayout {
-                            width: 110px;
+                        for k[i] in l.cases: HorizontalLayout {
+                            width: l.libelle == "" && i == 0 ? 220px : 110px;
 
                             if k.editable: ChampLigne {
                                 text: k.texte;
