@@ -465,6 +465,12 @@ export component ZoneTexte inherits Rectangle {
             edited => {
                 root.edited(self.text);
             }
+            // Arriver au clavier ne sélectionne pas tout : une lettre effacerait le texte.
+            changed has-focus => {
+                if (self.has-focus) {
+                    self.clear-selection();
+                }
+            }
             // Le curseur reste en vue.
             cursor-position-changed(p) => {
                 if (p.y + defile.content-y < 0) {

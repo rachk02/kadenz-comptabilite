@@ -743,6 +743,9 @@ component Notes inherits HorizontalLayout {
     // saisie pas enregistrée les ramène : rien ne se perd sans le voir.
     property <bool> a-saisir: !EtatsApi.note-sans-objet || EtatsApi.note-modifiee || EtatsApi.note-texte != "";
     property <bool> en-grille: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet;
+    // La zone de texte est refaite quand la note ou l'exercice change : ni
+    // sélection, ni curseur, ni annulation ne passent d'un texte à l'autre.
+    property <int> document: EtatsApi.note-choisie + 1000 * EtatsApi.exercice;
 
     VerticalLayout {
         width: 260px;
@@ -950,7 +953,7 @@ component Notes inherits HorizontalLayout {
                     wrap: word-wrap;
                 }
 
-                ZoneTexte {
+                for _ in [root.document]: ZoneTexte {
                     height: 72px;
                     text <=> EtatsApi.note-texte;
                     read-only: EtatsApi.lecture-seule != "";
@@ -981,12 +984,16 @@ component Notes inherits HorizontalLayout {
             vertical-stretch: 1;
         }
 
-        if !root.en-grille && root.a-saisir: ZoneTexte {
+        if !root.en-grille && root.a-saisir: VerticalLayout {
             vertical-stretch: 1;
-            text <=> EtatsApi.note-texte;
-            read-only: EtatsApi.lecture-seule != "";
-            edited(texte) => {
-                EtatsApi.modifier-note(texte);
+
+            for _ in [root.document]: ZoneTexte {
+                vertical-stretch: 1;
+                text <=> EtatsApi.note-texte;
+                read-only: EtatsApi.lecture-seule != "";
+                edited(texte) => {
+                    EtatsApi.modifier-note(texte);
+                }
             }
         }
 
