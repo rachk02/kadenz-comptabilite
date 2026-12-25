@@ -224,6 +224,40 @@ struct Colonne {
 }
 
 impl Tables {
+    /// Les réponses du dossier corrigent FD (comptes à l'actif) et FE (au
+    /// passif) : le compte y entre ou en sort.
+    fn appliquer_reponses(
+        &self,
+        bilan: &Bilan,
+        ligne: &str,
+        case: &mut Case,
+    ) -> Result<(), ErreurEtat> {
+        let (etat, actif) = match ligne {
+            "FD" => (&bilan.actif, true),
+            "FE" => (&bilan.passif, false),
+            _ => return Ok(()),
+        };
+        if self.exploitation.is_empty() {
+            return Ok(());
+        }
+        case.parts
+            .retain(|c, _| !self.exploitation.contains_key(c.as_str()));
+        // Les sous-totaux du bilan répètent les comptes : une part par compte.
+        for c in etat.postes.iter().flat_map(|p| &p.composants) {
+            if self.exploitation.get(c.compte.as_str()) == Some(&true) {
+                let variation = c.montant.moins(c.precedent)?;
+                let flux = if actif {
+                    variation.oppose()?
+                } else {
+                    variation
+                };
+                case.parts.insert(c.compte.clone(), flux);
+            }
+        }
+        case.montant = Some(Montant::somme(case.parts.values().copied())?);
+        Ok(())
+    }
+
     fn colonne_de_flux(&self, e: Exercices) -> Result<Colonne, ErreurEtat> {
         let resultat = self.compte_de_resultat(e.soldes, None)?;
         let bilan = self.bilan(e.soldes, e.precedents)?;
@@ -285,7 +319,9 @@ impl Tables {
                 VARIATIONS.iter().find(|v| v.0 == reference)
             {
                 if e.precedents.is_some() && (ligne != "FE" || avec_passif) {
-                    variations(&bilan, ligne, postes, exclus, actif)?
+                    let mut case = variations(&bilan, ligne, postes, exclus, actif)?;
+                    self.appliquer_reponses(&bilan, ligne, &mut case)?;
+                    case
                 } else {
                     Case::default()
                 }
@@ -345,7 +381,7 @@ impl Tables {
             }
         }
         for (compte, solde, avant) in crate::comptes(e.soldes, e.precedents) {
-            if a_trancher(compte) {
+            if a_trancher(compte) && !self.exploitation.contains_key(compte.as_str()) {
                 anomalies.push(Anomalie {
                     compte: compte.clone(),
                     solde,
@@ -370,12 +406,21 @@ impl Tables {
         anterieurs: Option<(Option<&Soldes>, &Saisies)>,
     ) -> Result<Flux, ErreurEtat> {
         let n = self.colonne_de_flux(exercice)?;
+        // Pour la colonne précédente, les répartitions reculent d'un exercice.
+        let mut reculees = self.clone();
+        reculees.repartitions = [
+            self.repartitions[1].clone(),
+            self.repartitions[2].clone(),
+            Default::default(),
+        ];
         let n1 = match (exercice.precedents, anterieurs) {
-            (Some(soldes), Some((avant, saisies))) => Some(self.colonne_de_flux(Exercices {
-                soldes,
-                precedents: avant,
-                saisies,
-            })?),
+            (Some(soldes), Some((avant, saisies))) => {
+                Some(reculees.colonne_de_flux(Exercices {
+                    soldes,
+                    precedents: avant,
+                    saisies,
+                })?)
+            }
             _ => None,
         };
         let anomalies_precedent = n1.as_ref().map(|c| c.anomalies.clone());

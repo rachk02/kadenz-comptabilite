@@ -111,6 +111,32 @@ impl Tables {
                     Place::Poste(r, colonne, statut) => (Some(r), colonne, statut),
                     Place::Partage(refs, colonne, statut) => {
                         let refs: Vec<_> = refs.into_iter().collect();
+                        // Une déduction ou un passif se lit en crédit.
+                        let attendu = if actif(refs[0]) && colonne == Colonne::Brut {
+                            m
+                        } else {
+                            m.oppose()?
+                        };
+                        let saisie = self.repartitions[exercice].get(numero).filter(|p| {
+                            p.keys().all(|r| refs.contains(&r.as_str()))
+                                && Montant::somme(p.values().copied()).ok() == Some(attendu)
+                        });
+                        if let Some(parts) = saisie {
+                            for (r, part) in parts {
+                                let Some(cible) = refs.iter().find(|x| *x == r) else {
+                                    continue;
+                                };
+                                let (n, p) = if exercice == 0 {
+                                    (*part, Montant::ZERO)
+                                } else {
+                                    (Montant::ZERO, *part)
+                                };
+                                let contenu = contenus.entry(cible).or_default();
+                                contenu.statut = contenu.statut.max(statut);
+                                contenu.ajouter(colonne, compte, n, p)?;
+                            }
+                            continue;
+                        }
                         signaler(&mut anomalies, compte, solde, avant, Raison::NonReparti);
                         (sous_total(&refs), colonne, statut.max(Statut::Deduit))
                     }

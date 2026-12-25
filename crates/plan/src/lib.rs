@@ -73,7 +73,20 @@ fn en_phrase(libelle: &str) -> String {
 pub fn libelles_affiches<'a>(
     comptes: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> BTreeMap<String, String> {
-    let bruts: BTreeMap<&str, &str> = comptes.into_iter().collect();
+    let mut bruts: BTreeMap<&str, &str> = comptes.into_iter().collect();
+    // La coquille d'un libellé officiel, gardée dans la table, ne se montre pas.
+    let corriges: Vec<CompteOfficiel> = plan_officiel()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|o| o.libelle != o.libelle_affiche)
+        .collect();
+    for o in &corriges {
+        if let Some(libelle) = bruts.get_mut(o.compte.as_str())
+            && *libelle == o.libelle
+        {
+            *libelle = &o.libelle_affiche;
+        }
+    }
     let mut affiches: BTreeMap<String, String> = BTreeMap::new();
     // Dans l'ordre des numéros, un compte vient avant ses subdivisions.
     for (&numero, &libelle) in &bruts {

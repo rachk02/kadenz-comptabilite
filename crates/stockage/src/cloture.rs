@@ -43,6 +43,8 @@ pub enum Nature {
     Comptes,
     Affectation,
     SuivantClos,
+    /// Virements internes et comptes de liaison pas soldés.
+    ASolder,
     /// Vérification de la chaîne des écritures.
     Chaine,
 }
@@ -290,6 +292,30 @@ fn controles_report(
         c.push(signale(
             Nature::Classe9,
             "Les soldes de la classe 9 ne sont pas reportés : saisissez-les si nécessaire.",
+        ));
+    }
+
+    // Choix du logiciel : ces comptes n'ont aucun poste au bilan. Des fonds
+    // peuvent être en route : signalé, jamais bloquant.
+    let mut non_soldes = conn.prepare_cached(
+        "SELECT l.compte FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+         WHERE e.exercice = ?1
+             AND (l.compte LIKE '585%' OR l.compte LIKE '588%' OR l.compte LIKE '186%'
+                 OR l.compte LIKE '187%' OR l.compte LIKE '188%')
+         GROUP BY l.compte
+         HAVING sum(iif(l.sens = 1, l.montant, -l.montant)) <> 0
+         ORDER BY l.compte",
+    )?;
+    let comptes: Vec<String> = non_soldes
+        .query_map(params![code.as_str()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if !comptes.is_empty() {
+        c.push(signale(
+            Nature::ASolder,
+            format!(
+                "Comptes à solder avant la clôture, sans poste au bilan : {}.",
+                comptes.join(", ")
+            ),
         ));
     }
 

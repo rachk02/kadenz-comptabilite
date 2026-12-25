@@ -164,7 +164,17 @@ pub struct Tables {
     resultat: Vec<Modele>,
     flux: Vec<Modele>,
     regles: Vec<Regle>,
+    /// Rattachements choisis par le logiciel, hors de la table officielle.
+    choix: Vec<Regle>,
+    /// Répartitions saisies des comptes partagés : exercice N, N-1, N-2.
+    repartitions: [Repartition; 3],
+    /// Réponses du dossier : compte au sens non tranché par la source, compté
+    /// (`true`) ou non dans les variations d'exploitation.
+    exploitation: BTreeMap<String, bool>,
 }
+
+/// Par compte partagé, le montant de chaque poste, dans le signe de la colonne.
+pub type Repartition = BTreeMap<String, BTreeMap<String, Montant>>;
 
 fn lignes(texte: &str) -> Result<Vec<csv::StringRecord>, ErreurEtat> {
     csv::ReaderBuilder::new()
@@ -198,6 +208,51 @@ impl Tables {
         Self::avec_correspondance(include_str!("../../plan/donnees/etats/correspondance.csv"))
     }
 
+    /// Les tables officielles et, à part, les rattachements choisis par le
+    /// logiciel (`etats/choix.csv`), qui ne remplacent aucune règle.
+    pub fn avec_choix() -> Result<Self, ErreurEtat> {
+        let mut tables = Self::officielles()?;
+        let mut choisies =
+            Self::avec_correspondance(include_str!("../../plan/donnees/etats/choix.csv"))?;
+        tables.choix.append(&mut choisies.regles);
+        Ok(tables)
+    }
+
+    /// Les comptes mouvementés placés par un choix du logiciel : (compte, poste).
+    pub fn places_par_choix<'a>(
+        &self,
+        soldes: impl Iterator<Item = &'a str>,
+    ) -> Vec<(&'a str, &str)> {
+        soldes
+            .filter_map(|compte| {
+                self.choix
+                    .iter()
+                    .find(|r| r.comptes.prend(compte, 1).is_some())
+                    .map(|r| (compte, r.reference.as_str()))
+            })
+            .collect()
+    }
+
+    /// Les postes entre lesquels un compte se répartit ; vide s'il ne se partage pas.
+    pub fn postes_partages(&self, compte: &str) -> Vec<&str> {
+        match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
+            Place::Partage(postes, ..) => postes.into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `exercice` : 0 pour N, 1 pour N-1, 2 pour N-2. Une répartition dont la
+    /// somme n'est pas le solde reste sans effet, et le compte signalé.
+    pub fn repartir(&mut self, exercice: usize, repartition: Repartition) {
+        if let Some(r) = self.repartitions.get_mut(exercice) {
+            *r = repartition;
+        }
+    }
+
+    pub fn rattacher(&mut self, reponses: BTreeMap<String, bool>) {
+        self.exploitation = reponses;
+    }
+
     /// Les modèles de `compta-plan` avec une autre correspondance.
     pub fn avec_correspondance(texte: &str) -> Result<Self, ErreurEtat> {
         let mut tables = Tables {
@@ -206,6 +261,9 @@ impl Tables {
             resultat: modeles(include_str!("../../plan/donnees/etats/resultat.csv"))?,
             flux: modeles(include_str!("../../plan/donnees/etats/flux.csv"))?,
             regles: Vec::new(),
+            choix: Vec::new(),
+            repartitions: Default::default(),
+            exploitation: BTreeMap::new(),
         };
         tables.ajouter_correspondance(texte)?;
         Ok(tables)
@@ -259,7 +317,7 @@ impl Tables {
     /// Où va un compte d'après les règles des états `etats`.
     fn placer<'a>(&'a self, etats: &[&str], compte: &str, solde: i64) -> Place<'a> {
         let mut prises = Vec::new();
-        for r in &self.regles {
+        for r in self.regles.iter().chain(&self.choix) {
             if !etats.contains(&r.etat.as_str()) {
                 continue;
             }
