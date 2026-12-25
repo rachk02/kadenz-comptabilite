@@ -152,6 +152,9 @@ impl Dossier {
             }
             let neuves: Vec<Brouillard> = restes(tx, saisies)?.into_iter().flatten().collect();
             let validees = valider(&neuves)?;
+            // Annulation demandée pendant la dernière écriture : rien n'est gardé.
+            let total = neuves.len() as u64;
+            suivi.etape(total, total)?;
             let Some(premiere) = validees.first() else {
                 return Err(refus("Le fichier n'apporte aucune écriture nouvelle.", &[]));
             };
