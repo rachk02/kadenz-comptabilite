@@ -446,12 +446,13 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         .filter(|a| a.raison == Raison::ATrancher)
         .map(|a| a.compte.as_str().to_string())
         .collect();
-    a_demander.extend(
-        reponses
-            .keys()
-            .filter(|c| n.keys().any(|k| k.as_str() == c.as_str()))
-            .cloned(),
-    );
+    // Un compte présent seulement en N-1 reste listé et sa réponse modifiable.
+    let present = |c: &str| {
+        n.keys()
+            .chain(precedents.iter().flat_map(|p| p.keys()))
+            .any(|k| k.as_str() == c)
+    };
+    a_demander.extend(reponses.keys().filter(|c| present(c)).cloned());
     let questions_flux = a_demander
         .into_iter()
         .map(|compte| Question {
@@ -528,11 +529,15 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
     }));
     let notes_flux: Vec<String> = reponses
         .iter()
-        .filter(|(c, _)| n.keys().any(|k| k.as_str() == c.as_str()))
+        .filter(|(c, _)| present(c))
         .map(|(compte, oui)| {
             format!(
-                "Réponse du dossier : compte {compte} {} les variations d'exploitation.",
-                if *oui { "dans" } else { "hors de" }
+                "Réponse du dossier : compte {compte} {} d'exploitation.",
+                if *oui {
+                    "compté dans les variations"
+                } else {
+                    "hors des variations"
+                }
             )
         })
         .collect();
