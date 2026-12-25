@@ -854,19 +854,24 @@ component Notes inherits HorizontalLayout {
                         HorizontalLayout {
                             alignment: start;
 
-                            for titre[i] in t.colonnes: HorizontalLayout {
+                            // Une colonne par titre : seule une mise en colonne réserve la
+                            // hauteur des titres officiels sur plusieurs lignes.
+                            for titre[i] in t.colonnes: VerticalLayout {
                                 property <bool> montre: i == 0 || floor((i - 1) / grille.par-bloc) == b;
 
                                 width: i == 0 ? 180px : self.montre ? 104px : 0px;
                                 padding-left: i != 0 && self.montre ? 4px : 0px;
                                 // Le retrait du texte dans les champs.
                                 padding-right: i != 0 && self.montre ? 10px : 0px;
+                                alignment: end;
 
                                 if self.montre: Secondaire {
+                                    // La largeur posée ici fait compter toutes les lignes.
+                                    width: i == 0 ? 180px : 90px;
+                                    height: self.preferred-height;
                                     text: titre;
                                     font-size: Theme.taille-petite;
                                     horizontal-alignment: i == 0 ? Theme.debut : Theme.fin;
-                                    vertical-alignment: bottom;
                                 }
                             }
                         }
