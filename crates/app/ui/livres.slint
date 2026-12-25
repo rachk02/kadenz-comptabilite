@@ -3,6 +3,7 @@
 // par tranches et une ligne de totaux fixe.
 import { ListView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
+import { SessionApi } from "session.slint";
 import { Infobulle } from "navigation.slint";
 import { Affichage, Bouton, ChampLigne, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente } from "composants.slint";
 
@@ -347,7 +348,7 @@ component Entete inherits HorizontalLayout {
         text: root.titre;
     }
 
-    place := Rectangle {
+    if SessionApi.peut-exporter: place := Rectangle {
         width: bouton.preferred-width;
 
         bouton := Bouton {

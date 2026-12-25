@@ -98,6 +98,50 @@ impl Lecteur {
         });
         let _ = self.0.send(Ordre::Travail(travail));
     }
+
+    /// Qui exporte, et de quel dossier : à prendre avant la boîte « Enregistrer
+    /// sous ». Bloque : jamais sur le fil de l'interface.
+    pub(crate) fn origine(&self) -> Result<Origine, String> {
+        let (envoi, reception) = std::sync::mpsc::channel();
+        self.lire(Box::new(move |ouvert| {
+            let _ = envoi.send(ouvert.map(|(d, u)| Origine::de(d, u)));
+        }));
+        reception.recv().ok().flatten().ok_or_else(|| FERME.into())
+    }
+
+    /// À appeler juste avant d'écrire le fichier : même dossier, même compte,
+    /// et droit d'exporter relu en base. Bloque, comme `origine`.
+    pub(crate) fn exiger_origine(&self, origine: &Origine) -> Result<(), String> {
+        let (envoi, reception) = std::sync::mpsc::channel();
+        let origine = origine.clone();
+        self.lire(Box::new(move |ouvert| {
+            let suite = ouvert.ok_or_else(|| FERME.to_string()).and_then(|(d, u)| {
+                if Origine::de(d, u) != origine {
+                    return Err("Le dossier ou l'utilisateur a changé : export abandonné.".into());
+                }
+                d.exiger_export(u).map_err(|e| e.to_string())
+            });
+            let _ = envoi.send(suite);
+        }));
+        reception.recv().map_err(|_| FERME.to_string())?
+    }
+}
+
+const FERME: &str = "Le dossier n'est plus ouvert.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Origine {
+    dossier: std::path::PathBuf,
+    utilisateur: (i64, String),
+}
+
+impl Origine {
+    pub(crate) fn de(d: &Dossier, u: &Utilisateur) -> Self {
+        Origine {
+            dossier: d.chemin().to_path_buf(),
+            utilisateur: (u.id, u.identifiant.clone()),
+        }
+    }
 }
 
 struct Ligne {
@@ -842,6 +886,7 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             api.set_sauvegarde_prete(o.prete);
             api.set_peut_sauvegarder(o.peut_sauvegarder);
             api.set_peut_parametrer(o.utilisateur.1.autorise(Droit::Parametrer));
+            api.set_peut_exporter(o.utilisateur.1.autorise(Droit::Exporter));
             api.set_peut_gerer(o.utilisateur.1.autorise(Droit::GererUtilisateurs));
             let admins = o
                 .comptes

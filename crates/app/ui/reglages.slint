@@ -438,7 +438,7 @@ component ChoixRole inherits ReglageLarge {
     titre: @tr("Rôle");
     note: root.rang == 0 ? @tr("Tous les droits, utilisateurs compris.")
         : root.rang == 1 ? @tr("Tout, sauf la gestion des utilisateurs.")
-        : root.rang == 2 ? @tr("Consulter et saisir.")
+        : root.rang == 2 ? @tr("Consulter et saisir, sans exporter.")
         : @tr("Consulter et exporter.");
 
     HorizontalLayout {

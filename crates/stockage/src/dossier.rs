@@ -428,6 +428,12 @@ impl Dossier {
             .unwrap_or(0))
     }
 
+    /// À appeler avant de lire ce qui sortira du logiciel dans un fichier. Le
+    /// compte est relu en base : un rôle retiré vaut aussitôt.
+    pub fn exiger_export(&self, acteur: &Utilisateur) -> Resultat<()> {
+        comptes::exiger(&self.conn, acteur, Droit::Exporter).map(drop)
+    }
+
     /// Retient une édition produite, avec sa trace au journal d'audit.
     pub fn noter_edition(
         &mut self,
@@ -436,7 +442,7 @@ impl Dossier {
         titre: &str,
         format: &str,
     ) -> Resultat<()> {
-        ecrire(&mut self.conn, acteur, Droit::Consulter, |tx, a| {
+        ecrire(&mut self.conn, acteur, Droit::Exporter, |tx, a| {
             tx.execute(
                 "INSERT INTO parametre VALUES ('edition_numero', ?1)
                  ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur",

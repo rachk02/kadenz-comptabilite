@@ -163,6 +163,8 @@ export global SessionApi {
 
     // Fiche en cours de saisie, gardée d'une rubrique à l'autre.
     in-out property <bool> peut-parametrer;
+    // Sans ce droit, aucun bouton « Exporter » ; chaque export le revérifie.
+    in-out property <bool> peut-exporter;
     in-out property <string> fiche-raison;
     in-out property <string> fiche-forme;
     in-out property <string> fiche-adresse;

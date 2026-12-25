@@ -518,6 +518,56 @@ fn les_falsifications_sont_vues() {
 }
 
 #[test]
+fn le_droit_d_exporter_se_relit_en_base() {
+    let mut e = Essai::neuf();
+    let creer = |e: &mut Essai, identifiant: &str, role| {
+        let nouveau = NouvelUtilisateur {
+            nom_complet: "Compte d'essai".into(),
+            identifiant: identifiant.into(),
+            mot_de_passe: MDP.into(),
+            role,
+        };
+        e.dossier.creer_utilisateur(&e.admin, &nouveau).unwrap();
+        e.dossier.connecter(identifiant, MDP).unwrap()
+    };
+    let saisie = creer(&mut e, "saisie", Role::Saisie);
+    let lecture = creer(&mut e, "lecture", Role::Consultation);
+    let comptable = creer(&mut e, "comptable", Role::Comptable);
+    let interdit = |r: Result<(), Erreur>| {
+        assert!(
+            matches!(r, Err(Erreur::Interdit(crate::Droit::Exporter))),
+            "{r:?}"
+        );
+    };
+
+    for u in [&e.admin, &comptable, &lecture] {
+        e.dossier.exiger_export(u).unwrap();
+    }
+    interdit(e.dossier.exiger_export(&saisie));
+    interdit(
+        e.dossier
+            .noter_edition(&saisie, 1, "Balance générale", "PDF"),
+    );
+    assert_eq!(e.dossier.derniere_edition().unwrap(), 0);
+
+    // Saisie relit les pièces jointes : c'est consulter, pas exporter.
+    let s = e.saisie("FAC-1", 10);
+    let id = e.dossier.enregistrer_brouillon(&saisie, None, &s).unwrap();
+    let piece = e
+        .dossier
+        .joindre_piece(&saisie, id, "reçu.pdf", b"fictif")
+        .unwrap();
+    e.dossier.contenu_piece(&saisie, piece).unwrap();
+
+    // Rétrogradé en cours de session : l'ancien compte en mémoire ne suffit plus.
+    e.dossier
+        .modifier_utilisateur(&e.admin, comptable.id, Role::Saisie, true)
+        .unwrap();
+    assert_eq!(comptable.role, Role::Comptable);
+    interdit(e.dossier.exiger_export(&comptable));
+}
+
+#[test]
 fn roles_et_droits() {
     let mut e = Essai::neuf();
     let creer = |e: &mut Essai, identifiant: &str, role| {

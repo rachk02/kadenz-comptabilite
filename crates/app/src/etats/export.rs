@@ -10,10 +10,10 @@ use compta_domaine::Monnaie;
 use compta_editions::etats::{self as modeles, NoteEditee, Signalement, TableauEdite};
 use compta_editions::texte::Polices;
 use compta_editions::{Edition, Livre, Valeur, excel, pdf};
-use compta_stockage::{Dossier, Droit, Utilisateur};
+use compta_stockage::{Dossier, Utilisateur};
 
 use super::lecture::{Contenu, Lu, Note, Onglet, consulter, lire_montant, liste_des_notes};
-use crate::session::Lecteur;
+use crate::session::{Lecteur, Origine};
 
 const FERME: &str = "Le dossier n'est plus ouvert.";
 
@@ -143,6 +143,7 @@ pub(super) struct Prepare {
     dossier: compta_editions::Dossier,
     contenu: Contenu,
     monnaie: Monnaie,
+    origine: Origine,
 }
 
 impl Prepare {
@@ -172,9 +173,7 @@ pub(super) fn preparer(
     onglet: Onglet,
     date: NaiveDate,
 ) -> Lu<Prepare> {
-    if !u.role.autorise(Droit::Exporter) {
-        return Err("Votre rôle ne permet pas d'exporter.".into());
-    }
+    dossier.exiger_export(u)?;
     let contenu = consulter(dossier, u, exercice)?.ok_or("Le dossier n'a pas d'exercice.")?;
     let fiche = dossier.fiche(u)?;
     Ok(Prepare {
@@ -189,6 +188,7 @@ pub(super) fn preparer(
         },
         monnaie: dossier.pays_et_systeme()?.0.monnaie().clone(),
         contenu,
+        origine: Origine::de(dossier, u),
     })
 }
 
@@ -214,6 +214,7 @@ pub(super) fn ecrire(
     chemin: &Path,
 ) -> Result<String, String> {
     let octets = prepare.rendre(format).map_err(|e| e.to_string())?;
+    lecteur.exiger_origine(&prepare.origine)?;
     std::fs::write(chemin, octets).map_err(|e| {
         format!("Le fichier n'a pas pu être écrit : {e}. Fermez-le s'il est ouvert ailleurs.")
     })?;
@@ -246,6 +247,86 @@ pub(super) fn choisir_fichier(nom: &str, format: Format) -> Option<PathBuf> {
 mod essais {
     use super::*;
     use compta_stockage::{Depot, Suivi, demonstration};
+
+    #[test]
+    fn les_etats_ne_sortent_pas_sans_le_droit_d_exporter() {
+        use compta_stockage::{NouvelUtilisateur, Role};
+
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é droit états {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, admin) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let mut comptes = Vec::new();
+        for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+            let nouveau = NouvelUtilisateur {
+                nom_complet: "Compte d'essai".into(),
+                identifiant: identifiant.into(),
+                mot_de_passe: mdp.into(),
+                role,
+            };
+            dossier.creer_utilisateur(&admin, &nouveau).unwrap();
+            comptes.push(dossier.connecter(identifiant, mdp).unwrap());
+        }
+        let date = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
+        for onglet in [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes] {
+            let refus = preparer(&dossier, &comptes[0], -1, onglet, date)
+                .err()
+                .expect("Saisie n'exporte pas")
+                .to_string();
+            assert!(refus.contains("exporter"), "{refus}");
+            preparer(&dossier, &comptes[1], -1, onglet, date).unwrap();
+        }
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
+    fn un_droit_retire_pendant_la_boite_n_ecrit_rien() {
+        use crate::session::{Lecteur, Ordre};
+        use compta_stockage::{NouvelUtilisateur, Role};
+
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é droit boîte {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, admin) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let nouveau = NouvelUtilisateur {
+            nom_complet: "Compte d'essai".into(),
+            identifiant: "lecture".into(),
+            mot_de_passe: mdp.into(),
+            role: Role::Consultation,
+        };
+        let id = dossier.creer_utilisateur(&admin, &nouveau).unwrap();
+        let u = dossier.connecter("lecture", mdp).unwrap();
+        let (envoi, reception) = std::sync::mpsc::channel();
+        let fil = std::thread::spawn(move || {
+            for ordre in reception {
+                if let Ordre::Travail(t) = ordre {
+                    let _ = t(Some((&mut dossier, &u)));
+                }
+            }
+        });
+        let lecteur = Lecteur::new(envoi);
+        let prepare = lire(&lecteur, -1, Onglet::Bilan).unwrap();
+        // Boîte « Enregistrer sous » ouverte : le droit est retiré.
+        lecteur.ecrire(Box::new(move |o| {
+            let (d, _) = o.unwrap();
+            d.modifier_utilisateur(&admin, id, Role::Saisie, true)
+                .unwrap();
+        }));
+        let chemin = racine.join("bilan.pdf");
+        let suite = ecrire(&lecteur, &prepare, Format::Pdf, &chemin);
+        let ecrit = chemin.exists();
+        drop(lecteur);
+        fil.join().unwrap();
+        let _ = std::fs::remove_dir_all(racine);
+        assert!(!ecrit, "fichier écrit sans le droit : {suite:?}");
+    }
 
     #[test]
     fn chaque_onglet_s_exporte_en_pdf_et_excel() {
