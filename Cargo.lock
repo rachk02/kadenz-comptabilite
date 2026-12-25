@@ -671,6 +671,7 @@ checksum = "f431b67cba6122a1f7d26b7adafc71bbdf07026095fe811f5efc025d8748e1d8"
 dependencies = [
  "atoi_simd",
  "byteorder",
+ "chrono",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -861,6 +862,7 @@ dependencies = [
  "chrono",
  "compta-domaine",
  "compta-editions",
+ "compta-import",
  "compta-plan",
  "compta-stockage",
  "png",
@@ -923,11 +925,13 @@ dependencies = [
 name = "compta-import"
 version = "0.1.0"
 dependencies = [
+ "calamine",
  "chrono",
  "compta-domaine",
  "compta-plan",
  "compta-stockage",
  "csv",
+ "rust_xlsxwriter",
 ]
 
 [[package]]
