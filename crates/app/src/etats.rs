@@ -345,6 +345,9 @@ fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
     api.set_fiche_a_saisir(a_saisir);
     api.set_fiche_titre(ligne.titre.as_str().into());
     api.set_fiche_infos(textes(infos));
+    // Flux précédent non calculé : ses parts ne valent pas 0, elles manquent.
+    let avec_precedent = c.precedent.is_some()
+        && !(flux && ligne.cellules.last().is_some_and(|v| v == "Non calculé"));
     api.set_fiche_comptes(modele(
         ligne
             .composants
@@ -353,13 +356,13 @@ fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
                 compte: p.compte.as_str().into(),
                 libelle: c.libelle(p.compte.as_str()).into(),
                 montant: montant(p.montant).into(),
-                precedent: if c.precedent.is_some() {
+                precedent: if avec_precedent {
                     montant(p.precedent).into()
                 } else {
                     "".into()
                 },
                 raison: "".into(),
-                avant: c.precedent.is_some() && p.montant == Montant::ZERO,
+                avant: avec_precedent && p.montant == Montant::ZERO,
             })
             .collect(),
     ));
