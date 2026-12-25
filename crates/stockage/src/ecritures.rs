@@ -563,8 +563,25 @@ impl Dossier {
 /// Le brouillard répond-il à la recherche ? Tous les mots dans la date, le
 /// journal, la référence, le libellé, l'origine ou les comptes, sans casse ni
 /// accents ; ou un montant, tapé avec ou sans espaces entre les milliers.
+/// Sans casse ni accents, même tapés décomposés (lettre puis accent).
+fn plier(texte: &str) -> String {
+    let net: String = texte
+        .chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .collect();
+    plie(&net)
+}
+
+/// `5/3/2027` s'écrit `05/03/2027`, comme les dates de la liste.
+fn date_pleine(mot: &str) -> String {
+    chrono::NaiveDate::parse_from_str(mot, "%d/%m/%Y")
+        .ok()
+        .filter(|_| mot.rsplit('/').next().is_some_and(|a| a.len() == 4))
+        .map_or_else(|| mot.to_string(), |d| d.format("%d/%m/%Y").to_string())
+}
+
 fn repond(b: &Brouillard, texte: &str) -> bool {
-    let cible = plie(&format!(
+    let cible = plier(&format!(
         "{} {} {} {} {} {}",
         b.date_valeur
             .map(|d| d.format("%d/%m/%Y").to_string())
@@ -579,17 +596,27 @@ fn repond(b: &Brouillard, texte: &str) -> bool {
             .collect::<Vec<_>>()
             .join(" "),
     ));
-    let texte = plie(texte.trim());
-    if texte.split_whitespace().all(|mot| cible.contains(mot)) {
-        return true;
-    }
+    let texte = plier(texte.trim());
     let net: String = texte.split_whitespace().collect();
     let net = net
         .strip_suffix(",00")
         .or_else(|| net.strip_suffix(",0"))
         .unwrap_or(&net);
     if net.is_empty() || !net.bytes().all(|o| o.is_ascii_digit()) {
-        return false;
+        return texte
+            .split_whitespace()
+            .all(|mot| cible.contains(&date_pleine(mot)));
+    }
+    // Un nombre se cherche entier : un montant, ou, tapé d'un seul tenant, le
+    // début d'un compte ou un mot de la référence ou du libellé. Jamais la date.
+    let seul = texte.split_whitespace().count() == 1;
+    if seul
+        && (b.lignes.iter().any(|l| l.compte.as_str().starts_with(net))
+            || format!("{} {}", b.reference_piece, b.libelle)
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|mot| mot == net))
+    {
+        return true;
     }
     let Ok(voulu) = net.parse::<i64>() else {
         return false;
