@@ -1,14 +1,467 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
-import { Page, Pages } from "navigation.slint";
+// Tableau de bord, composé comme celui de Kadenz : quatre montants puis ce qui
+// reste à traiter. Chaque montant s'ouvre sur les lignes qui le composent.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+import { Infobulle, Page, Pages } from "navigation.slint";
+import { Affichage, Bouton, Panneau, Theme, Titre, TraitAttente } from "composants.slint";
+
+export struct CarteTdbUi {
+    titre: string,
+    montant: string,
+    periode: string,
+    note: string,
+    // Détail que la carte ouvre ; -1 : rien.
+    id: int,
+}
+
+export struct AlerteTdbUi {
+    titre: string,
+    texte: string,
+    survol: string,
+    grave: bool,
+    lien: string,
+    // Page du lien ; 0 : le lien ouvre le détail `id`.
+    code: int,
+    id: int,
+}
+
+export struct DetailTdbUi {
+    date: string,
+    ecriture: string,
+    piece: string,
+    compte: string,
+    libelle: string,
+    montant: string,
+}
 
 export global TableauDeBordApi {
+    in property <[string]> exercices;
+    in-out property <int> exercice: -1;
+    in property <[string]> periodes;
+    in-out property <int> periode;
+    // Faux tant que rien n'est choisi : l'exercice par défaut suit les clôtures.
+    in-out property <bool> choisi;
+    in property <[CarteTdbUi]> cartes;
+    in property <[AlerteTdbUi]> alertes;
+    in property <string> sauvegarde;
+
+    in property <bool> detail-ouvert;
+    in property <string> detail-titre;
+    in property <[DetailTdbUi]> detail;
+    in property <string> detail-total;
+
+    in-out property <bool> lecture;
+    in-out property <string> message;
+
+    callback afficher();
+    callback ouvrir(id: int);
+    callback fermer-detail();
+    callback aller(code: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageTableauDeBord inherits PageVide {
-    titre: Pages.libelle(Page.tableau-de-bord);
-    icone: Pages.icone(Page.tableau-de-bord);
-    onglets: Pages.onglets(Page.tableau-de-bord);
+component Carte inherits Rectangle {
+    in property <CarteTdbUi> c;
+    property <bool> ouvrable: root.c.id >= 0 && !TableauDeBordApi.lecture;
+
+    background: zone.has-hover && root.ouvrable ? Theme.doux-survol : Theme.surface;
+    animate background { duration: Affichage.duree / 2; }
+    border-radius: Theme.rayon-grand;
+    border-width: 1px;
+    border-color: clavier.has-focus ? Theme.accent : Theme.bordure;
+    accessible-role: button;
+    accessible-enabled: root.ouvrable;
+    accessible-label: root.c.titre + " " + root.c.montant;
+    accessible-action-default => {
+        if (root.ouvrable) {
+            TableauDeBordApi.ouvrir(root.c.id);
+        }
+    }
+
+    clavier := FocusScope {
+        enabled: root.ouvrable;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                TableauDeBordApi.ouvrir(root.c.id);
+                return accept;
+            }
+            reject
+        }
+
+        zone := TouchArea {
+            enabled: root.ouvrable;
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => {
+                TableauDeBordApi.ouvrir(root.c.id);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        alignment: start;
+
+        Text {
+            text: root.c.titre;
+            color: Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+        }
+
+        Text {
+            text: root.c.montant;
+            font-size: Theme.taille-titre;
+            font-weight: root.c.id >= 0 ? 700 : 400;
+            color: root.c.id >= 0 ? Theme.texte : Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: root.c.periode;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: root.c.note;
+            font-size: Theme.taille-petite;
+            color: Theme.texte-secondaire;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component LigneAlerte inherits Rectangle {
+    in property <AlerteTdbUi> a;
+
+    // La bulle dit l'autre lecture du délai, ou la source du choix.
+    TouchArea {
+        changed has-hover => {
+            if (self.has-hover && root.a.survol != "") {
+                Infobulle.x = Theme.rtl ? root.absolute-position.x + root.width : root.absolute-position.x;
+                Infobulle.y = root.absolute-position.y + root.height;
+                Infobulle.texte = root.a.survol;
+            } else {
+                Infobulle.texte = "";
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.a.titre;
+                font-weight: 700;
+                color: root.a.grave ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.a.texte;
+                color: Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+                accessible-description: root.a.survol;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Bouton {
+                text: root.a.lien;
+                discret: true;
+                enabled: !TableauDeBordApi.lecture;
+                clicked => {
+                    Infobulle.texte = "";
+                    if (root.a.code == 0) {
+                        TableauDeBordApi.ouvrir(root.a.id);
+                    } else {
+                        TableauDeBordApi.aller(root.a.code);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.fond-discret;
+    }
+}
+
+component Colonne inherits Text {
+    in property <length> large;
+    in property <bool> nombre;
+
+    width: root.large;
+    color: Theme.texte;
+    font-size: root.nombre ? Theme.taille-petite : Theme.taille-courante;
+    vertical-alignment: center;
+    horizontal-alignment: root.nombre ? Theme.fin : Theme.debut;
+    overflow: elide;
+}
+
+component Detail inherits VerticalLayout {
+    vertical-stretch: 1;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: TableauDeBordApi.detail-titre;
+            font-weight: 700;
+            color: Theme.texte;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Bouton {
+            text: @tr("Revenir");
+            clicked => {
+                TableauDeBordApi.fermer-detail();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        padding-right: 14px;
+
+        Colonne {
+            large: 82px;
+            text: @tr("Date");
+        }
+
+        Colonne {
+            large: 80px;
+            text: @tr("Écriture");
+        }
+
+        Colonne {
+            large: 80px;
+            text: @tr("Pièce");
+        }
+
+        Colonne {
+            large: 62px;
+            text: @tr("Compte");
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Libellé");
+            color: Theme.texte;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+        }
+
+        Colonne {
+            large: 110px;
+            nombre: true;
+            text: @tr("Montant");
+        }
+    }
+
+    ListView {
+        vertical-stretch: 1;
+
+        for l in TableauDeBordApi.detail: HorizontalLayout {
+            height: 40px;
+            spacing: 8px;
+            padding-right: 14px;
+
+            Colonne {
+                large: 82px;
+                text: l.date;
+            }
+
+            Colonne {
+                large: 80px;
+                text: l.ecriture;
+            }
+
+            Colonne {
+                large: 80px;
+                text: l.piece;
+                wrap: word-wrap;
+            }
+
+            Colonne {
+                large: 62px;
+                text: l.compte;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: l.libelle;
+                color: Theme.texte;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+            }
+
+            Colonne {
+                large: 110px;
+                nombre: true;
+                text: l.montant;
+            }
+        }
+    }
+
+    Text {
+        text: @tr("Total : {}", TableauDeBordApi.detail-total);
+        font-weight: 700;
+        color: Theme.texte;
+        horizontal-alignment: Theme.fin;
+    }
+}
+
+component Synthese inherits VerticalLayout {
+    vertical-stretch: 1;
+
+    defile := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: contenu.preferred-height;
+
+        contenu := VerticalLayout {
+            y: 0px;
+            width: defile.visible-width;
+            height: self.preferred-height;
+            // La barre de défilement ne passe pas sur les cartes.
+            padding-right: 14px;
+            alignment: start;
+            spacing: 14px;
+
+            // Deux par ligne : un montant long garde sa place à 1000 px de large.
+            if TableauDeBordApi.cartes.length == 4: VerticalLayout {
+                spacing: 14px;
+
+                for rang in 2: HorizontalLayout {
+                    spacing: 14px;
+
+                    for colonne in 2: Carte {
+                        width: (defile.visible-width - 28px) / 2;
+                        c: TableauDeBordApi.cartes[rang * 2 + colonne];
+                    }
+                }
+            }
+
+            if TableauDeBordApi.cartes.length > 0: Panneau {
+                titre: @tr("À traiter");
+
+                if TableauDeBordApi.alertes.length == 0: Text {
+                    text: @tr("Aucune alerte. Les pièces jointes ne sont pas encore vérifiées.");
+                    wrap: word-wrap;
+                    color: Theme.texte-secondaire;
+                    horizontal-alignment: Theme.debut;
+                }
+
+                for a in TableauDeBordApi.alertes: LigneAlerte {
+                    a: a;
+                }
+            }
+
+            if TableauDeBordApi.sauvegarde != "": Text {
+                text: TableauDeBordApi.sauvegarde;
+                font-size: Theme.taille-petite;
+                color: Theme.texte-secondaire;
+                horizontal-alignment: Theme.debut;
+            }
+        }
+    }
+}
+
+export component PageTableauDeBord inherits FocusScope {
+    key-pressed(e) => {
+        if (e.text == Key.Escape && TableauDeBordApi.detail-ouvert) {
+            TableauDeBordApi.fermer-detail();
+            return accept;
+        }
+        reject
+    }
+    // La carte cliquée disparaît avec la synthèse : la page reprend le clavier.
+    property <bool> ouvert: TableauDeBordApi.detail-ouvert;
+    changed ouvert => {
+        self.focus();
+    }
+    init => {
+        TableauDeBordApi.afficher();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Titre {
+                text: Pages.libelle(Page.tableau-de-bord);
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // Sens unique, et absente sans liste : une liste vidée ramène son propre
+            // choix à 0, qui ne doit pas devenir celui du prochain dossier.
+            if TableauDeBordApi.exercices.length > 0: ListeDeroulante {
+                width: 160px;
+                model: TableauDeBordApi.exercices;
+                current-index <=> TableauDeBordApi.exercice;
+                selected => {
+                    TableauDeBordApi.choisi = true;
+                    TableauDeBordApi.periode = 0;
+                    TableauDeBordApi.afficher();
+                }
+            }
+
+            if TableauDeBordApi.periodes.length > 0: ListeDeroulante {
+                width: 160px;
+                model: TableauDeBordApi.periodes;
+                current-index <=> TableauDeBordApi.periode;
+                selected => {
+                    TableauDeBordApi.choisi = true;
+                    TableauDeBordApi.afficher();
+                }
+            }
+        }
+
+        if TableauDeBordApi.message != "": Text {
+            text: TableauDeBordApi.message;
+            color: Theme.erreur;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
+        }
+
+        if TableauDeBordApi.lecture: TraitAttente { }
+
+        if !TableauDeBordApi.detail-ouvert: Synthese { }
+
+        if TableauDeBordApi.detail-ouvert: Detail { }
+    }
 }

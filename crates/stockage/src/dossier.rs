@@ -180,6 +180,7 @@ impl Depot {
 
     pub fn ouvrir(&self, identifiant: &str) -> Resultat<Dossier> {
         let chemin = self.chemin_base(identifiant)?;
+        reparer_echange(&chemin);
         if !chemin.is_file() {
             return Err(refus("Dossier introuvable : {}.", &[&identifiant]));
         }
