@@ -59,6 +59,8 @@ export global ImportKadenzApi {
     // Pourquoi « Importer » ne répond pas.
     in property <string> raison;
     in property <string> question;
+    in property <string> question-tout;
+    in property <bool> annulation;
     in property <string> avancement;
     in property <[string]> compte-rendu;
 
@@ -99,6 +101,8 @@ component LignePiece inherits Rectangle {
     in property <bool> entete;
     // Fiche ouverte à côté : la date et le journal se lisent dans la fiche.
     in property <bool> serre;
+    // Fenêtre étroite : le libellé garde de la place.
+    in property <bool> etroit;
     in property <bool> actif;
     in property <bool> choisie;
     callback ouvrir();
@@ -131,13 +135,13 @@ component LignePiece inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
 
-        if !root.serre: Cellule {
+        if !root.serre && !root.etroit: Cellule {
             width: 80px;
             text: root.piece.date;
         }
 
-        if !root.serre: Cellule {
-            width: 52px;
+        if !root.serre && !root.etroit: Cellule {
+            width: 68px;
             text: root.piece.journal;
         }
 
@@ -350,6 +354,8 @@ component Correspondances inherits ScrollView {
 }
 
 component VueApercu inherits HorizontalLayout {
+    callback accepter-tout();
+    in property <bool> etroit;
     VerticalLayout {
         horizontal-stretch: 1;
         spacing: 8px;
@@ -399,7 +405,7 @@ component VueApercu inherits HorizontalLayout {
                 text: @tr("Tout accepter");
                 enabled: !ImportKadenzApi.calcul;
                 clicked => {
-                    ImportKadenzApi.tout-accepter();
+                    root.accepter-tout();
                 }
             }
         }
@@ -407,6 +413,7 @@ component VueApercu inherits HorizontalLayout {
         LignePiece {
             entete: true;
             serre: ImportKadenzApi.choisie >= 0;
+            etroit: root.etroit;
             piece: {
                 date: @tr("Date"),
                 journal: @tr("Journal"),
@@ -425,6 +432,7 @@ component VueApercu inherits HorizontalLayout {
             for piece[i] in ImportKadenzApi.pieces: LignePiece {
                 piece: piece;
                 serre: ImportKadenzApi.choisie >= 0;
+                etroit: root.etroit;
                 actif: !ImportKadenzApi.calcul;
                 choisie: ImportKadenzApi.choisie == i;
                 ouvrir => {
@@ -460,15 +468,19 @@ component Centre inherits VerticalLayout {
 }
 
 export component PageImportKadenz inherits Rectangle {
-    // La demande de confirmation en cours.
-    property <bool> demande;
+    // La demande de confirmation en cours : 1 importer, 2 tout accepter.
+    property <int> demande;
     property <int> reponses: Confirmation.reponses;
 
     changed reponses => {
-        if (self.demande && Confirmation.accepte) {
-            ImportKadenzApi.importer();
+        if (self.demande != 0 && Confirmation.accepte) {
+            if (self.demande == 1) {
+                ImportKadenzApi.importer();
+            } else {
+                ImportKadenzApi.tout-accepter();
+            }
         }
-        self.demande = false;
+        self.demande = 0;
         clavier.focus();
     }
 
@@ -476,9 +488,15 @@ export component PageImportKadenz inherits Rectangle {
         if (!ImportKadenzApi.peut-importer || ImportKadenzApi.calcul || ImportKadenzApi.etape != 2) {
             return;
         }
-        root.demande = true;
+        root.demande = 1;
         Confirmation.demander(ImportKadenzApi.question, @tr("Importer"), false);
         // Geste sans retour : le clavier commence sur « Revenir ».
+        Confirmation.prudent = true;
+    }
+
+    function demander-tout() {
+        root.demande = 2;
+        Confirmation.demander(ImportKadenzApi.question-tout, @tr("Tout accepter"), false);
         Confirmation.prudent = true;
     }
 
@@ -532,6 +550,7 @@ export component PageImportKadenz inherits Rectangle {
 
                 if ImportKadenzApi.etape == 3: Bouton {
                     text: @tr("Annuler");
+                    enabled: !ImportKadenzApi.annulation;
                     clicked => {
                         ImportKadenzApi.annuler();
                     }
@@ -590,6 +609,10 @@ export component PageImportKadenz inherits Rectangle {
                 vertical-stretch: 1;
 
                 VueApercu {
+                    etroit: root.width < 828px;
+                    accepter-tout => {
+                        root.demander-tout();
+                    }
                     width: parent.width;
                     height: parent.height;
                 }

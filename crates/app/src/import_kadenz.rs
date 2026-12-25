@@ -3,7 +3,7 @@
 //! à part, la base par le fil de travail.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,8 +18,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Ordre, Retour, Travail};
 use crate::{
-    CompteImportUi, FenetrePrincipale, ImportKadenzApi, JournalImportUi, LigneImportUi,
-    PieceImportUi,
+    CompteImportUi, FenetrePrincipale, ImportKadenzApi, JournalImportUi, LigneImportUi, Page,
+    PieceImportUi, SessionApi,
 };
 
 const VIDE: i32 = 0;
@@ -111,32 +111,65 @@ fn jour(date: NaiveDate) -> String {
     date.format("%d/%m/%Y").to_string()
 }
 
+fn chiffre(n: usize) -> String {
+    montant(i64::try_from(n).unwrap_or(i64::MAX))
+}
+
 fn nombre(n: usize, un: &str, plusieurs: &str) -> String {
-    format!(
-        "{} {}",
-        montant(i64::try_from(n).unwrap_or(i64::MAX)),
-        if n > 1 { plusieurs } else { un }
-    )
+    format!("{} {}", chiffre(n), if n > 1 { plusieurs } else { un })
 }
 
 fn pieces_dites(n: usize) -> String {
     nombre(n, "pièce", "pièces")
 }
 
-/// La pièce porte un refus des règles comptables.
-fn refusee(a: &Apercu, p: &PieceApercue) -> bool {
-    let premiere = p.piece.lignes.first().map(|l| l.ligne);
-    a.refus.iter().any(|r| r.ligne == premiere)
+/// Les dates ISO des messages du calcul, en JJ/MM/AAAA.
+fn dates_fr(texte: &str) -> String {
+    let mut sortie = String::with_capacity(texte.len());
+    let mut reste = texte;
+    while let Some(c) = reste.chars().next() {
+        let date = reste.get(..10).and_then(|d| {
+            NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                .ok()
+                .filter(|_| d.len() == 10)
+        });
+        match date {
+            Some(d) => {
+                sortie.push_str(&jour(d));
+                reste = &reste[10..];
+            }
+            None => {
+                sortie.push(c);
+                reste = &reste[c.len_utf8()..];
+            }
+        }
+    }
+    sortie
 }
 
-fn ligne_piece(a: &Apercu, p: &PieceApercue) -> PieceImportUi {
-    let (etat, ton) = if p.deja_presente {
+/// Rien de la pièce ne s'écrira : elle est au dossier, ou tout le fichier l'est.
+fn deja(a: &Apercu, p: &PieceApercue) -> bool {
+    p.deja_presente || a.deja_importe.is_some()
+}
+
+/// Premières lignes des pièces refusées par les règles comptables.
+fn refusees(a: &Apercu) -> HashSet<u64> {
+    a.refus.iter().filter_map(|r| r.ligne).collect()
+}
+
+fn ligne_piece(a: &Apercu, p: &PieceApercue, refusees: &HashSet<u64>) -> PieceImportUi {
+    let (etat, ton) = if deja(a, p) {
         ("Déjà enregistrée, ignorée".to_string(), 1)
     } else if p.a_confirmer {
         ("À confirmer".into(), 2)
     } else if p.saisie.is_none() {
         ("À compléter".into(), 4)
-    } else if refusee(a, p) {
+    } else if p
+        .piece
+        .lignes
+        .first()
+        .is_some_and(|l| refusees.contains(&l.ligne))
+    {
         ("Refusée".into(), 4)
     } else if p.lignes_ignorees > 0 {
         let lignes = nombre(p.lignes_ignorees, "ligne déjà là", "lignes déjà là");
@@ -151,9 +184,16 @@ fn ligne_piece(a: &Apercu, p: &PieceApercue) -> PieceImportUi {
         .lignes
         .iter()
         .fold(0i64, |t, l| t.saturating_add(l.debit.unites()));
+    // Le journal de destination se lit quand il n'est pas celui du fichier.
+    let journal = match &p.saisie {
+        Some(s) if s.journal != p.piece.journal => {
+            format!("{} vers {}", p.piece.journal, s.journal)
+        }
+        _ => p.piece.journal.clone(),
+    };
     PieceImportUi {
         date: jour(p.piece.date).into(),
-        journal: p.piece.journal.as_str().into(),
+        journal: journal.into(),
         piece: p.piece.piece.as_str().into(),
         libelle: p.piece.libelle.as_str().into(),
         montant: montant(total).into(),
@@ -163,16 +203,30 @@ fn ligne_piece(a: &Apercu, p: &PieceApercue) -> PieceImportUi {
 }
 
 fn resume(a: &Apercu) -> String {
-    let deja = a.pieces.iter().filter(|p| p.deja_presente).count();
-    let neuves = a.pieces.len() - deja;
+    let presentes = a.pieces.iter().filter(|p| deja(a, p)).count();
+    let incompletes = a
+        .pieces
+        .iter()
+        .filter(|p| !deja(a, p) && p.saisie.is_none())
+        .count();
+    let neuves = a.pieces.len() - presentes - incompletes;
     let mut texte = format!(
-        "{} dans le fichier : {neuves} à écrire, {deja} déjà dans le dossier.",
-        pieces_dites(a.pieces.len())
+        "{} dans le fichier : {} à écrire, {} déjà dans le dossier",
+        pieces_dites(a.pieces.len()),
+        chiffre(neuves),
+        chiffre(presentes)
     );
+    if incompletes > 0 {
+        texte.push_str(&format!(
+            ", {} à compléter avant de savoir",
+            chiffre(incompletes)
+        ));
+    }
+    texte.push('.');
     let closes = a
         .pieces
         .iter()
-        .filter(|p| !p.deja_presente && p.date_enregistrement.is_some_and(|d| d != p.piece.date))
+        .filter(|p| !deja(a, p) && p.date_enregistrement.is_some_and(|d| d != p.piece.date))
         .count();
     if closes > 0 {
         texte.push_str(&format!(
@@ -209,7 +263,11 @@ fn motifs(a: &Apercu) -> Vec<String> {
     }
     let tous: Vec<Refus> = reste.empechements();
     // « Rien de neuf » ne se dit que si tout est déjà là.
-    let mut lignes: Vec<String> = tous.iter().take(MOTIFS).map(ToString::to_string).collect();
+    let mut lignes: Vec<String> = tous
+        .iter()
+        .take(MOTIFS)
+        .map(|r| dates_fr(&r.to_string()))
+        .collect();
     if tous.len() > MOTIFS {
         lignes.push(format!(
             "Et {}.",
@@ -220,7 +278,30 @@ fn motifs(a: &Apercu) -> Vec<String> {
 }
 
 fn a_confirmer(a: &Apercu) -> usize {
-    a.pieces.iter().filter(|p| p.a_confirmer).count()
+    a.pieces
+        .iter()
+        .filter(|p| p.a_confirmer && !deja(a, p))
+        .count()
+}
+
+/// Pièces nommées dans la confirmation de « Tout accepter » ; les suivantes sont comptées.
+const NOMMEES: usize = 10;
+
+fn question_tout(a: &Apercu) -> String {
+    let pieces: Vec<String> = a
+        .pieces
+        .iter()
+        .filter(|p| p.a_confirmer)
+        .map(|p| format!("{} du {}", p.piece.piece, jour(p.piece.date)))
+        .collect();
+    let mut liste = pieces[..pieces.len().min(NOMMEES)].join(", ");
+    if pieces.len() > NOMMEES {
+        liste.push_str(&format!(" et {} de plus", chiffre(pieces.len() - NOMMEES)));
+    }
+    format!(
+        "Accepter {} à ligne répétée ? Pièces concernées : {liste}.",
+        pieces_dites(pieces.len())
+    )
 }
 
 /// Ce que l'utilisateur doit encore faire avant d'importer.
@@ -249,20 +330,52 @@ fn a_faire(a: &Apercu) -> String {
     }
 }
 
+/// Correspondances nommées dans la confirmation ; les suivantes sont comptées.
+const APPLIQUEES: usize = 8;
+
+/// Ce que ce fichier reprend d'une correspondance, choisie pour lui ou avant lui.
+fn appliquees(a: &Apercu, c: &Correspondances) -> Vec<String> {
+    let mut vues = BTreeSet::new();
+    for p in a.pieces.iter().filter(|p| !deja(a, p)) {
+        if let Some(j) = c.journaux.get(&p.piece.journal)
+            && j.to_string() != p.piece.journal
+        {
+            vues.insert(format!("journal {} vers {j}", p.piece.journal));
+        }
+        for l in &p.piece.lignes {
+            let cle = (l.compte.clone(), l.compte_tiers.clone());
+            if let Some(n) = c.comptes.get(&cle) {
+                let tiers = if cle.1.is_empty() {
+                    String::new()
+                } else {
+                    format!(" tiers {}", cle.1)
+                };
+                vues.insert(format!("compte {}{tiers} vers {}", cle.0, n.as_str()));
+            }
+        }
+    }
+    vues.into_iter().rev().collect()
+}
+
 /// La confirmation dit ce qui s'écrit et ce qui est laissé de côté.
-fn question(a: &Apercu) -> String {
-    let ecrites = a.pieces.iter().filter(|p| !p.deja_presente).count();
+fn question(a: &Apercu, c: &Correspondances) -> String {
+    let ecrites = a.pieces.iter().filter(|p| !deja(a, p)).count();
     let ignorees = a.pieces.len() - ecrites;
     let lignes: usize = a
         .pieces
         .iter()
-        .filter(|p| !p.deja_presente)
+        .filter(|p| !deja(a, p))
         .map(|p| p.lignes_ignorees)
         .sum();
     let mut texte = format!(
-        "Importer {} ? Ces écritures seront validées et numérotées, sans pouvoir être \
-         modifiées ni supprimées.",
-        nombre(ecrites, "écriture", "écritures")
+        "Importer {} ? {}",
+        nombre(ecrites, "écriture", "écritures"),
+        if ecrites > 1 {
+            "Ces écritures seront validées et numérotées, sans pouvoir être modifiées ni \
+             supprimées."
+        } else {
+            "Cette écriture sera validée et numérotée, sans pouvoir être modifiée ni supprimée."
+        }
     );
     if ignorees > 0 {
         texte.push_str(&format!(
@@ -272,14 +385,29 @@ fn question(a: &Apercu) -> String {
     }
     if lignes > 0 {
         texte.push_str(&format!(
-            " {} déjà enregistrées seront aussi laissées de côté.",
-            nombre(lignes, "ligne", "lignes")
+            " {}.",
+            nombre(
+                lignes,
+                "ligne déjà enregistrée sera aussi laissée de côté",
+                "lignes déjà enregistrées seront aussi laissées de côté"
+            )
         ));
+    }
+    let reprises = appliquees(a, c);
+    if !reprises.is_empty() {
+        let mut liste = reprises[..reprises.len().min(APPLIQUEES)].join(", ");
+        if reprises.len() > APPLIQUEES {
+            liste.push_str(&format!(
+                " et {} de plus",
+                chiffre(reprises.len() - APPLIQUEES)
+            ));
+        }
+        texte.push_str(&format!(" Correspondances appliquées : {liste}."));
     }
     texte
 }
 
-fn compte_rendu(validees: &[EcritureValidee], pieces: usize, nom: &str) -> Vec<String> {
+fn compte_rendu(validees: &[EcritureValidee], a: &Apercu, nom: &str) -> Vec<String> {
     let mut phrases = vec![format!(
         "{}.",
         nombre(
@@ -303,11 +431,23 @@ fn compte_rendu(validees: &[EcritureValidee], pieces: usize, nom: &str) -> Vec<S
             format!("Journal {journal}, exercice {exercice} : numéros {premier} à {dernier}.")
         });
     }
-    let ignorees = pieces.saturating_sub(validees.len());
+    let ignorees = a.pieces.len().saturating_sub(validees.len());
     if ignorees > 0 {
         phrases.push(format!(
             "Déjà dans le dossier, non réimporté : {}.",
             pieces_dites(ignorees)
+        ));
+    }
+    let lignes: usize = a
+        .pieces
+        .iter()
+        .filter(|p| !p.deja_presente)
+        .map(|p| p.lignes_ignorees)
+        .sum();
+    if lignes > 0 {
+        phrases.push(format!(
+            "Déjà dans le dossier, laissé de côté : {}.",
+            nombre(lignes, "ligne de règlement", "lignes de règlement")
         ));
     }
     phrases.push(format!(
@@ -315,6 +455,36 @@ fn compte_rendu(validees: &[EcritureValidee], pieces: usize, nom: &str) -> Vec<S
          justificative (article 22)."
     ));
     phrases
+}
+
+/// Tout ce que l'aperçu montre, préparé hors du fil de l'interface.
+struct Presentation {
+    pieces: Vec<PieceImportUi>,
+    resume: String,
+    totaux: String,
+    motifs: Vec<String>,
+    reste: String,
+    question: String,
+    question_tout: String,
+    a_confirmer: usize,
+}
+
+fn presenter(a: &Apercu, c: &Correspondances) -> Presentation {
+    let refusees = refusees(a);
+    Presentation {
+        pieces: a
+            .pieces
+            .iter()
+            .map(|p| ligne_piece(a, p, &refusees))
+            .collect(),
+        resume: resume(a),
+        totaux: totaux(a),
+        motifs: motifs(a),
+        reste: a_faire(a),
+        question: question(a, c),
+        question_tout: question_tout(a),
+        a_confirmer: a_confirmer(a),
+    }
 }
 
 /// Comptes et libellés affichés, journaux et droit de l'utilisateur.
@@ -386,7 +556,7 @@ fn travailler<T: Send + 'static>(
     });
 }
 
-type Calcul = Result<(Apercu, Referentiels), ErreurImport>;
+type Calcul = Result<(Apercu, Referentiels, Presentation), ErreurImport>;
 
 /// Demande l'aperçu du fichier avec les correspondances du moment.
 fn calculer(f: &FenetrePrincipale) {
@@ -402,7 +572,8 @@ fn calculer(f: &FenetrePrincipale) {
         move |d, u| -> Calcul {
             let lus = referentiels(d, u)?;
             let a = apercu(d, u, &fichier.nom, &fichier.octets, &correspondances)?;
-            Ok((a, lus))
+            let p = presenter(&a, &correspondances);
+            Ok((a, lus, p))
         },
         move |f, r| {
             if etat(|e| (e.tour, e.calcul) != (tour, calcul)) {
@@ -410,8 +581,8 @@ fn calculer(f: &FenetrePrincipale) {
             }
             api(f).set_calcul(false);
             match r {
-                Some(Ok((a, lus))) => montrer(f, a, lus),
-                Some(Err(e)) => refuser(f, e.to_string()),
+                Some(Ok((a, lus, p))) => montrer(f, a, lus, p),
+                Some(Err(e)) => refuser(f, dates_fr(&e.to_string())),
                 None => refuser(f, "Aucun dossier n'est ouvert.".into()),
             }
         },
@@ -432,7 +603,7 @@ fn refuser(f: &FenetrePrincipale, motif: String) {
     });
 }
 
-fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels) {
+fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels, p: Presentation) {
     let api = api(f);
     let nom = etat(|e| e.fichier.as_ref().map(|x| x.nom.clone())).unwrap_or_default();
     // Les lignes des correspondances ne changent pas de place : ce qui se tape reste.
@@ -490,7 +661,12 @@ fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels) {
         }
         (e.modele_comptes.clone(), e.modele_journaux.clone())
     });
-    if api.get_comptes() != ModelRc::from(comptes.clone()) {
+    // Fichier déjà importé : rien à faire correspondre.
+    if a.deja_importe.is_some() {
+        api.set_comptes(ModelRc::default());
+        api.set_journaux(ModelRc::default());
+    }
+    if a.deja_importe.is_none() && api.get_comptes() != ModelRc::from(comptes.clone()) {
         api.set_comptes(comptes.into());
     }
     let mut codes = vec![CHOISIR_JOURNAL.to_string()];
@@ -500,34 +676,29 @@ fn montrer(f: &FenetrePrincipale, a: Apercu, lus: Referentiels) {
     if presents != codes {
         api.set_journaux_dossier(textes(codes));
     }
-    if api.get_journaux() != ModelRc::from(journaux.clone()) {
+    if a.deja_importe.is_none() && api.get_journaux() != ModelRc::from(journaux.clone()) {
         api.set_journaux(journaux.into());
     }
 
     api.set_fichier(format!("Fichier : {nom}").into());
-    api.set_resume(resume(&a).into());
-    api.set_totaux(totaux(&a).into());
-    let motifs = motifs(&a);
-    let reste = a_faire(&a);
+    api.set_resume(p.resume.into());
+    api.set_totaux(p.totaux.into());
     let raison = if !lus.peut_valider {
         "Votre rôle ne permet pas de valider des écritures.".to_string()
     } else if a.importable() {
         String::new()
     } else {
-        motifs.first().cloned().unwrap_or_else(|| reste.clone())
+        p.motifs.first().cloned().unwrap_or_else(|| p.reste.clone())
     };
     api.set_peut_importer(raison.is_empty());
     api.set_raison(raison.into());
-    api.set_empechements(textes(motifs));
-    api.set_reste(reste.into());
-    let attendues = a
-        .deja_importe
-        .as_ref()
-        .map_or_else(|| a_confirmer(&a), |_| 0);
-    api.set_a_confirmer(i32::try_from(attendues).unwrap_or(i32::MAX));
-    api.set_question(question(&a).into());
+    api.set_empechements(textes(p.motifs));
+    api.set_reste(p.reste.into());
+    api.set_a_confirmer(i32::try_from(p.a_confirmer).unwrap_or(i32::MAX));
+    api.set_question(p.question.into());
+    api.set_question_tout(p.question_tout.into());
 
-    let lignes: Vec<PieceImportUi> = a.pieces.iter().map(|p| ligne_piece(&a, p)).collect();
+    let lignes = p.pieces;
     // Les lignes changées seulement : la liste garde sa place.
     let presentes = api.get_pieces();
     if presentes.row_count() == lignes.len() {
@@ -567,13 +738,13 @@ fn detailler(f: &FenetrePrincipale, rang: i32) {
                 jour(d)
             ));
         }
-        infos.push(ligne_piece(a, p).etat.into());
+        infos.push(ligne_piece(a, p, &refusees(a)).etat.into());
         if let Some(premiere) = p.piece.lignes.first() {
             infos.extend(
                 a.refus
                     .iter()
                     .filter(|r| r.ligne == Some(premiere.ligne))
-                    .map(ToString::to_string),
+                    .map(|r| dates_fr(&r.to_string())),
             );
         }
         if p.lignes_repetees {
@@ -607,7 +778,12 @@ fn detailler(f: &FenetrePrincipale, rang: i32) {
                 }
             })
             .collect::<Vec<_>>();
-        Some((p.piece.piece.clone(), infos, lignes, p.a_confirmer))
+        Some((
+            p.piece.piece.clone(),
+            infos,
+            lignes,
+            p.a_confirmer && !deja(a, p),
+        ))
     });
     let Some((titre, infos, lignes, confirmable)) = detail else {
         api.set_choisie(-1);
@@ -659,6 +835,12 @@ fn associer_compte(f: &FenetrePrincipale, rang: usize, texte: &str) {
             .then(|| NumeroCompte::nouveau(texte.trim()).ok())
             .flatten();
         let change = e.correspondances.comptes.get(&cle) != retenu.as_ref();
+        if change {
+            // Une pièce confirmée dont un compte change se revérifie.
+            e.correspondances
+                .pieces_confirmees
+                .retain(|k| !k.3.iter().any(|l| l.0 == cle.0 && l.1 == cle.1));
+        }
         match retenu {
             Some(c) => e.correspondances.comptes.insert(cle.clone(), c),
             None => e.correspondances.comptes.remove(&cle),
@@ -756,6 +938,8 @@ fn vider(f: &FenetrePrincipale, garder: bool) {
     a.set_calcul(false);
     a.set_peut_importer(false);
     a.set_a_confirmer(0);
+    a.set_annulation(false);
+    a.set_question_tout("".into());
     for vide in [
         ImportKadenzApi::set_fichier,
         ImportKadenzApi::set_erreur,
@@ -812,33 +996,48 @@ fn lancer(f: &FenetrePrincipale) {
     if a.get_etape() != APERCU || a.get_calcul() || !a.get_peut_importer() {
         return;
     }
-    let Some((fichier, correspondances, arret, tour, pieces)) = etat(|e| {
+    // Un autre travail du dossier est en cours.
+    if f.global::<SessionApi>().get_occupe() {
+        return;
+    }
+    let Some((fichier, correspondances, arret, tour, vu)) = etat(|e| {
         e.arret.store(false, Ordering::Relaxed);
-        let pieces = e.apercu.as_ref()?.pieces.len();
         Some((
             e.fichier.clone()?,
             e.correspondances.clone(),
             e.arret.clone(),
             e.tour,
-            pieces,
+            e.apercu.clone()?,
         ))
     }) else {
         return;
     };
+    // Jusqu'au compte rendu, le dossier ne se quitte pas.
+    f.global::<SessionApi>().set_occupe(true);
+    a.set_annulation(false);
     a.set_etape(IMPORT);
     a.set_choisie(-1);
     a.set_erreur("".into());
     a.set_avancement("Import en cours...".into());
     let faible = f.as_weak();
     let nom = fichier.nom.clone();
+    let demande = arret.clone();
     travailler(
         move |d, u| {
             let avancement = move |fait: u64, total: u64| {
                 if fait.is_multiple_of(20) {
                     let _ = faible.upgrade_in_event_loop(move |f| {
-                        api(&f).set_avancement(
-                            format!("Import en cours : {fait} sur {total}.").into(),
-                        );
+                        let a = api(&f);
+                        if a.get_etape() == IMPORT && !a.get_annulation() {
+                            a.set_avancement(
+                                format!(
+                                    "Import en cours : {} sur {}.",
+                                    chiffre(usize::try_from(fait).unwrap_or(0)),
+                                    chiffre(usize::try_from(total).unwrap_or(0))
+                                )
+                                .into(),
+                            );
+                        }
                     });
                 }
             };
@@ -860,9 +1059,17 @@ fn lancer(f: &FenetrePrincipale) {
                 return;
             }
             let a = api(f);
+            f.global::<SessionApi>().set_occupe(false);
             match r {
                 Some(Ok(validees)) => {
-                    a.set_compte_rendu(textes(compte_rendu(&validees, pieces, &nom)));
+                    let mut phrases = compte_rendu(&validees, &vu, &nom);
+                    if demande.load(Ordering::Relaxed) {
+                        phrases.insert(
+                            0,
+                            "L'annulation est arrivée trop tard : l'import est enregistré.".into(),
+                        );
+                    }
+                    a.set_compte_rendu(textes(phrases));
                     etat(|e| {
                         e.fichier = None;
                         e.apercu = None;
@@ -871,7 +1078,7 @@ fn lancer(f: &FenetrePrincipale) {
                 }
                 Some(Err(e)) => {
                     a.set_etape(APERCU);
-                    a.set_erreur(e.to_string().trim_end().into());
+                    a.set_erreur(dates_fr(e.to_string().trim_end()).into());
                     // Le dossier a pu changer : l'aperçu est refait.
                     calculer(f);
                 }
@@ -879,6 +1086,19 @@ fn lancer(f: &FenetrePrincipale) {
             }
         },
     );
+}
+
+/// Pendant un import, la fenêtre ne se ferme pas : on attend le compte rendu.
+pub(crate) fn retenir(f: &FenetrePrincipale) -> bool {
+    let a = api(f);
+    if a.get_etape() != IMPORT {
+        return false;
+    }
+    if !a.get_annulation() {
+        a.set_avancement("Import en cours : attendez le compte rendu, ou annulez.".into());
+    }
+    f.set_page(Page::ImportKadenz);
+    true
 }
 
 pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
@@ -900,7 +1120,11 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     }));
     a.on_tout_accepter(geste(|f| confirmer(f, None)));
     a.on_importer(geste(lancer));
-    a.on_annuler(geste(|_| etat(|e| e.arret.store(true, Ordering::Relaxed))));
+    a.on_annuler(geste(|f| {
+        etat(|e| e.arret.store(true, Ordering::Relaxed));
+        api(f).set_annulation(true);
+        api(f).set_avancement("Annulation demandée...".into());
+    }));
     a.on_oublier(geste(|f| vider(f, false)));
     let w = fenetre.as_weak();
     a.on_confirmer(move |rang| {
