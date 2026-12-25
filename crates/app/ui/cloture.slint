@@ -63,6 +63,10 @@ export global ClotureApi {
     callback clore-exercice();
     callback creer-exercice();
     callback reporter();
+    // Affectation du résultat d'une entreprise individuelle, au brouillard.
+    in property <bool> affectable;
+    in property <string> raison-affecter;
+    callback affecter();
     callback annuler();
     callback aller(code: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
@@ -400,6 +404,15 @@ export component PageCloture inherits Rectangle {
                     color: Theme.texte;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.debut;
+                }
+
+                if ClotureApi.affectable: BoutonDit {
+                    text: @tr("Mettre l'affectation au brouillard");
+                    raison: ClotureApi.raison-affecter;
+                    attente: root.attente;
+                    clicked => {
+                        ClotureApi.affecter();
+                    }
                 }
 
                 if ClotureApi.texte-reporter != "": BoutonDit {

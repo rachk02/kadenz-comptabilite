@@ -99,6 +99,7 @@ fn de(mot: &str) -> String {
 pub(crate) struct Lu {
     peut_cloturer: bool,
     peut_parametrer: bool,
+    peut_saisir: bool,
     calendrier: Calendrier,
     /// Dates de valeur des brouillards.
     brouillards: Vec<Option<NaiveDate>>,
@@ -110,6 +111,9 @@ pub(crate) struct Lu {
     echeance: Option<EcheanceCloture>,
     /// Horloge peut-être avancée : à dire avant de clore.
     ecart: Option<EcartHorloge>,
+    /// Entreprise individuelle avec un résultat à virer au 103 : l'exercice, et
+    /// ce qui empêche de proposer l'écriture (vide : elle se propose).
+    affectation: Option<(CodeExercice, String)>,
 }
 
 pub(crate) fn lire(
@@ -142,10 +146,20 @@ pub(crate) fn lire(
         Some(p) if avec_exercice => d.controles_report_a_nouveaux(u, p.code())?,
         _ => Vec::new(),
     };
+    let affectation = match calendrier.exercice_a_clore() {
+        Some(e) if avec_exercice => match d.affectation_proposee(u, e.code()) {
+            Ok(None) => None,
+            Ok(Some(_)) => Some((e.code().clone(), String::new())),
+            Err(refus) => Some((e.code().clone(), refus.to_string())),
+        },
+        _ => None,
+    };
     Ok(Lu {
+        affectation,
         report,
         peut_cloturer: u.role.autorise(Droit::Cloturer),
         peut_parametrer: u.role.autorise(Droit::Parametrer),
+        peut_saisir: u.role.autorise(Droit::Saisir),
         echeance: echeance_cloture(&calendrier, aujourd_hui),
         ecart: d.ecart_horloge(u, aujourd_hui)?,
         calendrier,
@@ -401,6 +415,8 @@ pub(crate) struct Vue {
     a_reporter: Option<CodeExercice>,
     raison_reporter: String,
     question_reporter: String,
+    a_affecter: Option<CodeExercice>,
+    raison_affecter: String,
     /// Celui que les deux questions de clôture annoncent.
     ecart: Option<EcartHorloge>,
 }
@@ -561,6 +577,14 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
             c.code()
         );
     }
+    if let Some((code, motif)) = &lu.affectation {
+        vue.a_affecter = Some(code.clone());
+        vue.raison_affecter = if lu.peut_saisir {
+            motif.clone()
+        } else {
+            "Votre rôle ne permet pas de saisir.".into()
+        };
+    }
     vue.ecart = lu.ecart;
     if let Some(e) = &lu.ecart {
         let avis = avertir_horloge(e);
@@ -571,6 +595,22 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
         }
     }
     vue
+}
+
+/// Met au brouillard l'affectation proposée ; rien n'est validé. Un second geste
+/// ne trouve plus rien à proposer.
+pub(crate) fn affecter(
+    d: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+) -> Result<String, String> {
+    let proposee = d
+        .affectation_proposee(u, code)
+        .map_err(|e| e.to_string())?
+        .ok_or("Rien à affecter : l'écriture attend peut-être déjà au brouillard.")?;
+    d.enregistrer_brouillon(u, None, &proposee)
+        .map_err(|e| e.to_string())?;
+    Ok("Affectation mise au brouillard : relisez-la, puis validez-la.".into())
 }
 
 // Gestes sans retour, sur le fil de travail.
@@ -654,6 +694,7 @@ enum Geste {
     Exercice(CodeExercice, Option<EcartHorloge>),
     Creer(i32),
     Reporter(CodeExercice),
+    Affecter(CodeExercice),
 }
 
 #[derive(Default)]
@@ -764,6 +805,8 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_texte_reporter(report.unwrap_or_default().into());
         api.set_raison_reporter(v.raison_reporter.as_str().into());
         api.set_question_reporter(v.question_reporter.as_str().into());
+        api.set_affectable(v.a_affecter.is_some());
+        api.set_raison_affecter(v.raison_affecter.as_str().into());
     });
 }
 
@@ -864,6 +907,7 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
                 }
                 Geste::Creer(annee) => creer_exercice(d, u, *annee),
                 Geste::Reporter(code) => reporter(d, u, code, &suivi),
+                Geste::Affecter(code) => affecter(d, u, code),
             },
             None => Err(FERME.into()),
         };
@@ -945,6 +989,11 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     quand!(on_reporter, |f| {
         if let Some(code) = ecran(|e| e.vue.a_reporter.take()) {
             agir(&f, Geste::Reporter(code));
+        }
+    });
+    quand!(on_affecter, |f| {
+        if let Some(code) = ecran(|e| e.vue.a_affecter.take()) {
+            agir(&f, Geste::Affecter(code));
         }
     });
     api.on_annuler(|| ecran(|e| e.arret.store(true, Ordering::Relaxed)));

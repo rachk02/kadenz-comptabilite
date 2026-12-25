@@ -1,17 +1,13 @@
 // Écran « États financiers » : bilan, compte de résultat, flux de trésorerie et notes
 // annexes. Tableau repris de livres.slint (hauteurs, filets, survol, clavier).
 import { ListView, ScrollView } from "std-widgets.slint";
+import { ColonneEtat, LigneEtatUi, Tableau } from "tableau-etat.slint";
+export { LigneEtatUi, MouvementUi }
+import { CorpsSmt, MouvementUi, SmtApi } from "etats-smt.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { SessionApi } from "session.slint";
 import { Page, Pages } from "navigation.slint";
 import { Affichage, Bouton, ChampLigne, Confirmation, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
-
-export struct LigneEtatUi {
-    cellules: [string],
-    // Total ou intertitre.
-    fort: bool,
-    ouvrable: bool,
-}
 
 // Un compte d'un poste, ou un compte signalé.
 export struct CompteEtatUi {
@@ -22,12 +18,6 @@ export struct CompteEtatUi {
     raison: string,
     // Seul l'exercice précédent porte un solde.
     avant: bool,
-}
-
-export struct MouvementUi {
-    entete: string,
-    libelle: string,
-    montant: string,
 }
 
 export struct NoteUi {
@@ -73,6 +63,8 @@ export struct TableauNoteUi {
 }
 
 export global EtatsApi {
+    // Dossier au système minimal de trésorerie : ses propres états (SmtApi).
+    in property <bool> smt;
     in property <[TableauNoteUi]> note-tableaux;
     in property <[string]> note-avertissements;
     in property <bool> note-en-tableau;
@@ -159,162 +151,6 @@ export global EtatsApi {
     callback oublier();
     // Textes et montants tapés, pas enregistrés : perdus à la déconnexion.
     in property <int> non-enregistres;
-}
-
-// `largeur` 0 : la colonne prend la place restante.
-struct ColonneEtat {
-    titre: string,
-    champ: int,
-    largeur: int,
-    nombre: bool,
-}
-
-component Cellule inherits Rectangle {
-    in property <ColonneEtat> colonne;
-    in property <string> texte;
-    in property <bool> fort;
-    in property <bool> premiere;
-    in property <bool> derniere;
-
-    min-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 120px;
-    max-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 100000px;
-    preferred-width: self.min-width;
-    horizontal-stretch: root.colonne.largeur > 0 ? 0 : 1;
-    clip: true;
-
-    Text {
-        x: root.premiere ? 10px : root.colonne.nombre ? 4px : 6px;
-        width: parent.width - self.x - (root.derniere ? 8px : root.colonne.nombre ? 2px : 6px);
-        height: parent.height;
-        vertical-alignment: self.preferred-height > self.height ? top : center;
-        horizontal-alignment: root.colonne.nombre ? Theme.fin : Theme.debut;
-        text: root.texte;
-        font-weight: root.fort ? 700 : 400;
-        font-size: root.colonne.nombre ? Theme.taille-petite : Theme.taille-courante;
-        color: root.texte == "À saisir" || root.texte == "Non calculé" ? Theme.texte-secondaire : Theme.texte;
-        wrap: word-wrap;
-        overflow: elide;
-    }
-}
-
-component Tableau inherits Rectangle {
-    in property <[ColonneEtat]> colonnes;
-    in property <[LigneEtatUi]> lignes;
-    in property <int> choisie;
-    callback ouvrir(int);
-
-    // Libellés officiels longs : jusqu'à trois lignes.
-    property <length> hauteur-ligne: 44px;
-    property <int> suivie: -1;
-    property <bool> au-clavier;
-
-    function montrer(rang: int) {
-        if (root.lignes.length == 0) {
-            return;
-        }
-        root.suivie = clamp(rang, 0, root.lignes.length - 1);
-        if (root.suivie * root.hauteur-ligne + liste.content-y < 0) {
-            liste.content-y = -root.suivie * root.hauteur-ligne;
-        }
-        if ((root.suivie + 1) * root.hauteur-ligne + liste.content-y > liste.visible-height) {
-            liste.content-y = liste.visible-height - (root.suivie + 1) * root.hauteur-ligne;
-        }
-    }
-
-    horizontal-stretch: 1;
-    vertical-stretch: 1;
-    min-height: 130px;
-    accessible-role: table;
-    forward-focus: clavier;
-
-    VerticalLayout {
-        Rectangle {
-            height: 40px;
-
-            HorizontalLayout {
-                for c[i] in root.colonnes: Cellule {
-                    colonne: c;
-                    texte: c.titre;
-                    premiere: i == 0;
-                    derniere: i == root.colonnes.length - 1;
-                }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.bordure;
-            }
-        }
-
-        liste := ListView {
-            vertical-stretch: 1;
-
-            for ligne[idx] in root.lignes: Rectangle {
-                height: root.hauteur-ligne;
-
-                Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Theme.fond-discret;
-                }
-
-                Rectangle {
-                    y: 0px;
-                    height: parent.height - 1px;
-                    border-radius: Theme.rayon;
-                    background: idx == root.choisie ? Theme.accent-survol : idx == root.suivie && root.au-clavier ? Theme.doux : zone.has-hover && ligne.ouvrable ? Theme.fond-lateral : transparent;
-                    animate background { duration: Affichage.duree / 2; }
-                }
-
-                zone := TouchArea {
-                    mouse-cursor: ligne.ouvrable ? pointer : default;
-                    clicked => {
-                        clavier.focus();
-                        root.au-clavier = false;
-                        root.suivie = idx;
-                        root.ouvrir(idx);
-                    }
-                }
-
-                HorizontalLayout {
-                    for c[i] in root.colonnes: Cellule {
-                        colonne: c;
-                        texte: c.champ < ligne.cellules.length ? ligne.cellules[c.champ] : "";
-                        fort: ligne.fort;
-                        premiere: i == 0;
-                        derniere: i == root.colonnes.length - 1;
-                    }
-                }
-            }
-        }
-    }
-
-    clavier := FocusScope {
-        x: 0px;
-        width: 0px;
-
-        focus-gained(raison) => {
-            root.au-clavier = raison == FocusReason.tab-navigation;
-        }
-        key-pressed(e) => {
-            if (e.text == Key.UpArrow) {
-                root.au-clavier = true;
-                root.montrer(root.suivie - 1);
-                return accept;
-            }
-            if (e.text == Key.DownArrow) {
-                root.au-clavier = true;
-                root.montrer(root.suivie + 1);
-                return accept;
-            }
-            if (e.text == Key.Return && root.suivie >= 0) {
-                root.ouvrir(root.suivie);
-                return accept;
-            }
-            reject
-        }
-    }
 }
 
 component Montant inherits Text {
@@ -1024,6 +860,8 @@ export component PageEtats inherits FocusScope {
     changed onglet => {
         EtatsApi.volet = 0;
         EtatsApi.fermer-fiche();
+        SmtApi.volet = 0;
+        SmtApi.fiche = 0;
     }
 
     init => {
@@ -1031,6 +869,10 @@ export component PageEtats inherits FocusScope {
     }
 
     key-pressed(e) => {
+        if (e.text == Key.Escape && SmtApi.fiche != 0) {
+            SmtApi.fiche = 0;
+            return accept;
+        }
         if (e.text == Key.Escape && EtatsApi.fiche-ouverte) {
             EtatsApi.retour();
             return accept;
@@ -1123,7 +965,7 @@ export component PageEtats inherits FocusScope {
         }
 
         Onglets {
-            titres: Pages.onglets(Page.etats-financiers);
+            titres: EtatsApi.smt ? [@tr("Bilan"), @tr("Compte de résultat"), @tr("Journal de trésorerie"), @tr("Notes")] : Pages.onglets(Page.etats-financiers);
             courant <=> EtatsApi.onglet;
         }
 
@@ -1152,15 +994,22 @@ export component PageEtats inherits FocusScope {
             }
         }
 
-        if EtatsApi.precedent == "" && EtatsApi.code != "": Secondaire {
+        if !EtatsApi.smt && EtatsApi.precedent == "" && EtatsApi.code != "": Secondaire {
             text: @tr("Aucune écriture sur un exercice précédent : sa colonne reste vide.");
         }
 
-        if EtatsApi.onglet == 3: Notes {
+        if EtatsApi.smt: CorpsSmt {
+            vertical-stretch: 1;
+            onglet: EtatsApi.onglet;
+            code: EtatsApi.code;
+            precedent: EtatsApi.precedent;
+        }
+
+        if !EtatsApi.smt && EtatsApi.onglet == 3: Notes {
             vertical-stretch: 1;
         }
 
-        if EtatsApi.onglet != 3: HorizontalLayout {
+        if !EtatsApi.smt && EtatsApi.onglet != 3: HorizontalLayout {
             vertical-stretch: 1;
 
             if EtatsApi.onglet == 0: Etat {
