@@ -120,10 +120,10 @@ fn le_meme_mois_envoye_deux_fois_ne_ferme_qu_un_mois() {
     );
     let (d, u) = (&mut e.d, &e.u);
     assert_eq!(
-        clore_mois(d, u, le(2025, 1, 1), aujourd_hui()).unwrap(),
+        clore_mois(d, u, le(2025, 1, 1), aujourd_hui(), None).unwrap(),
         "Mois de janvier 2025 clos."
     );
-    let refus = clore_mois(d, u, le(2025, 1, 1), aujourd_hui()).unwrap_err();
+    let refus = clore_mois(d, u, le(2025, 1, 1), aujourd_hui(), None).unwrap_err();
     assert!(refus.starts_with("Rien n'a été clos"), "{refus}");
     assert_eq!(e.closes(), 1);
     assert!(e.vue(false).question_mois.contains("de février 2025"));
@@ -138,7 +138,7 @@ fn un_role_sans_droit_voit_pourquoi_et_ne_clot_rien() {
         assert_eq!(vue.raison_mois, "Votre rôle ne permet pas de clôturer.");
         assert_eq!(vue.raison_exercice, "Votre rôle ne permet pas de clôturer.");
         assert!(vue.raison_creer.starts_with("Votre rôle"));
-        assert!(clore_mois(&mut e.d, &autre, le(2025, 1, 1), aujourd_hui()).is_err());
+        assert!(clore_mois(&mut e.d, &autre, le(2025, 1, 1), aujourd_hui(), None).is_err());
         assert!(creer_exercice(&mut e.d, &autre, 2026).is_err());
     }
     assert_eq!(e.closes(), 0);
@@ -195,7 +195,7 @@ fn des_blocages_aux_a_nouveaux() {
     );
     assert!(creer_exercice(&mut e.d, &e.u, 2026).is_err());
     for m in 1..=11 {
-        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui()).unwrap();
+        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui(), None).unwrap();
     }
     let vue = e.vue(true);
     // Le dernier mois ne se ferme que par la clôture de l'exercice.
@@ -207,10 +207,10 @@ fn des_blocages_aux_a_nouveaux() {
     let code = vue.code_exercice.unwrap();
     let suivi = Suivi::default();
     assert_eq!(
-        clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), &suivi).unwrap(),
+        clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), None, &suivi).unwrap(),
         "Exercice 2025 clos, à-nouveaux enregistrés."
     );
-    assert!(clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), &suivi).is_err());
+    assert!(clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), None, &suivi).is_err());
     let filtre = Filtre {
         exercice: Some(CodeExercice::nouveau("2026").unwrap()),
         ..Filtre::default()
@@ -286,7 +286,7 @@ fn preparer_le_dossier_du_pilote() {
     if std::env::var_os("COMPTA_DEMO_CLOTURE").is_some() {
         creer_exercice(&mut e.d, &e.u, 2026).unwrap();
         for m in 1..=11 {
-            clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui()).unwrap();
+            clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui(), None).unwrap();
         }
         let vide = demonstration::nouveau_dossier("demonstration", MDP).unwrap();
         Depot::new(&racine).creer(&vide).unwrap();
@@ -300,4 +300,25 @@ fn preparer_le_dossier_du_pilote() {
     }
     // Le dossier reste pour le pilote.
     std::mem::forget(e);
+}
+
+#[test]
+fn les_questions_de_cloture_disent_les_deux_dates_d_une_horloge_avancee() {
+    let e = Essai::temporaire("cloture horloge");
+    let mut lu = lire(&e.d, &e.u, aujourd_hui(), true).unwrap();
+    // Dates injectées passées : rien à dire.
+    let sans = presenter(&lu);
+    assert!(!sans.question_mois.contains("date du poste"));
+    lu.ecart = Some(EcartHorloge {
+        date_du_poste: le(2027, 3, 1),
+        derniere_operation: le(2027, 1, 5),
+    });
+    let vue = presenter(&lu);
+    for question in [&vue.question_mois, &vue.question_exercice] {
+        assert!(
+            question.contains("01/03/2027") && question.contains("05/01/2027"),
+            "{question}"
+        );
+    }
+    assert_eq!(vue.ecart, lu.ecart);
 }

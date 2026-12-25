@@ -238,13 +238,14 @@ fn apres_la_cloture_l_exercice_suivant_est_montre_par_defaut() {
     };
     assert_eq!(defaut(&e), 0);
     for m in 1..12 {
-        crate::cloture::clore_mois(&mut e.d, &e.u, le(2025, m, 1), le(2026, 2, 1)).unwrap();
+        crate::cloture::clore_mois(&mut e.d, &e.u, le(2025, m, 1), le(2026, 2, 1), None).unwrap();
     }
     crate::cloture::clore_exercice(
         &mut e.d,
         &e.u,
         &CodeExercice::nouveau("2025").unwrap(),
         le(2026, 2, 1),
+        None,
         &compta_stockage::Suivi::default(),
     )
     .unwrap();

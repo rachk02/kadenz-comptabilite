@@ -135,6 +135,67 @@ pub(crate) fn horloge(aujourd_hui: NaiveDate) -> NaiveDate {
     }
 }
 
+/// Au-delà de cet écart entre la date du poste et la dernière opération du
+/// journal d'audit, une clôture demande à être confirmée.
+const ECART_A_CONFIRMER_JOURS: i64 = 31;
+
+/// Une horloge peut-être avancée : les deux dates à montrer avant de clore. Ce
+/// n'est pas un blocage, un dossier peut rester longtemps sans écriture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EcartHorloge {
+    pub date_du_poste: NaiveDate,
+    pub derniere_operation: NaiveDate,
+}
+
+fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
+    let Some(date) = conn
+        .query_row("SELECT date FROM audit ORDER BY id DESC LIMIT 1", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    // L'horodatage commence par la date ISO.
+    let Some(derniere) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) else {
+        return Ok(None);
+    };
+    let poste = horloge(aujourd_hui);
+    Ok(
+        ((poste - derniere).num_days() > ECART_A_CONFIRMER_JOURS).then_some(EcartHorloge {
+            date_du_poste: poste,
+            derniere_operation: derniere,
+        }),
+    )
+}
+
+/// Dans la transaction de la clôture, avant toute écriture au journal d'audit :
+/// l'écart confirmé à l'écran doit être celui d'aujourd'hui, et il s'y inscrit.
+pub(crate) fn confirmer_horloge(
+    tx: &Connection,
+    auteur: &str,
+    aujourd_hui: NaiveDate,
+    confirme: Option<EcartHorloge>,
+) -> Resultat<()> {
+    if ecart_horloge(tx, aujourd_hui)? != confirme {
+        return Err(refus(
+            "Rien n'a été clos : la date du poste ou le journal d'audit a changé. Relisez la confirmation.",
+            &[],
+        ));
+    }
+    let Some(e) = confirme else { return Ok(()) };
+    journaliser(
+        tx,
+        auteur,
+        ("horloge", &iso(e.date_du_poste), "confirmation_cloture"),
+        None,
+        Some(json!({
+            "date_du_poste": iso(e.date_du_poste),
+            "derniere_operation": iso(e.derniere_operation),
+        })),
+    )
+}
+
 /// Vrai si un brouillard est daté au plus tard de `fin`.
 pub(crate) fn brouillards_jusqu_au(conn: &Connection, fin: NaiveDate) -> Resultat<bool> {
     Ok(conn.query_row(
@@ -247,6 +308,31 @@ impl Dossier {
         aujourd_hui: NaiveDate,
     ) -> Resultat<Periode> {
         self.clore(acteur, aujourd_hui, false)
+    }
+
+    /// L'écart d'horloge à faire confirmer avant une clôture, s'il y en a un.
+    pub fn ecart_horloge(
+        &self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+    ) -> Resultat<Option<EcartHorloge>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        ecart_horloge(&self.conn, aujourd_hui)
+    }
+
+    /// [`Dossier::clore_periode`] pour l'application : l'écart d'horloge montré
+    /// à l'écran est vérifié puis inscrit à l'audit avec la clôture.
+    pub fn clore_periode_confirmee(
+        &mut self,
+        acteur: &Utilisateur,
+        aujourd_hui: NaiveDate,
+        confirme: Option<EcartHorloge>,
+    ) -> Resultat<Periode> {
+        let poste = horloge(aujourd_hui);
+        ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
+            confirmer_horloge(tx, &a.identifiant, aujourd_hui, confirme)?;
+            fermer_periode(tx, &a.identifiant, poste, false)
+        })
     }
 
     /// Fermeture du dernier mois sans report, pour les essais seulement :

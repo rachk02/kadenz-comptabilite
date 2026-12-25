@@ -369,10 +369,18 @@ fn cloture_le_report_propose_est_refuse_a_coup_sur() {
     );
     creer_exercice(&mut e.d, &e.u, 2026).unwrap();
     for m in 1..=11 {
-        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui()).unwrap();
+        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui(), None).unwrap();
     }
     let code = CodeExercice::nouveau("2025").unwrap();
-    clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), &Suivi::default()).unwrap();
+    clore_exercice(
+        &mut e.d,
+        &e.u,
+        &code,
+        aujourd_hui(),
+        None,
+        &Suivi::default(),
+    )
+    .unwrap();
     // Une écriture de plus au journal AN de 2026, saisie à la main.
     e.passer(
         "AN",
