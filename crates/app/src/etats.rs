@@ -457,10 +457,12 @@ fn choisir_note(e: &mut Ecran, f: &FenetrePrincipale, rang: i32) {
         if portes.is_empty() {
             String::new()
         } else {
+            // Un poste par ligne : le dessin coupe aussi à l'espace insécable des
+            // milliers, un montant ne doit pas finir une ligne.
             format!(
-                "Marquer la note {} sans objet ? Les états portent pourtant un montant : {}.",
+                "Marquer la note {} sans objet ? Les états portent pourtant un montant :\n{}",
                 note.numero,
-                portes.join(" ; ")
+                portes.join("\n")
             )
         }
         .into(),

@@ -834,13 +834,15 @@ component Notes inherits HorizontalLayout {
             vertical-stretch: 1;
             content-width: self.visible-width;
 
-            // 184 px de libellé, puis des colonnes de 104 px.
-            property <int> par-bloc: max(1, floor((self.visible-width - 184px) / 104px));
+            // 184 px de libellé, puis des colonnes de 104 px ; 14 px laissés à la barre.
+            property <int> par-bloc: max(1, floor((self.visible-width - 198px) / 104px));
 
             VerticalLayout {
                 width: grille.visible-width;
                 alignment: start;
                 spacing: 12px;
+                // La barre de défilement ne passe sur aucun champ.
+                padding-right: 14px;
 
                 for t in EtatsApi.note-tableaux: VerticalLayout {
                     // Sans libellé fixe (liste des filiales), la première case en tient lieu.
