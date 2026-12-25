@@ -842,6 +842,7 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             api.set_sauvegarde_prete(o.prete);
             api.set_peut_sauvegarder(o.peut_sauvegarder);
             api.set_peut_parametrer(o.utilisateur.1.autorise(Droit::Parametrer));
+            api.set_peut_exporter(o.utilisateur.1.autorise(Droit::Exporter));
             api.set_peut_gerer(o.utilisateur.1.autorise(Droit::GererUtilisateurs));
             let admins = o
                 .comptes

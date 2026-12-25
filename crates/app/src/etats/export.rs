@@ -10,7 +10,7 @@ use compta_domaine::Monnaie;
 use compta_editions::etats::{self as modeles, NoteEditee, Signalement, TableauEdite};
 use compta_editions::texte::Polices;
 use compta_editions::{Edition, Livre, Valeur, excel, pdf};
-use compta_stockage::{Dossier, Droit, Utilisateur};
+use compta_stockage::{Dossier, Utilisateur};
 
 use super::lecture::{Contenu, Lu, Note, Onglet, consulter, lire_montant, liste_des_notes};
 use crate::session::Lecteur;
@@ -172,9 +172,7 @@ pub(super) fn preparer(
     onglet: Onglet,
     date: NaiveDate,
 ) -> Lu<Prepare> {
-    if !u.role.autorise(Droit::Exporter) {
-        return Err("Votre rôle ne permet pas d'exporter.".into());
-    }
+    dossier.exiger_export(u)?;
     let contenu = consulter(dossier, u, exercice)?.ok_or("Le dossier n'a pas d'exercice.")?;
     let fiche = dossier.fiche(u)?;
     Ok(Prepare {
@@ -246,6 +244,41 @@ pub(super) fn choisir_fichier(nom: &str, format: Format) -> Option<PathBuf> {
 mod essais {
     use super::*;
     use compta_stockage::{Depot, Suivi, demonstration};
+
+    #[test]
+    fn les_etats_ne_sortent_pas_sans_le_droit_d_exporter() {
+        use compta_stockage::{NouvelUtilisateur, Role};
+
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é droit états {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, admin) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+        let mut comptes = Vec::new();
+        for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+            let nouveau = NouvelUtilisateur {
+                nom_complet: "Compte d'essai".into(),
+                identifiant: identifiant.into(),
+                mot_de_passe: mdp.into(),
+                role,
+            };
+            dossier.creer_utilisateur(&admin, &nouveau).unwrap();
+            comptes.push(dossier.connecter(identifiant, mdp).unwrap());
+        }
+        let date = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
+        for onglet in [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes] {
+            let refus = preparer(&dossier, &comptes[0], -1, onglet, date)
+                .err()
+                .expect("Saisie n'exporte pas")
+                .to_string();
+            assert!(refus.contains("exporter"), "{refus}");
+            preparer(&dossier, &comptes[1], -1, onglet, date).unwrap();
+        }
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
 
     #[test]
     fn chaque_onglet_s_exporte_en_pdf_et_excel() {
