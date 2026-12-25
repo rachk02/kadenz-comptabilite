@@ -396,3 +396,15 @@ fn tva_repartie_pareil_en_note_4_et_au_compte_de_resultat() {
     let hors: i64 = s.hors_resultat.iter().map(|h| h.1.unites()).sum();
     assert_eq!(hors, -236);
 }
+
+#[test]
+fn toutes_taxes_comprises_dit_aussi_pour_n_1() {
+    let avant = [e(
+        1,
+        "BQ",
+        2,
+        &[("521", 118), ("7011", -100), ("4431", -18)],
+    )];
+    let s = calculer(&annee(), Some(&avant), None, &Ventilations::new()).unwrap();
+    assert!(s.mentions.iter().any(|m| m.contains("taxes comprises")));
+}

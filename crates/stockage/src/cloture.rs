@@ -296,7 +296,7 @@ fn porteurs(
 }
 
 /// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
-/// elle déplace un montant du 13 sans toucher aux classes 6 à 8.
+/// elle touche le 13 sans toucher aux classes 6 à 8.
 fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
     let mut requete = conn.prepare("SELECT contenu FROM brouillon")?;
     let mut lignes = requete.query([])?;
@@ -311,16 +311,10 @@ fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat
             .lignes
             .iter()
             .any(|l| l.compte.as_str().starts_with(['6', '7', '8']));
-        let mut sur_13 = 0_i128;
-        for l in b
-            .lignes
-            .iter()
-            .filter(|l| l.compte.as_str().starts_with("13"))
-        {
-            let m = i128::from(l.montant.unites());
-            sur_13 += if l.sens == Sens::Debit { m } else { -m };
-        }
-        if b.journal != JOURNAL_A_NOUVEAUX && !ailleurs && !gestion && sur_13 != 0 {
+        // Un virement d'un compte 13 à l'autre aussi : il change le compte à
+        // débiter.
+        let sur_13 = b.lignes.iter().any(|l| l.compte.as_str().starts_with("13"));
+        if b.journal != JOURNAL_A_NOUVEAUX && !ailleurs && !gestion && sur_13 {
             return Ok(true);
         }
     }

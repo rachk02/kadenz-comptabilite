@@ -850,3 +850,18 @@ fn affectation_depuis_le_compte_qui_porte_le_solde() {
     passer(&mut e, le(2028, 2, 1), &instance, &report, 300);
     assert_eq!(lignes_de(&proposee(&e, 2028).unwrap()), du_1301(500));
 }
+
+#[test]
+fn virement_13_au_brouillard_suspend_la_proposition() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let mut b = proposee(&e, 2028).unwrap();
+    b.origine = "saisie".into();
+    b.lignes[1].compte = compte_de(&e, "1301");
+    e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
+    assert!(proposee(&e, 2028).is_none());
+}

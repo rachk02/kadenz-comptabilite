@@ -707,6 +707,7 @@ pub fn calculer(
         .collect::<Vec<_>>();
     let mut mentions = mentions;
     if n.iter()
+        .chain(n1.into_iter().flatten())
         .flat_map(EcritureValidee::lignes)
         .any(|l| table.prend("TVA", l.compte.as_str()))
     {
