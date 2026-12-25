@@ -53,6 +53,8 @@ export global ClotureApi {
     in-out property <string> avancement;
     in-out property <string> message;
     in-out property <bool> erreur;
+    // Faux tant que la page n'a pas montré le dernier message.
+    in-out property <bool> message-vu;
 
     callback afficher();
     callback clore-mois();
@@ -193,12 +195,22 @@ export component PageCloture inherits Rectangle {
         Confirmation.prudent = true;
     }
 
-    // Un message ne survit ni à la visite ni à l'onglet.
+    // Un message déjà vu ne survit ni à la visite ni à l'onglet ; reçu hors de la
+    // page, il attend d'être vu une fois.
     function effacer() {
-        if (!ClotureApi.occupe) {
+        if (ClotureApi.occupe) {
+            return;
+        }
+        if (ClotureApi.message-vu) {
             ClotureApi.message = "";
             ClotureApi.erreur = false;
         }
+        ClotureApi.message-vu = true;
+    }
+
+    property <string> recu: ClotureApi.message;
+    changed recu => {
+        ClotureApi.message-vu = true;
     }
 
     property <int> onglet: ClotureApi.onglet;
@@ -377,7 +389,7 @@ export component PageCloture inherits Rectangle {
 
                 if ClotureApi.texte-reporter != "": BoutonDit {
                     text: ClotureApi.texte-reporter;
-                    raison: ClotureApi.raison-reporter;
+                    raison: ClotureApi.raison-reporter == "" ? "" : @tr("Report impossible : voir le motif.");
                     attente: root.attente;
                     clicked => {
                         root.demander(4, ClotureApi.question-reporter, @tr("Reporter les à-nouveaux"));

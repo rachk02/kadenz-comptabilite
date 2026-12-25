@@ -16,7 +16,7 @@ use compta_stockage::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::cloture::{FERME, jour, mois};
+use crate::cloture::{FERME, Garde, SANS_REPONSE, jour, mois};
 use crate::session::{Lecteur, Ordre};
 use crate::{DetailTvaUi, FenetrePrincipale, JournalTvaUi, RangeeTvaUi, TauxTvaUi, TvaApi};
 
@@ -520,14 +520,7 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_exercice(i32::try_from(lu.exercice).unwrap_or(0));
         api.set_periode(i32::try_from(lu.periode).unwrap_or(0));
         api.set_peut_parametrer(lu.peut_parametrer);
-        api.set_avertissement(
-            if lu.tva.a_nouveaux_absents {
-                "Les à-nouveaux de cet exercice ne sont pas enregistrés : les soldes d'ouverture manquent."
-            } else {
-                ""
-            }
-            .into(),
-        );
+        api.set_avertissement(avertissement(lu).into());
         api.set_journaux(modele(
             lu.journaux
                 .iter()
@@ -557,6 +550,22 @@ fn montrer(f: &FenetrePrincipale) {
     });
 }
 
+/// Ce qui se lit avant les chiffres.
+fn avertissement(lu: &Lu) -> String {
+    let mut lignes = Vec::new();
+    if !lu.tva.etat.ressemblent_a_une_liquidation.is_empty() {
+        lignes.push(if lu.liquidation.is_empty() {
+            "Aucun journal de liquidation de TVA n'est désigné et des écritures ressemblent à une liquidation : elles comptent en mouvements (liste en bas, réglage dans l'onglet Réglages)."
+        } else {
+            "Des écritures hors des journaux de liquidation ressemblent à une liquidation : elles comptent en mouvements (liste en bas, réglage dans l'onglet Réglages)."
+        });
+    }
+    if lu.tva.a_nouveaux_absents {
+        lignes.push("Les à-nouveaux de cet exercice ne sont pas enregistrés : les soldes d'ouverture manquent.");
+    }
+    lignes.join("\n")
+}
+
 fn fermer_detail(f: &FenetrePrincipale) {
     let api = f.global::<TvaApi>();
     api.set_detail_ouvert(false);
@@ -567,6 +576,10 @@ fn fermer_detail(f: &FenetrePrincipale) {
 
 fn ouvrir(f: &FenetrePrincipale, id: i32) {
     let api = f.global::<TvaApi>();
+    // Les montants encore affichés sont ceux de la période qu'on quitte.
+    if api.get_lecture() {
+        return;
+    }
     ecran(|e| {
         let Some(lu) = &e.lu else { return };
         let Some((titre, chiffre)) = usize::try_from(id).ok().and_then(|i| e.vue.chiffres.get(i))
@@ -631,8 +644,10 @@ fn afficher(f: &FenetrePrincipale) {
                 Ok(Some((lu, vue))) => ecran(|e| (e.lu, e.vue) = (Some(lu), vue)),
                 Ok(None) => {}
                 Err(message) => {
-                    api.set_message(message.into());
-                    api.set_erreur(true);
+                    if api.get_message().is_empty() {
+                        api.set_message(message.into());
+                        api.set_erreur(true);
+                    }
                 }
             }
             montrer(&f);
@@ -656,11 +671,24 @@ fn regler(
     api.set_occupe(true);
     api.set_message("".into());
     let faible = f.as_weak();
+    let muet = faible.clone();
+    let garde = Garde::new(move || {
+        let _ = muet.upgrade_in_event_loop(move |f| {
+            if ecran(|e| e.dossier == dossier) {
+                let api = f.global::<TvaApi>();
+                api.set_occupe(false);
+                api.set_erreur(true);
+                api.set_message(SANS_REPONSE.into());
+                afficher(&f);
+            }
+        });
+    });
     Lecteur::new(envoi).ecrire(Box::new(move |ouvert| {
         let fait = match ouvert {
             Some((d, u)) => reglage(d, u),
             None => Err(FERME.into()),
         };
+        garde.repondu();
         let _ = faible.upgrade_in_event_loop(move |f| {
             // Dossier refermé entre-temps : rien à dire ni à relire.
             if ecran(|e| e.dossier != dossier) {

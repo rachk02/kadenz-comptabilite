@@ -149,7 +149,7 @@ component Etat inherits VerticalLayout {
                     }
 
                     clavier := FocusScope {
-                        enabled: r.ids[i] >= 0;
+                        enabled: r.ids[i] >= 0 && !TvaApi.lecture;
                         key-pressed(e) => {
                             if (e.text == Key.Return || e.text == " ") {
                                 TvaApi.ouvrir(r.ids[i]);
@@ -159,7 +159,7 @@ component Etat inherits VerticalLayout {
                         }
 
                         zone := TouchArea {
-                            enabled: r.ids[i] >= 0;
+                            enabled: r.ids[i] >= 0 && !TvaApi.lecture;
                             mouse-cursor: self.enabled ? pointer : default;
                             clicked => {
                                 TvaApi.ouvrir(r.ids[i]);
@@ -453,11 +453,14 @@ export component PageTva inherits FocusScope {
             spacing: 8px;
             alignment: start;
 
-            ListeDeroulante {
+            // Sens unique, et absente sans liste : une liste vidée ramène son propre
+            // choix à 0, qui ne doit pas devenir celui du prochain dossier.
+            if TvaApi.exercices.length > 0: ListeDeroulante {
                 width: 200px;
                 model: TvaApi.exercices;
-                current-index <=> TvaApi.exercice;
+                current-index: TvaApi.exercice;
                 selected => {
+                    TvaApi.exercice = self.current-index;
                     TvaApi.periode = 0;
                     TvaApi.afficher();
                 }

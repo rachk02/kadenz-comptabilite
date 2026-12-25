@@ -233,7 +233,7 @@ fn controles_report(
     calendrier: &Calendrier,
     code: &CodeExercice,
 ) -> Resultat<(Vec<Controle>, Report)> {
-    let (_, _, suivant) = voisins(calendrier, code)?;
+    let (_, exercice, suivant) = voisins(calendrier, code)?;
     let balance = cumuls(conn, code, None)?;
     let report = report_a_nouveaux(&balance)?;
     let mut c = Vec::new();
@@ -247,8 +247,14 @@ fn controles_report(
             let deja = soldes(&cumuls(conn, s.code(), Some(JOURNAL_A_NOUVEAUX))?)?;
             // Sans rien à reporter, une ouverture saisie ne double rien.
             if !report.lignes.is_empty() && !hors_classe_9(deja).is_empty() {
+                // Un exercice déjà clos ne se reclôt pas : le report se refait seul.
+                let remede = if clos(exercice) {
+                    "corrigez en négatif ce qui a été saisi en trop à ce journal ; reportez ensuite les à-nouveaux s'ils manquent."
+                } else {
+                    "corrigez-la en négatif puis clôturez, le report la remplace."
+                };
                 c.push(bloque(Nature::OuvertureDoublee, format!(
-                    "L'exercice {} porte une ouverture au journal {JOURNAL_A_NOUVEAUX} que le report doublerait : corrigez-la en négatif puis clôturez, le report la remplace.",
+                    "L'exercice {} porte une ouverture au journal {JOURNAL_A_NOUVEAUX} que le report doublerait : {remede}",
                     s.code()
                 )));
             }
@@ -383,7 +389,7 @@ fn controles_exercice(
     Ok((c, report))
 }
 
-fn refuser_si_bloque(controles: &[Controle]) -> Resultat<()> {
+fn refuser_si_bloque(geste: &str, controles: &[Controle]) -> Resultat<()> {
     let motifs: Vec<&str> = controles
         .iter()
         .filter(|c| c.bloquant)
@@ -392,7 +398,7 @@ fn refuser_si_bloque(controles: &[Controle]) -> Resultat<()> {
     if motifs.is_empty() {
         Ok(())
     } else {
-        Err(refus("Clôture refusée. {}", &[&motifs.join(" ")]))
+        Err(refus("{} {}", &[&geste, &motifs.join(" ")]))
     }
 }
 
@@ -512,6 +518,18 @@ impl Dossier {
         Ok(c)
     }
 
+    /// Ce qui ferait refuser le report des à-nouveaux de `code`, sans rien écrire.
+    pub fn controles_report_a_nouveaux(
+        &self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+    ) -> Resultat<Vec<Controle>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let calendrier = calendrier(&tx)?;
+        Ok(controles_report(&tx, &calendrier, code)?.0)
+    }
+
     /// Clôture d'exercice complète, en une transaction : contrôles, à-nouveaux
     /// au premier jour de l'exercice suivant, fermeture du dernier mois. Le
     /// résultat reste au compte 131 ou 139 : son affectation se saisit. Aucune
@@ -529,7 +547,7 @@ impl Dossier {
             // Toute la chaîne, dans la transaction : les à-nouveaux en sortent.
             reprendre(tx, suivi)?;
             let (controles, report) = controles_exercice(tx, code, aujourd_hui)?;
-            refuser_si_bloque(&controles)?;
+            refuser_si_bloque("Clôture refusée.", &controles)?;
             let a_nouveaux = passer_report(tx, auteur, code, &report, valider)?;
             crate::coupure("apres_a_nouveaux");
             let periode = fermer_periode(tx, auteur, aujourd_hui, true)?;
@@ -556,7 +574,7 @@ impl Dossier {
                 return Err(refus("L'exercice {} n'est pas clos.", &[code]));
             }
             let (controles, report) = controles_report(tx, &calendrier, code)?;
-            refuser_si_bloque(&controles)?;
+            refuser_si_bloque("Report refusé.", &controles)?;
             Ok(Cloture {
                 periode: None,
                 a_nouveaux: passer_report(tx, auteur, code, &report, valider)?,

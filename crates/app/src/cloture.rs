@@ -34,6 +34,29 @@ const MOIS: [&str; 12] = [
 
 pub(crate) const FERME: &str = "Aucun dossier n'est ouvert.";
 
+pub(crate) const SANS_REPONSE: &str = "Le travail n'a pas répondu : l'enregistrement a pu aboutir ou non. Vérifiez avant de recommencer.";
+
+/// Se déclenche si le travail est abandonné ou panique avant d'avoir répondu.
+pub(crate) struct Garde(Option<Box<dyn FnOnce() + Send>>);
+
+impl Garde {
+    pub(crate) fn new(sans_reponse: impl FnOnce() + Send + 'static) -> Self {
+        Garde(Some(Box::new(sans_reponse)))
+    }
+
+    pub(crate) fn repondu(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Garde {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f();
+        }
+    }
+}
+
 pub(crate) fn jour(date: NaiveDate) -> String {
     date.format("%d/%m/%Y").to_string()
 }
@@ -71,6 +94,8 @@ pub(crate) struct Lu {
     mensuels: Vec<Controle>,
     /// Absents tant que l'onglet Exercice n'est pas demandé.
     exercice: Option<Vec<Controle>>,
+    /// Ce qui ferait refuser le report des à-nouveaux de l'exercice précédent.
+    report: Vec<Controle>,
     echeance: Option<EcheanceCloture>,
 }
 
@@ -93,7 +118,19 @@ pub(crate) fn lire(
         Some(e) if avec_exercice => Some(d.controles_cloture_exercice(u, e.code(), aujourd_hui)?),
         _ => None,
     };
+    let precedent = calendrier.exercice_a_clore().and_then(|c| {
+        calendrier
+            .exercices()
+            .iter()
+            .rev()
+            .find(|e| e.fin() < c.debut())
+    });
+    let report = match precedent {
+        Some(p) if avec_exercice => d.controles_report_a_nouveaux(u, p.code())?,
+        _ => Vec::new(),
+    };
     Ok(Lu {
+        report,
         peut_cloturer: u.role.autorise(Droit::Cloturer),
         peut_parametrer: u.role.autorise(Droit::Parametrer),
         echeance: echeance_cloture(&calendrier, aujourd_hui),
@@ -484,7 +521,14 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
         && let Some(p) = exercices.iter().rev().find(|e| e.fin() < c.debut())
     {
         vue.a_reporter = Some(p.code().clone());
-        vue.raison_reporter = refus_de_droit(lu.peut_cloturer, "clôturer").unwrap_or_default();
+        let motifs: Vec<&str> = lu
+            .report
+            .iter()
+            .filter(|c| c.bloquant)
+            .map(|c| c.message.as_str())
+            .collect();
+        vue.raison_reporter =
+            refus_de_droit(lu.peut_cloturer, "clôturer").unwrap_or_else(|| motifs.join(" "));
         vue.question_reporter = format!(
             "Reporter les à-nouveaux de l'exercice {} ? Une écriture validée sera enregistrée dans l'exercice {} : elle ne pourra plus être ni modifiée ni supprimée.",
             p.code(),
@@ -716,8 +760,11 @@ fn afficher(f: &FenetrePrincipale) {
                 Ok(lu) => ecran(|e| e.vue = presenter(&lu)),
                 Err(message) => {
                     ecran(|e| e.vue = Vue::default());
-                    api.set_message(message.into());
-                    api.set_erreur(true);
+                    // Un message déjà là (travail sans réponse) n'est pas écrasé.
+                    if api.get_message().is_empty() {
+                        api.set_message(message.into());
+                        api.set_erreur(true);
+                    }
                 }
             }
             montrer(&f);
@@ -745,6 +792,14 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
     api.set_message("".into());
     api.set_avancement("Enregistrement en cours.".into());
     let faible: Weak<FenetrePrincipale> = f.as_weak();
+    let muet = faible.clone();
+    let garde = Garde::new(move || {
+        let _ = muet.upgrade_in_event_loop(move |f| {
+            if ecran(|e| e.generation == generation) {
+                rendre(&f, Err(SANS_REPONSE.into()));
+            }
+        });
+    });
     Lecteur::new(envoi).ecrire(Box::new(move |ouvert| {
         let en_marche = faible.clone();
         let avancement = move |fait: u64, total: u64| {
@@ -772,20 +827,27 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
             },
             None => Err(FERME.into()),
         };
+        garde.repondu();
         let _ = faible.upgrade_in_event_loop(move |f| {
             // Dossier refermé entre-temps : rien à dire ni à relire.
-            if ecran(|e| e.generation != generation) {
-                return;
+            if ecran(|e| e.generation == generation) {
+                rendre(&f, fait);
             }
-            let api = f.global::<ClotureApi>();
-            api.set_occupe(false);
-            api.set_annulable(false);
-            api.set_avancement("".into());
-            api.set_erreur(fait.is_err());
-            api.set_message(fait.unwrap_or_else(|e| e).into());
-            afficher(&f);
         });
     }));
+}
+
+/// Rend la main après un geste et relit.
+fn rendre(f: &FenetrePrincipale, fait: Result<String, String>) {
+    let api = f.global::<ClotureApi>();
+    api.set_occupe(false);
+    api.set_annulable(false);
+    api.set_avancement("".into());
+    api.set_erreur(fait.is_err());
+    // La page, si elle est là, le marque vu ; sinon il attend la prochaine visite.
+    api.set_message_vu(false);
+    api.set_message(fait.unwrap_or_else(|e| e).into());
+    afficher(f);
 }
 
 fn oublier(f: &FenetrePrincipale) {
@@ -862,3 +924,5 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
 
 #[cfg(test)]
 pub(crate) mod essais;
+#[cfg(test)]
+mod relecture_ecran;
