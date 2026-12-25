@@ -145,7 +145,7 @@ La matrice est fixe dans le code. Une session ne vaut que dans le dossier où el
 
 L'auteur d'une écriture est le compte qui la valide ; qui a saisi le brouillon reste dans le journal d'audit. Un dossier garde au moins un administrateur actif.
 
-Le droit « Exporter » figure dans la matrice, mais le code ne le contrôle nulle part à ce jour : l'édition des livres ne demande que « Consulter ».
+Le droit « Exporter » est relu en base à chaque export des livres et des états, et pour noter une édition ; sans lui, le bouton « Exporter » est absent. La TVA, le lettrage, la banque et l'import ne produisent aucun fichier à ce jour. Ouvrir une pièce jointe relève de « Consulter ».
 
 Le droit « Saisir un brouillard » couvre aussi le lettrage, l'import et l'annulation d'un relevé, le pointage et les fiches de tiers. La clôture d'exercice et le report des à-nouveaux demandent le droit « Clôturer ».
 
