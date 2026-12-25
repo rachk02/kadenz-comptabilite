@@ -750,8 +750,33 @@ component Notes inherits HorizontalLayout {
     VerticalLayout {
         width: 260px;
 
-        ListView {
+        liste := ScrollView {
+          content-width: self.visible-width;
+
+          VerticalLayout {
+            width: liste.visible-width;
+            alignment: start;
+
             for n[idx] in EtatsApi.notes: Rectangle {
+                // La note choisie reste en vue quand la fenêtre change de taille.
+                property <length> haut: self.y;
+                property <length> vue: liste.visible-height;
+                function montrer() {
+                    if (idx == EtatsApi.note-choisie) {
+                        if (self.y + liste.content-y < 0) {
+                            liste.content-y = -self.y;
+                        } else if (self.y + self.height + liste.content-y > liste.visible-height) {
+                            liste.content-y = liste.visible-height - self.y - self.height;
+                        }
+                    }
+                }
+                changed haut => {
+                    self.montrer();
+                }
+                changed vue => {
+                    self.montrer();
+                }
+
                 // Le titre entier : la ligne grandit avec lui.
                 height: max(62px, bloc.preferred-height + 12px);
                 border-radius: Theme.rayon;
@@ -791,6 +816,7 @@ component Notes inherits HorizontalLayout {
                     }
                 }
             }
+          }
         }
     }
 
