@@ -172,6 +172,9 @@ fn regle(note: &str, ordre: u16) -> Option<Regle> {
             deduction: false,
         },
         ("8", 8) => brut(&["BJ"], &["185"]),
+        // Comptes de liaison (186 à 188) : sans poste au bilan, nuls s'ils ne
+        // sont pas signalés (voir `incertaines`).
+        ("8", 9 | 10) => brut(&[], &[]),
         ("8", 11) => Somme(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
         ("8", 12) => retrait(&["BJ"], &["49"]),
         ("8", 13) => Moins(11, &[12]),
@@ -332,6 +335,21 @@ fn incertaines(note: &str, bilan: &Bilan) -> (BTreeSet<u16>, Vec<String>) {
             }
         }
     }
+    if note == "8" {
+        for (ordre, prefixes) in [(9, &["186", "187"][..]), (10, &["188"])] {
+            if bilan
+                .anomalies
+                .iter()
+                .any(|a| commence(a.compte.as_str(), prefixes))
+            {
+                lignes.insert(ordre);
+                raisons.push(format!(
+                    "Comptes de liaison {} sans poste au bilan : ligne à saisir.",
+                    prefixes.join(" et ")
+                ));
+            }
+        }
+    }
     (lignes, raisons)
 }
 
@@ -353,13 +371,22 @@ fn sans_ligne(note: &str, ordres: &[u16], bilan: &Bilan) -> Vec<String> {
             }
         }
     }
+    // La note 3C ne suit que les amortissements : les dépréciations n'y entrent pas.
+    let retranches: &[&str] = if note == "3C" { &["28"] } else { &DEDUCTIONS };
     let mut oublies: BTreeSet<String> = BTreeSet::new();
     for (poste, deduction) in postes {
         oublies.extend(
             composants(bilan, poste)
                 .iter()
                 .map(|c| c.compte.as_str())
-                .filter(|c| commence(c, &DEDUCTIONS) == deduction && !pris.contains(*c))
+                .filter(|c| {
+                    let voulu = if deduction {
+                        commence(c, retranches)
+                    } else {
+                        !commence(c, &DEDUCTIONS)
+                    };
+                    voulu && !pris.contains(*c)
+                })
                 .map(str::to_string),
         );
     }
@@ -557,6 +584,8 @@ mod essais {
         let s = soldes(&[
             ("2441", 900),
             ("2844", -300),
+            // Une dépréciation d'immobilisation ne vide pas la note 3C.
+            ("2941", -20),
             ("311", 80),
             ("391", -10),
             ("4111", 500),
@@ -581,6 +610,9 @@ mod essais {
         assert!(case(&a, "Matériel de transport", 1).editable);
 
         assert_eq!(case(&note("3C"), "TOTAL GENERAL", 3).texte, "300");
+        assert!(note("3C").avertissements.is_empty());
+        assert_eq!(case(&note("8"), "TOTAL BRUT AUTRES CREANCES", 0).texte, "0");
+        assert_eq!(case(&note("8"), "TOTAL NET DE DEPRECIATION", 0).texte, "0");
         assert_eq!(case(&note("6"), "TOTAL NET DE DEPRECIATION", 0).texte, "70");
         let clients = note("7");
         assert_eq!(case(&clients, "TOTAL NET DE DEPRECIATION", 0).texte, "460");

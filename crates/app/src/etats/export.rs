@@ -74,6 +74,12 @@ fn note<'a>(c: &'a Contenu, n: &Note) -> NoteEditee<'a> {
         titre: n.titre,
         texte: c.notes.get(n.numero).map_or("", String::as_str),
         sans_objet,
+        avertissements: c
+            .tableaux
+            .get(n.numero)
+            .filter(|_| !sans_objet)
+            .map(|t| t.avertissements.clone())
+            .unwrap_or_default(),
         tableaux: c
             .tableaux
             .get(n.numero)

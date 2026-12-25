@@ -215,6 +215,8 @@ pub struct NoteEditee<'a> {
     pub texte: &'a str,
     pub sans_objet: bool,
     pub tableaux: Vec<TableauEdite>,
+    /// Ce qui empêche des totaux, dit sous la note.
+    pub avertissements: Vec<String>,
 }
 
 /// Colonnes de valeurs d'un tableau de note, au plus (note 3A).
@@ -259,6 +261,8 @@ pub fn notes<'a>(
                 l.rangees.push(detail(cellules));
             }
         }
+        l.rangees
+            .extend(n.avertissements.iter().map(|a| intertitre(largeur, a)));
         l.rangees
             .extend(n.texte.lines().map(|p| intertitre(largeur, p)));
     }

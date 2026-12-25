@@ -93,3 +93,14 @@ fn la_reponse_du_dossier_fait_entrer_ou_sortir_le_compte_des_variations() {
     assert_eq!(fd(Some(false)), (0, false));
     assert_eq!(fd(Some(true)), (-200, false));
 }
+
+#[test]
+fn un_amortissement_detaille_suit_son_immobilisation() {
+    let s = soldes(&[("28181", -100), ("2818", -50), ("5211", 150)]);
+    let tables = Tables::avec_choix().unwrap();
+    assert!(tables.postes_partages("28181").is_empty());
+    assert_eq!(tables.postes_partages("2818"), ["AE", "AH"]);
+    let bilan = tables.bilan(&s, None).unwrap();
+    assert_eq!(bilan.actif.poste("AE").unwrap().deductions.unites(), 100);
+    assert_eq!(bilan.anomalies.len(), 1);
+}

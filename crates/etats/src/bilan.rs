@@ -106,7 +106,14 @@ impl Tables {
                 if m == Montant::ZERO {
                     continue;
                 }
-                let place = self.placer(&["bilan-actif", "bilan-passif"], numero, m.unites());
+                let place = match self.placer(&["bilan-actif", "bilan-passif"], numero, m.unites())
+                {
+                    Place::Partage(refs, colonne, statut) => match self.designe(numero, &refs) {
+                        Some(r) => Place::Poste(r, colonne, statut.max(Statut::Deduit)),
+                        None => Place::Partage(refs, colonne, statut),
+                    },
+                    place => place,
+                };
                 let (cible, colonne, statut) = match place {
                     Place::Poste(r, colonne, statut) => (Some(r), colonne, statut),
                     Place::Partage(refs, colonne, statut) => {
@@ -137,7 +144,21 @@ impl Tables {
                             }
                             continue;
                         }
-                        signaler(&mut anomalies, compte, solde, avant, Raison::NonReparti);
+                        // L'exercice déjà réparti ne montre plus de montant.
+                        let montre = |e: usize, m: Montant| {
+                            if e != exercice && self.repartitions[e].contains_key(numero) {
+                                Montant::ZERO
+                            } else {
+                                m
+                            }
+                        };
+                        signaler(
+                            &mut anomalies,
+                            compte,
+                            montre(0, solde),
+                            montre(1, avant),
+                            Raison::NonReparti,
+                        );
                         (sous_total(&refs), colonne, statut.max(Statut::Deduit))
                     }
                     Place::Aucune => {

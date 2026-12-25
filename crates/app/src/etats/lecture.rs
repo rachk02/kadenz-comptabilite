@@ -496,6 +496,16 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
         .collect();
     notes_bilan.extend(reparties.iter().map(|(compte, parts)| {
+        let solde = n
+            .iter()
+            .find(|(k, _)| k.as_str() == compte.as_str())
+            .and_then(|(_, m)| m.oppose().ok());
+        if Montant::somme(parts.values().copied()).ok() != solde {
+            return format!(
+                "La répartition enregistrée du compte {compte} ne correspond plus au solde : \
+                 elle n'est pas appliquée."
+            );
+        }
         let parts: Vec<String> = parts
             .iter()
             .map(|(r, m)| format!("{r} {}", montant(*m)))
@@ -1237,10 +1247,74 @@ mod essais {
     #[ignore = "banc des captures"]
     fn banc_des_captures() {
         let racine = std::env::var("COMPTA_BANC_ETATS").unwrap();
-        deux_exercices(
+        let (mut d, u) = deux_exercices(
             &Depot::new(std::path::Path::new(&racine)),
             "Essai-captures-2027",
         );
+        // De quoi montrer les questions : un amortissement partagé et un 4582.
+        let plan = d.comptes(&u).unwrap();
+        let detail = |prefixe: &str| {
+            plan.iter()
+                .find(|c| c.detail && c.numero.as_str().starts_with(prefixe))
+                .unwrap()
+                .numero
+                .clone()
+        };
+        let passer = |debit: &str, credit: &str, piece: &str| compta_domaine::Brouillard {
+            journal: "VT".into(),
+            date_valeur: NaiveDate::from_ymd_opt(2028, 3, 1),
+            reference_piece: piece.into(),
+            libelle: "Écriture d'essai, pièce n° 2".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: vec![
+                compta_domaine::Ligne::new(detail(debit), Sens::Debit, Montant::new(9_000)),
+                compta_domaine::Ligne::new(detail(credit), Sens::Credit, Montant::new(9_000)),
+            ],
+        };
+        d.valider(
+            &u,
+            &[passer("681", "2818", "X-3"), passer("4582", "521", "X-4")],
+            &Suivi::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn les_reponses_les_repartitions_et_les_cases_se_relisent() {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é cases {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let (mut d, u) = deux_exercices(&depot, "Mot-de-passe d'essai é1");
+        let code = CodeExercice::nouveau("2028").unwrap();
+        let parts = BTreeMap::from([("AE".to_string(), Montant::new(40))]);
+        let cases = BTreeMap::from([("12.0".to_string(), "Filiale n° 1 é".to_string())]);
+        garder_rattachement(&mut d, &u, "4582", false).unwrap();
+        garder_repartition(&mut d, &u, &code, "2818", &parts).unwrap();
+        garder_cases(&mut d, &u, &code, "4", &cases).unwrap();
+        marquer_sans_objet(&mut d, &u, &code, "6", true).unwrap();
+
+        assert_eq!(rattachements(&d).unwrap().get("4582"), Some(&false));
+        assert_eq!(repartition(&d, &code).unwrap().get("2818"), Some(&parts));
+        let c = consulter(&d, &u, -1).unwrap().unwrap();
+        assert!(c.sans_objet.contains("6"));
+        assert!(
+            c.tableaux["4"]
+                .tableaux
+                .iter()
+                .flat_map(|t| &t.lignes)
+                .flat_map(|l| &l.cases)
+                .any(|k| k.cle == "12.0" && k.texte == "Filiale n° 1 é")
+        );
+        // Sans compte 2818 au solde, la répartition enregistrée se dit non appliquée.
+        assert!(
+            c.controles(Onglet::Bilan)
+                .iter()
+                .any(|t| t.contains("n'est pas appliquée"))
+        );
+        drop(d);
+        let _ = std::fs::remove_dir_all(racine);
     }
 
     #[test]

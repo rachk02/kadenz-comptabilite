@@ -47,13 +47,16 @@ struct Ecran {
     /// Montants tapés et pas encore enregistrés, par exercice et référence.
     montants: BTreeMap<(CodeExercice, String), String>,
     /// Répartition en cours de frappe : (compte, poste) et texte.
-    parts: BTreeMap<(String, String), String>,
+    parts: BTreeMap<(CodeExercice, String, String), String>,
     /// Cases de notes tapées et pas enregistrées, par exercice et note.
     cases: BTreeMap<(CodeExercice, &'static str), BTreeMap<String, String>>,
 }
 
 /// Les questions d'un état, avec les montants en cours de frappe.
 fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionUi> {
+    let Some(code) = e.contenu.as_ref().map(|c| c.exercice.code().clone()) else {
+        return ModelRc::default();
+    };
     modele(
         questions
             .iter()
@@ -69,7 +72,7 @@ fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionU
                             reference: r.as_str().into(),
                             texte: e
                                 .parts
-                                .get(&(q.compte.clone(), r.clone()))
+                                .get(&(code.clone(), q.compte.clone(), r.clone()))
                                 .unwrap_or(m)
                                 .as_str()
                                 .into(),
@@ -94,6 +97,28 @@ fn repondre(e: &mut Ecran, compte: String, exploitation: bool) {
     );
 }
 
+/// Garde un montant de répartition tapé s'il diffère de l'enregistré.
+fn taper_part(e: &mut Ecran, f: &FenetrePrincipale, compte: &str, reference: &str, texte: &str) {
+    let Some(c) = e.contenu.clone() else { return };
+    let enregistre = c
+        .questions_bilan
+        .iter()
+        .find(|q| q.compte == compte)
+        .and_then(|q| q.champs.iter().find(|(r, _)| r == reference))
+        .map_or("", |(_, m)| m.as_str());
+    let cle = (
+        c.exercice.code().clone(),
+        compte.to_string(),
+        reference.to_string(),
+    );
+    if texte == enregistre {
+        e.parts.remove(&cle);
+    } else {
+        e.parts.insert(cle, texte.into());
+    }
+    compter(e, f);
+}
+
 /// Enregistre la répartition tapée ; sa somme doit être le solde du compte.
 fn repartir(e: &mut Ecran, f: &FenetrePrincipale, compte: String) {
     let api = f.global::<EtatsApi>();
@@ -106,7 +131,7 @@ fn repartir(e: &mut Ecran, f: &FenetrePrincipale, compte: String) {
     for (reference, enregistre) in &q.champs {
         let tape = e
             .parts
-            .get(&(compte.clone(), reference.clone()))
+            .get(&(c.exercice.code().clone(), compte.clone(), reference.clone()))
             .unwrap_or(enregistre);
         match lecture::lire_montant(tape) {
             Some(Some(m)) if m.unites().unsigned_abs() <= SAISIE_MAX => {
@@ -132,12 +157,14 @@ fn repartir(e: &mut Ecran, f: &FenetrePrincipale, compte: String) {
     }
     let code = c.exercice.code().clone();
     let cle = compte.clone();
+    let exercice = code.clone();
     ecrire(
         e,
         Box::new(move |d, u| lecture::garder_repartition(d, u, &code, &cle, &parts)),
         move |e, f, fait| match fait {
             Ok(()) => {
-                e.parts.retain(|k, _| k.0 != compte);
+                e.parts.retain(|k, _| k.0 != exercice || k.1 != compte);
+                compter(e, f);
                 afficher(e, f);
             }
             Err(message) => f
@@ -170,7 +197,15 @@ fn non_enregistres(onglet: Onglet) -> String {
                 .filter(|k| k.0 == code)
                 .map(|k| k.1.clone())
                 .collect(),
-            _ => Vec::new(),
+            Onglet::Bilan => e
+                .parts
+                .keys()
+                .filter(|k| k.0 == code)
+                .map(|k| format!("répartition du compte {}", k.1))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            Onglet::Resultat => Vec::new(),
         };
     });
     if absents.is_empty() {
@@ -210,7 +245,14 @@ fn garder_brouillon(e: &mut Ecran, f: &FenetrePrincipale) {
 
 /// Nombre de textes et de montants tapés et pas enregistrés.
 fn compter(e: &Ecran, f: &FenetrePrincipale) {
-    let nombre = e.brouillons.len() + e.montants.len() + e.cases.len();
+    let nombre = e.brouillons.len()
+        + e.montants.len()
+        + e.cases.len()
+        + e.parts
+            .keys()
+            .map(|k| (&k.0, &k.1))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
     f.global::<EtatsApi>()
         .set_non_enregistres(i32::try_from(nombre).unwrap_or(i32::MAX));
 }
@@ -829,6 +871,13 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_bilan_anomalies(ModelRc::default());
     api.set_resultat_anomalies(ModelRc::default());
     api.set_flux_anomalies(ModelRc::default());
+    api.set_bilan_questions(ModelRc::default());
+    api.set_flux_questions(ModelRc::default());
+    api.set_question_erreur("".into());
+    api.set_note_tableaux(ModelRc::default());
+    api.set_note_avertissements(ModelRc::default());
+    api.set_note_en_tableau(false);
+    api.set_note_sans_objet(false);
     api.set_notes(ModelRc::default());
     api.set_note_titre("".into());
     api.set_note_page("".into());
@@ -950,12 +999,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     api.on_oublier(|| avec(oublier));
     api.on_repondre(|compte, rang| avec(|e, _| repondre(e, compte.to_string(), rang == 0)));
     api.on_champ_reparti(|compte, reference, texte| {
-        avec(|e, _| {
-            e.parts.insert(
-                (compte.to_string(), reference.to_string()),
-                texte.to_string(),
-            );
-        })
+        avec(|e, f| taper_part(e, f, compte.as_str(), reference.as_str(), texte.as_str()))
     });
     api.on_repartir(|compte| avec(|e, f| repartir(e, f, compte.to_string())));
     let faible = f.as_weak();

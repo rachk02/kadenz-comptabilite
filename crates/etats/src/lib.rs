@@ -236,7 +236,9 @@ impl Tables {
     /// Les postes entre lesquels un compte se répartit ; vide s'il ne se partage pas.
     pub fn postes_partages(&self, compte: &str) -> Vec<&str> {
         match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
-            Place::Partage(postes, ..) => postes.into_iter().collect(),
+            Place::Partage(postes, ..) if self.designe(compte, &postes).is_none() => {
+                postes.into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -314,6 +316,24 @@ enum Place<'a> {
 }
 
 impl Tables {
+    /// Le poste de l'immobilisation qu'un amortissement ou une dépréciation
+    /// détaillé désigne (28181 : 2181), s'il est l'un de ceux du partage.
+    fn designe<'a>(&'a self, compte: &str, postes: &BTreeSet<&'a str>) -> Option<&'a str> {
+        let detail = compte.trim_end_matches('0');
+        // Il faut un chiffre significatif après le compte partagé à 4 chiffres.
+        if !(detail.starts_with("28") || detail.starts_with("29"))
+            || detail
+                .get(4..)
+                .is_none_or(|d| d.is_empty() || d.starts_with('0'))
+        {
+            return None;
+        }
+        match self.placer(&["bilan-actif"], &format!("2{}", &detail[2..]), 1) {
+            Place::Poste(r, Colonne::Brut, _) => postes.get(r).copied(),
+            _ => None,
+        }
+    }
+
     /// Où va un compte d'après les règles des états `etats`.
     fn placer<'a>(&'a self, etats: &[&str], compte: &str, solde: i64) -> Place<'a> {
         let mut prises = Vec::new();
