@@ -798,3 +798,30 @@ fn affectation_proposee_d_une_perte_et_d_un_reste() {
         ]
     );
 }
+
+/// Le résultat de 2028 viré du 138 au 131 n'est pas un résultat antérieur, et
+/// une affectation saisie à la main au brouillard empêche la proposition.
+#[test]
+fn affectation_sans_le_resultat_de_l_exercice_ni_double_brouillard() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let solde = compte_de(&e, "138");
+    let benefice = compte_de(&e, "131");
+    passer(&mut e, le(2028, 12, 31), &vente, &solde, 500);
+    passer(&mut e, le(2028, 12, 31), &solde, &benefice, 500);
+    let mut b = proposee(&e, 2028).unwrap();
+    assert_eq!(
+        lignes_de(&b),
+        [
+            ("131".into(), Sens::Debit, 800),
+            ("103".into(), Sens::Credit, 800)
+        ]
+    );
+    b.origine = "saisie".into();
+    e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
+    assert!(proposee(&e, 2028).is_none());
+}

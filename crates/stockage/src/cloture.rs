@@ -221,7 +221,19 @@ fn controle_affectation(conn: &Connection, code: &CodeExercice) -> Resultat<Opti
     if !ouvert_13 {
         return Ok(None);
     }
-    let reste: i64 = conn.query_row(
+    let reste = reste_a_affecter(conn, code)?;
+    Ok((reste != 0).then(|| {
+        bloque(Nature::Affectation,
+            "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
+        )
+    }))
+}
+
+/// Ce qui reste au 13 du résultat antérieur : toutes les écritures de
+/// l'exercice, sauf celles qui soldent les classes 6 à 8. Un virement d'un
+/// compte 13 à l'autre ne le change pas.
+fn reste_a_affecter(conn: &Connection, code: &CodeExercice) -> Resultat<i64> {
+    Ok(conn.query_row(
         "SELECT coalesce(sum(iif(l.sens = 1, l.montant, -l.montant)), 0)
          FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
          WHERE e.exercice = ?1 AND l.compte >= '13' AND l.compte < '14'
@@ -229,12 +241,39 @@ fn controle_affectation(conn: &Connection, code: &CodeExercice) -> Resultat<Opti
                              AND g.compte >= '6' AND g.compte < '9')",
         [code.as_str()],
         |r| r.get(0),
-    )?;
-    Ok((reste != 0).then(|| {
-        bloque(Nature::Affectation,
-            "Le résultat antérieur reste au compte 13 : saisissez son affectation avant de clôturer.",
-        )
-    }))
+    )?)
+}
+
+/// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
+/// elle déplace un montant du 13 sans toucher aux classes 6 à 8.
+fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
+    let mut requete = conn.prepare("SELECT contenu FROM brouillon")?;
+    let mut lignes = requete.query([])?;
+    while let Some(r) = lignes.next()? {
+        let Ok(b) = serde_json::from_str::<Brouillard>(&r.get::<_, String>(0)?) else {
+            continue;
+        };
+        let ailleurs = b
+            .date_valeur
+            .is_some_and(|d| d < exercice.debut() || d > exercice.fin());
+        let gestion = b
+            .lignes
+            .iter()
+            .any(|l| l.compte.as_str().starts_with(['6', '7', '8']));
+        let mut sur_13 = 0_i128;
+        for l in b
+            .lignes
+            .iter()
+            .filter(|l| l.compte.as_str().starts_with("13"))
+        {
+            let m = i128::from(l.montant.unites());
+            sur_13 += if l.sens == Sens::Debit { m } else { -m };
+        }
+        if b.journal != JOURNAL_A_NOUVEAUX && !ailleurs && !gestion && sur_13 != 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Contrôles propres au report de `code` vers l'exercice suivant.
@@ -642,34 +681,16 @@ impl Dossier {
         let tx = self.conn.unchecked_transaction()?;
         let calendrier = calendrier(&tx)?;
         let exercice = voisins(&calendrier, code)?.1;
-        let ouvert_13 = soldes(&cumuls(&tx, code, Some(JOURNAL_A_NOUVEAUX))?)?
-            .iter()
-            .any(|(n, _)| n.as_str().starts_with("13"));
-        if clos(exercice) || !ouvert_13 {
+        let mut ouverture = soldes(&cumuls(&tx, code, Some(JOURNAL_A_NOUVEAUX))?)?;
+        ouverture.retain(|(n, _)| n.as_str().starts_with("13"));
+        let reste = Montant::new(reste_a_affecter(&tx, code)?);
+        if clos(exercice) || ouverture.is_empty() || reste == Montant::ZERO {
             return Ok(None);
         }
         let origine = format!("affectation du résultat proposée, exercice {code}");
-        let attend: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM brouillon
-             WHERE json_extract(contenu, '$.origine') = ?1)",
-            [&origine],
-            |r| r.get(0),
-        )?;
-        if attend {
+        if affectation_au_brouillard(&tx, exercice)? {
             return Ok(None);
         }
-        // Même filtre que `controle_affectation` : ce qui reste à affecter.
-        let mut requete = tx.prepare(
-            "SELECT l.compte, sum(iif(l.sens = 1, l.montant, -l.montant))
-             FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
-             WHERE e.exercice = ?1 AND (l.compte LIKE '131%' OR l.compte LIKE '139%')
-                 AND NOT EXISTS (SELECT 1 FROM ligne g WHERE g.ecriture = e.rang
-                                 AND g.compte >= '6' AND g.compte < '9')
-             GROUP BY l.compte ORDER BY l.compte",
-        )?;
-        let restes: Vec<(String, i64)> = requete
-            .query_map([code.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
         let ligne = |compte: &str, solde: Montant| -> Resultat<Ligne> {
             // `solde` : montant à passer, au débit s'il est positif.
             let (sens, montant) = if solde > Montant::ZERO {
@@ -679,15 +700,29 @@ impl Dossier {
             };
             Ok(Ligne::new(NumeroCompte::nouveau(compte)?, sens, montant))
         };
-        let mut lignes = Vec::new();
-        let mut capital = Montant::ZERO;
-        for (compte, reste) in restes {
-            if reste != 0 {
-                let reste = Montant::new(reste);
-                capital = capital.plus(reste)?;
-                lignes.push(ligne(&compte, reste.oppose()?)?);
+        // Sur les comptes de l'ouverture : le résultat de l'exercice, viré d'un
+        // compte 13 à l'autre, ne change ni le reste ni ces comptes.
+        let ouvert = Montant::somme(ouverture.iter().map(|o| o.1))?;
+        let restes = if reste == ouvert {
+            ouverture
+        } else {
+            match ouverture.as_slice() {
+                [(compte, solde)] if solde.unites().signum() == reste.unites().signum() => {
+                    vec![(compte.clone(), reste)]
+                }
+                _ => {
+                    return Err(refus(
+                        "Le résultat est déjà affecté en partie : saisissez le reste à la main.",
+                        &[],
+                    ));
+                }
             }
+        };
+        let mut lignes = Vec::new();
+        for (compte, solde) in &restes {
+            lignes.push(ligne(compte.as_str(), solde.oppose()?)?);
         }
+        let capital = reste;
         if lignes.is_empty() {
             return Ok(None);
         }
