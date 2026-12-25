@@ -4,6 +4,7 @@
 // Pas de console derrière la fenêtre dans la version publiée.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod banque;
 mod barre_fenetre;
 mod cloture;
 mod diagnostic;
@@ -13,6 +14,7 @@ mod essai_ecran;
 mod etats;
 mod import_kadenz;
 mod instance;
+mod lettrage;
 mod livres;
 mod produit;
 mod saisie;
@@ -76,6 +78,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(fil) = &fil {
         saisie::installer(&fenetre, fil.envoi());
+        lettrage::installer(&fenetre, fil.envoi());
+        banque::installer(&fenetre, fil.envoi());
         etats::installer(&fenetre, fil.envoi());
         cloture::installer(&fenetre, fil.envoi());
         tva::installer(&fenetre, fil.envoi());
@@ -89,6 +93,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 && let Some(raison) = saisie::empechement(&f)
             {
                 saisie::retenir(&f, &raison);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            if faible.upgrade().is_some_and(|f| tiers::retenir(&f)) {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
             slint::CloseRequestResponse::HideWindow

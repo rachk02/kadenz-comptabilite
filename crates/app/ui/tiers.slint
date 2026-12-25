@@ -1,14 +1,348 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
+// Clients et fournisseurs : liste, fiche à droite (reprise des Tiers de Kadenz),
+// comptes 40 et 41 rattachés, solde et écritures. L'état est dans TiersApi : une
+// fiche en cours de saisie se retrouve au retour sur la page.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Bascule, Bouton, Champ, ChampLigne, Confirmation, FicheLaterale, Onglets, Segments, Theme, Titre } from "composants.slint";
+import { ChampCompletion } from "completion.slint";
+import { Libelle, LigneSuivi, Nombre } from "lettrage.slint";
 import { Page, Pages } from "navigation.slint";
 
+export struct LigneTiersUi {
+    nom: string,
+    detail: string,
+    choisie: bool,
+}
+
 export global TiersApi {
+    // 0 clients, 1 fournisseurs.
+    in-out property <int> onglet;
+    in-out property <string> recherche;
+    in-out property <bool> desactivees;
+    in property <[LigneTiersUi]> lignes;
+    in property <bool> lu;
+    in property <bool> ouverte;
+    in property <bool> nouvelle;
+    in-out property <bool> modifiee;
+    in property <bool> occupe;
+    in property <bool> peut-saisir;
+    in property <bool> peut-parametrer;
+    in property <string> message;
+    in property <bool> erreur;
+
+    // La fiche. Type : 0 client, 1 fournisseur, 2 les deux.
+    in-out property <string> nom;
+    in-out property <int> type-tiers;
+    in-out property <string> adresse;
+    in-out property <string> telephone;
+    in-out property <string> localisation;
+    in-out property <string> ifu;
+    in-out property <string> rccm;
+    in-out property <string> regime;
+    in-out property <bool> actif;
+    in property <[string]> comptes;
+    in-out property <string> compte;
+    in property <[string]> comptes-proposes;
+    in-out property <string> nouveau-compte;
+
+    // 0 fiche, 1 écritures.
+    in-out property <int> vue;
+    in property <string> solde;
+    in property <[LigneSuivi]> ecritures;
+
+    callback ouvrir();
+    callback filtrer();
+    callback choisir(int);
+    callback creer();
+    callback fermer();
+    callback enregistrer();
+    // Un champ change : la fiche est à enregistrer.
+    callback modifier();
+    callback chercher-compte(string);
+    callback choisir-compte(int);
+    callback retirer-compte(int);
+    callback creer-compte();
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageTiers inherits PageVide {
-    titre: Pages.libelle(Page.tiers);
-    icone: Pages.icone(Page.tiers);
-    onglets: Pages.onglets(Page.tiers);
+export component PageTiers inherits Rectangle {
+    // Geste en attente d'une réponse : -1 aucun, 0 nouvelle fiche, 1 fermer,
+    // 2 choisir la ligne `rang`, 3 changer d'onglet.
+    property <int> demande: -1;
+    property <int> rang;
+    property <int> onglet-voulu;
+    property <int> reponses: Confirmation.reponses;
+    property <int> onglet-courant: TiersApi.onglet;
+
+    changed onglet-courant => {
+        segments.current-index = TiersApi.onglet;
+    }
+
+    changed reponses => {
+        if (root.demande >= 0 && Confirmation.accepte) {
+            TiersApi.modifiee = false;
+            root.faire(root.demande);
+        }
+        root.demande = -1;
+    }
+
+    function faire(geste: int) {
+        if (geste == 0) { TiersApi.creer(); }
+        if (geste == 1) { TiersApi.fermer(); }
+        if (geste == 2) { TiersApi.choisir(root.rang); }
+        if (geste == 3) {
+            TiersApi.onglet = root.onglet-voulu;
+            TiersApi.fermer();
+        }
+    }
+
+    // Une fiche saisie ne se perd pas sans le dire.
+    function quitter(geste: int) {
+        if (TiersApi.modifiee) {
+            root.demande = geste;
+            Confirmation.demander(@tr("Abandonner les modifications de cette fiche ?"), @tr("Abandonner"), true);
+        } else {
+            root.faire(geste);
+        }
+    }
+
+    init => {
+        segments.current-index = TiersApi.onglet;
+        TiersApi.ouvrir();
+    }
+
+    HorizontalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Titre {
+                    horizontal-stretch: 1;
+                    text: Pages.libelle(Page.tiers);
+                }
+                Bouton {
+                    primary: true;
+                    text: @tr("Nouveau tiers");
+                    enabled: TiersApi.peut-saisir && !TiersApi.occupe;
+                    clicked => { root.quitter(0); }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                segments := Segments {
+                    model: Pages.onglets(Page.tiers);
+                    selected(r) => {
+                        root.onglet-voulu = r;
+                        // L'onglet ne change qu'une fois l'abandon accepté.
+                        segments.current-index = TiersApi.onglet;
+                        root.quitter(3);
+                        segments.current-index = TiersApi.onglet;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ChampLigne {
+                    horizontal-stretch: 1;
+                    text <=> TiersApi.recherche;
+                    placeholder-text: @tr("Rechercher : nom, téléphone, localisation, IFU");
+                    edited => { TiersApi.filtrer(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Bascule {
+                    text: @tr("Fiches désactivées");
+                    checked <=> TiersApi.desactivees;
+                    toggled => { TiersApi.filtrer(); }
+                }
+            }
+            if !TiersApi.ouverte && TiersApi.message != "": Text {
+                text: TiersApi.message;
+                color: TiersApi.erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            if TiersApi.lignes.length == 0: Libelle {
+                text: !TiersApi.lu ? @tr("Lecture des fiches...")
+                    : TiersApi.recherche != "" ? @tr("Aucune fiche ne correspond.")
+                    : @tr("Aucune fiche. « Nouveau tiers » en crée une et lui rattache ses comptes.");
+            }
+            ListView {
+                vertical-stretch: 1;
+                for l[i] in TiersApi.lignes: Rectangle {
+                    height: max(44px, contenu.preferred-height);
+                    background: l.choisie ? Theme.accent-survol : zone.has-hover ? Theme.doux : transparent;
+                    zone := TouchArea {
+                        clicked => {
+                            root.rang = i;
+                            root.quitter(2);
+                        }
+                    }
+                    contenu := HorizontalLayout {
+                        padding: 6px;
+                        spacing: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: l.nom;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.debut;
+                            wrap: word-wrap;
+                        }
+                        Libelle { text: l.detail; wrap: no-wrap; }
+                    }
+                }
+            }
+        }
+
+        FicheLaterale {
+            ouverte: TiersApi.ouverte;
+            largeur: min(460px, root.width * 0.48);
+            titre: TiersApi.nouvelle ? @tr("Nouveau tiers") : TiersApi.nom;
+            fermer => { root.quitter(1); }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if !TiersApi.nouvelle: Segments {
+                    model: [@tr("Fiche"), @tr("Écritures")];
+                    current-index <=> TiersApi.vue;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if TiersApi.vue == 0: Bouton {
+                    primary: true;
+                    text: @tr("Enregistrer");
+                    enabled: TiersApi.modifiee && TiersApi.peut-saisir && !TiersApi.occupe;
+                    clicked => { TiersApi.enregistrer(); }
+                }
+            }
+            if TiersApi.message != "": Text {
+                text: TiersApi.message;
+                color: TiersApi.erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            if !TiersApi.nouvelle: Text {
+                text: TiersApi.solde;
+                font-weight: 600;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+
+            if TiersApi.vue == 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    padding-right: 14px;
+                    Champ { libelle: @tr("Nom"); valeur <=> TiersApi.nom; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    HorizontalLayout {
+                        alignment: start;
+                        Segments {
+                            model: [@tr("Client"), @tr("Fournisseur"), @tr("Les deux")];
+                            enabled: TiersApi.peut-saisir;
+                            current-index <=> TiersApi.type-tiers;
+                            selected => { TiersApi.modifier(); }
+                        }
+                    }
+
+                    Libelle { text: @tr("Comptes rattachés (41 pour un client, 40 pour un fournisseur)"); }
+                    for c[i] in TiersApi.comptes: HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: c;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.debut;
+                            wrap: word-wrap;
+                        }
+                        Bouton {
+                            discret: true;
+                            text: @tr("Détacher");
+                            enabled: TiersApi.peut-saisir;
+                            clicked => { TiersApi.retirer-compte(i); }
+                        }
+                    }
+                    if TiersApi.peut-saisir: HorizontalLayout {
+                        z: 20;
+                        ChampCompletion {
+                            horizontal-stretch: 1;
+                            texte <=> TiersApi.compte;
+                            placeholder-text: @tr("Rattacher un compte : numéro ou nom");
+                            propositions: TiersApi.comptes-proposes;
+                            aucun-resultat: @tr("Aucun compte libre ne correspond.");
+                            chercher(t) => { TiersApi.chercher-compte(t); }
+                            choisir(r) => { TiersApi.choisir-compte(r); }
+                        }
+                    }
+                    if TiersApi.peut-parametrer: HorizontalLayout {
+                        spacing: 8px;
+                        ChampLigne {
+                            horizontal-stretch: 1;
+                            text <=> TiersApi.nouveau-compte;
+                            placeholder-text: @tr("Ou créer un sous-compte : son numéro");
+                        }
+                        Bouton {
+                            text: @tr("Créer le compte");
+                            enabled: TiersApi.nouveau-compte != "" && TiersApi.nom != "" && !TiersApi.occupe;
+                            clicked => { TiersApi.creer-compte(); }
+                        }
+                    }
+
+                    Champ { libelle: @tr("Adresse"); valeur <=> TiersApi.adresse; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Champ { libelle: @tr("Téléphone"); valeur <=> TiersApi.telephone; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Champ { libelle: @tr("Localisation"); valeur <=> TiersApi.localisation; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Champ { libelle: @tr("IFU"); valeur <=> TiersApi.ifu; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Champ { libelle: @tr("RCCM"); valeur <=> TiersApi.rccm; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Champ { libelle: @tr("Régime d'imposition"); valeur <=> TiersApi.regime; lecture-seule: !TiersApi.peut-saisir; modifie => { TiersApi.modifier(); } }
+                    Bascule {
+                        text: @tr("Fiche active");
+                        enabled: TiersApi.peut-saisir;
+                        checked <=> TiersApi.actif;
+                        toggled => { TiersApi.modifier(); }
+                    }
+                }
+            }
+
+            if TiersApi.vue == 1: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 6px;
+                if TiersApi.ecritures.length == 0: Libelle { text: @tr("Aucune écriture validée sur les comptes rattachés."); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-right: 14px;
+                    Libelle { horizontal-stretch: 1; text: @tr("Date, pièce et libellé"); }
+                    Libelle { width: 100px; text: @tr("Débit"); horizontal-alignment: Theme.fin; }
+                    Libelle { width: 100px; text: @tr("Crédit"); horizontal-alignment: Theme.fin; }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for l in TiersApi.ecritures: HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        padding-right: 14px;
+                        // La date au-dessus du libellé laisse la place aux grands montants.
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Libelle { text: l.date; }
+                            Text {
+                                text: l.reference + " : " + l.libelle + (l.marque == "" ? "" : " (" + l.marque + ")");
+                                horizontal-alignment: Theme.debut;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Nombre { width: max(100px, self.preferred-width); text: l.debit; }
+                        Nombre { width: max(100px, self.preferred-width); text: l.credit; }
+                    }
+                }
+            }
+        }
+    }
 }
