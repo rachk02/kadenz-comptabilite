@@ -1336,4 +1336,36 @@ mod essais {
         );
         let _ = std::fs::remove_dir_all(racine);
     }
+
+    /// Seconde relecture : une panne pendant le travail d'import ne doit pas
+    /// laisser la fenêtre retenue (elle ne se fermerait plus).
+    #[test]
+    fn seconde_relecture_panne_pendant_l_import() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Platform, WindowAdapter};
+        struct P(Rc<MinimalSoftwareWindow>);
+        impl Platform for P {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(P(w))).unwrap();
+        let f = FenetrePrincipale::new().unwrap();
+        let api = f.global::<SessionApi>();
+        api.set_ecran(Ecran::Application);
+        // Ce que « Importer » pose avant d'envoyer son travail.
+        api.set_occupe(true);
+        f.global::<crate::ImportKadenzApi>().set_etape(3);
+        assert!(crate::import_kadenz::retenir(&f));
+        let mut session = Session::new(racine("panne import"));
+        for reponse in session.executer(Ordre::Travail(Box::new(|_| panic!("panne d'essai")))) {
+            appliquer(&f, reponse);
+        }
+        assert!(
+            !crate::import_kadenz::retenir(&f),
+            "fenêtre toujours retenue, étape {}",
+            f.global::<crate::ImportKadenzApi>().get_etape()
+        );
+    }
 }

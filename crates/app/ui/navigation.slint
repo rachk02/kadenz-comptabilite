@@ -84,6 +84,7 @@ export global Pages {
         if (p == Page.tableau-de-bord) { return @image-url("icones/menu/tableau-de-bord-actif.svg"); }
         if (p == Page.saisir-ecriture) { return @image-url("icones/menu/saisir-ecriture-actif.svg"); }
         if (p == Page.brouillard) { return @image-url("icones/menu/brouillard-actif.svg"); }
+        if (p == Page.import-kadenz) { return @image-url("icones/menu/saisir-ecriture-actif.svg"); }
         if (p == Page.journaux) { return @image-url("icones/menu/journaux-actif.svg"); }
         if (p == Page.grand-livre) { return @image-url("icones/menu/grand-livre-actif.svg"); }
         if (p == Page.balance) { return @image-url("icones/menu/balance-actif.svg"); }
@@ -107,7 +108,7 @@ export global Pages {
 
     // Rang du groupe d'une page dans Menu.groupes ; -1 hors groupe.
     public pure function groupe(p: Page) -> int {
-        if (p == Page.saisir-ecriture || p == Page.brouillard) { return 0; }
+        if (p == Page.saisir-ecriture || p == Page.brouillard || p == Page.import-kadenz) { return 0; }
         if (p == Page.journaux || p == Page.grand-livre || p == Page.balance || p == Page.plan-comptes) { return 1; }
         if (p == Page.tiers || p == Page.lettrage || p == Page.banque) { return 2; }
         if (p == Page.cloture || p == Page.etats-financiers || p == Page.tva) { return 3; }
