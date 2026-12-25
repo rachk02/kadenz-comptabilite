@@ -36,7 +36,27 @@ export struct NoteUi {
     brouillon: bool,
 }
 
+export struct ChampRepartitionUi {
+    reference: string,
+    texte: string,
+}
+
+export struct QuestionUi {
+    compte: string,
+    texte: string,
+    choix: [string],
+    // Rang de la réponse retenue, -1 sans réponse.
+    choisi: int,
+    champs: [ChampRepartitionUi],
+}
+
 export global EtatsApi {
+    in property <[QuestionUi]> bilan-questions;
+    in property <[QuestionUi]> flux-questions;
+    in property <string> question-erreur;
+    callback repondre(string, int);
+    callback champ-reparti(string, string, string);
+    callback repartir(string);
     // Choix gardés d'une visite à l'autre.
     in-out property <int> exercice: -1;
     // 0 bilan, 1 compte de résultat, 2 flux, 3 notes.
@@ -275,6 +295,59 @@ component Secondaire inherits Text {
 }
 
 // Les comptes signalés d'un état ; un clic montre les écritures.
+component Questions inherits VerticalLayout {
+    in property <[QuestionUi]> questions;
+
+    spacing: 8px;
+    for q in root.questions: VerticalLayout {
+        spacing: 4px;
+        Secondaire {
+            text: q.texte;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for c[i] in q.choix: Bouton {
+                text: c;
+                primary: i == q.choisi;
+                enabled: EtatsApi.lecture-seule == "";
+                clicked => {
+                    EtatsApi.repondre(q.compte, i);
+                }
+            }
+            for champ in q.champs: HorizontalLayout {
+                spacing: 4px;
+                Secondaire {
+                    text: champ.reference;
+                    vertical-alignment: center;
+                }
+
+                ChampLigne {
+                    width: 120px;
+                    text: champ.texte;
+                    read-only: EtatsApi.lecture-seule != "";
+                    horizontal-alignment: right;
+                    edited(t) => {
+                        EtatsApi.champ-reparti(q.compte, champ.reference, t);
+                    }
+                }
+            }
+            if q.champs.length > 0: Bouton {
+                text: @tr("Répartir");
+                enabled: EtatsApi.lecture-seule == "";
+                clicked => {
+                    EtatsApi.repartir(q.compte);
+                }
+            }
+        }
+    }
+    if EtatsApi.question-erreur != "": MessageErreur {
+        text: EtatsApi.question-erreur;
+    }
+}
+
 component Anomalies inherits VerticalLayout {
     in property <[CompteEtatUi]> comptes;
 
@@ -355,6 +428,7 @@ component Etat inherits VerticalLayout {
     in property <[LigneEtatUi]> lignes;
     in property <[string]> alertes;
     in property <[CompteEtatUi]> anomalies;
+    in property <[QuestionUi]> questions;
 
     spacing: 6px;
     horizontal-stretch: 1;
@@ -372,6 +446,9 @@ component Etat inherits VerticalLayout {
         }
     }
 
+    if root.questions.length > 0: Questions {
+        questions: root.questions;
+    }
     if root.anomalies.length > 0: Anomalies {
         comptes: root.anomalies;
     }
@@ -823,6 +900,7 @@ export component PageEtats inherits FocusScope {
                 lignes: EtatsApi.bilan-lignes;
                 alertes: EtatsApi.bilan-alertes;
                 anomalies: EtatsApi.bilan-anomalies;
+                questions: EtatsApi.bilan-questions;
             }
 
             if EtatsApi.onglet == 1: Etat {
@@ -851,6 +929,7 @@ export component PageEtats inherits FocusScope {
                 lignes: EtatsApi.flux-lignes;
                 alertes: EtatsApi.flux-alertes;
                 anomalies: EtatsApi.flux-anomalies;
+                questions: EtatsApi.flux-questions;
             }
 
             Fiche { }

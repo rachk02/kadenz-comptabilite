@@ -18,7 +18,10 @@ use compta_stockage::{Dossier, Resultat, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Lecteur, Ordre};
-use crate::{CompteEtatUi, EtatsApi, FenetrePrincipale, LigneEtatUi, MouvementUi, NoteUi};
+use crate::{
+    ChampRepartitionUi, CompteEtatUi, EtatsApi, FenetrePrincipale, LigneEtatUi, MouvementUi,
+    NoteUi, QuestionUi,
+};
 use lecture::{Contenu, Detail, Ligne, Note, Onglet, consulter, montant};
 
 const PANNE: &str = "La lecture s'est arrêtée sur une erreur inattendue.";
@@ -42,6 +45,103 @@ struct Ecran {
     brouillons: BTreeMap<(CodeExercice, &'static str), String>,
     /// Montants tapés et pas encore enregistrés, par exercice et référence.
     montants: BTreeMap<(CodeExercice, String), String>,
+    /// Répartition en cours de frappe : (compte, poste) et texte.
+    parts: BTreeMap<(String, String), String>,
+}
+
+/// Les questions d'un état, avec les montants en cours de frappe.
+fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionUi> {
+    modele(
+        questions
+            .iter()
+            .map(|q| QuestionUi {
+                compte: q.compte.as_str().into(),
+                texte: q.texte.as_str().into(),
+                choix: modele(q.choix.iter().map(|c| c.as_str().into()).collect()),
+                choisi: q.choisi.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1),
+                champs: modele(
+                    q.champs
+                        .iter()
+                        .map(|(r, m)| ChampRepartitionUi {
+                            reference: r.as_str().into(),
+                            texte: e
+                                .parts
+                                .get(&(q.compte.clone(), r.clone()))
+                                .unwrap_or(m)
+                                .as_str()
+                                .into(),
+                        })
+                        .collect(),
+                ),
+            })
+            .collect(),
+    )
+}
+
+fn repondre(e: &mut Ecran, compte: String, exploitation: bool) {
+    ecrire(
+        e,
+        Box::new(move |d, u| lecture::garder_rattachement(d, u, &compte, exploitation)),
+        |e, f, fait| match fait {
+            Ok(()) => afficher(e, f),
+            Err(message) => f
+                .global::<EtatsApi>()
+                .set_question_erreur(message.as_str().into()),
+        },
+    );
+}
+
+/// Enregistre la répartition tapée ; sa somme doit être le solde du compte.
+fn repartir(e: &mut Ecran, f: &FenetrePrincipale, compte: String) {
+    let api = f.global::<EtatsApi>();
+    api.set_question_erreur("".into());
+    let Some(c) = e.contenu.clone() else { return };
+    let Some(q) = c.questions_bilan.iter().find(|q| q.compte == compte) else {
+        return;
+    };
+    let mut parts = BTreeMap::new();
+    for (reference, enregistre) in &q.champs {
+        let tape = e
+            .parts
+            .get(&(compte.clone(), reference.clone()))
+            .unwrap_or(enregistre);
+        match lecture::lire_montant(tape) {
+            Some(Some(m)) if m.unites().unsigned_abs() <= SAISIE_MAX => {
+                parts.insert(reference.clone(), m);
+            }
+            Some(None) => {}
+            _ => {
+                api.set_question_erreur(format!("{reference} : montant illisible.").into());
+                return;
+            }
+        }
+    }
+    let somme = Montant::somme(parts.values().copied()).ok();
+    if !parts.is_empty() && somme != Some(q.a_repartir) {
+        api.set_question_erreur(
+            format!(
+                "La somme des postes doit être {} pour le compte {compte}.",
+                montant(q.a_repartir)
+            )
+            .into(),
+        );
+        return;
+    }
+    let code = c.exercice.code().clone();
+    let cle = compte.clone();
+    ecrire(
+        e,
+        Box::new(move |d, u| lecture::garder_repartition(d, u, &code, &cle, &parts)),
+        move |e, f, fait| match fait {
+            Ok(()) => {
+                e.parts.retain(|k, _| k.0 != compte);
+                afficher(e, f);
+            }
+            Err(message) => f
+                .global::<EtatsApi>()
+                .set_question_erreur(message.as_str().into()),
+        },
+    );
 }
 
 /// Ce que le fichier exporté ne contient pas, faute d'enregistrement.
@@ -252,6 +352,8 @@ fn montrer(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_bilan_anomalies(anomalies(Onglet::Bilan));
     api.set_resultat_anomalies(anomalies(Onglet::Resultat));
     api.set_flux_anomalies(anomalies(Onglet::Flux));
+    api.set_bilan_questions(questions_ui(e, &c.questions_bilan));
+    api.set_flux_questions(questions_ui(e, &c.questions_flux));
     api.set_lecture_seule(if c.peut_saisir { "" } else { SEUL }.into());
     montrer_notes(e, f);
 }
@@ -644,6 +746,7 @@ fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
     vider(e, f);
     e.brouillons.clear();
     e.montants.clear();
+    e.parts.clear();
     compter(e, f);
     api.set_exercices(ModelRc::default());
     api.set_exercice(-1);
@@ -711,6 +814,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
             ligne: None,
             brouillons: BTreeMap::new(),
             montants: BTreeMap::new(),
+            parts: BTreeMap::new(),
         });
     });
     let api = f.global::<EtatsApi>();
@@ -729,6 +833,16 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
     api.on_modifier_note(|texte| avec(|e, f| modifier_note(e, f, &texte)));
     api.on_enregistrer_note(|| avec(enregistrer_note));
     api.on_oublier(|| avec(oublier));
+    api.on_repondre(|compte, rang| avec(|e, _| repondre(e, compte.to_string(), rang == 0)));
+    api.on_champ_reparti(|compte, reference, texte| {
+        avec(|e, _| {
+            e.parts.insert(
+                (compte.to_string(), reference.to_string()),
+                texte.to_string(),
+            );
+        })
+    });
+    api.on_repartir(|compte| avec(|e, f| repartir(e, f, compte.to_string())));
     let faible = f.as_weak();
     api.on_exporter(move |format| {
         if let Some(f) = faible.upgrade() {

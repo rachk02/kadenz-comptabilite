@@ -1,14 +1,14 @@
 //! Lecture des états sur le fil de travail : soldes par exercice, calcul par
 //! `compta-etats`, saisies et notes gardées dans les paramètres du dossier.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use compta_domaine::{CodeExercice, CodeJournal, Exercice, Montant, NumeroCompte, Sens};
 use compta_editions::etats::raison;
 use compta_etats::{
-    A_SAISIR, Anomalie, Bilan, Composant, Etat, Exercices, Flux, Saisies, Soldes, Statut, Tables,
-    soldes_de,
+    A_SAISIR, Anomalie, Bilan, Composant, Etat, Exercices, Flux, Raison, Repartition, Saisies,
+    Soldes, Statut, Tables, soldes_de,
 };
 use compta_stockage::{Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, Resultat, Systeme, Utilisateur};
 use serde_json::{Map, Value};
@@ -110,6 +110,10 @@ pub(crate) struct Contenu {
     /// Messages à lire avant les trois états.
     pub communs: Vec<String>,
     pub peut_saisir: bool,
+    pub questions_bilan: Vec<Question>,
+    pub questions_flux: Vec<Question>,
+    pub notes_bilan: Vec<String>,
+    pub notes_flux: Vec<String>,
 }
 
 fn cle_flux(code: &CodeExercice) -> String {
@@ -125,6 +129,82 @@ fn objet(dossier: &Dossier, cle: &str) -> Resultat<Map<String, Value>> {
         .parametre(cle)?
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default())
+}
+
+fn cle_repartition(code: &CodeExercice) -> String {
+    format!("etats.repartition.{code}")
+}
+
+/// Réponses du dossier, pour tous les exercices.
+const CLE_RATTACHEMENTS: &str = "etats.rattachements";
+
+fn rattachements(dossier: &Dossier) -> Resultat<BTreeMap<String, bool>> {
+    Ok(objet(dossier, CLE_RATTACHEMENTS)?
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v.as_bool()?)))
+        .collect())
+}
+
+fn repartition(dossier: &Dossier, code: &CodeExercice) -> Resultat<Repartition> {
+    Ok(objet(dossier, &cle_repartition(code))?
+        .into_iter()
+        .filter_map(|(compte, v)| {
+            let parts = v
+                .as_object()?
+                .iter()
+                .filter_map(|(r, m)| Some((r.clone(), Montant::new(m.as_i64()?))))
+                .collect();
+            Some((compte, parts))
+        })
+        .collect())
+}
+
+/// Retient pour le dossier si un compte compte dans les variations d'exploitation.
+pub(crate) fn garder_rattachement(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    compte: &str,
+    exploitation: bool,
+) -> Resultat<()> {
+    let mut valeurs = objet(dossier, CLE_RATTACHEMENTS)?;
+    valeurs.insert(compte.into(), Value::from(exploitation));
+    dossier.regler_parametre(u, CLE_RATTACHEMENTS, &Value::Object(valeurs))
+}
+
+/// Retient la répartition d'un compte partagé pour l'exercice ; vide la retire.
+pub(crate) fn garder_repartition(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    compte: &str,
+    parts: &BTreeMap<String, Montant>,
+) -> Resultat<()> {
+    let cle = cle_repartition(code);
+    let mut valeurs = objet(dossier, &cle)?;
+    if parts.is_empty() {
+        valeurs.remove(compte);
+    } else {
+        let parts = parts
+            .iter()
+            .map(|(r, m)| (r.clone(), Value::from(m.unites())))
+            .collect();
+        valeurs.insert(compte.into(), Value::Object(parts));
+    }
+    dossier.regler_parametre(u, &cle, &Value::Object(valeurs))
+}
+
+/// Une question que seul l'utilisateur tranche, sous l'état concerné.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Question {
+    pub compte: String,
+    pub texte: String,
+    /// Deux réponses au choix ; vide pour une répartition.
+    pub choix: Vec<String>,
+    pub choisi: Option<usize>,
+    /// Postes d'une répartition et montants enregistrés.
+    pub champs: Vec<(String, String)>,
+    /// Solde à répartir, dans le signe des postes.
+    pub a_repartir: Montant,
 }
 
 fn saisies(dossier: &Dossier, code: &CodeExercice) -> Resultat<Saisies> {
@@ -225,7 +305,22 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         Some(c) => saisies(dossier, c)?,
         None => Saisies::new(),
     };
-    let tables = Tables::officielles()?;
+    let mut tables = Tables::avec_choix()?;
+    let reponses = rattachements(dossier)?;
+    tables.rattacher(reponses.clone());
+    let mut reparties = Repartition::new();
+    for (rang_precedent, c) in [Some(&code), avant.as_ref(), avant_avant.as_ref()]
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(c) = c {
+            let r = repartition(dossier, c)?;
+            if rang_precedent == 0 {
+                reparties.clone_from(&r);
+            }
+            tables.repartir(rang_precedent, r);
+        }
+    }
     let vides = Soldes::new();
     let n = courants.as_ref().unwrap_or(&vides);
     let bilan = tables.bilan(n, precedents.as_ref())?;
@@ -241,6 +336,93 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             .map(|_| (anterieurs.as_ref(), &saisies_avant)),
     )?;
 
+    let mut questions_bilan = Vec::new();
+    for (compte, solde) in n {
+        let postes = tables.postes_partages(compte.as_str());
+        if postes.is_empty() || *solde == Montant::ZERO {
+            continue;
+        }
+        // Les comptes partagés du modèle sont des amortissements et
+        // dépréciations : leur crédit se montre en positif.
+        let a_repartir = solde.oppose()?;
+        let saisie = reparties.get(compte.as_str());
+        questions_bilan.push(Question {
+            compte: compte.as_str().to_string(),
+            texte: format!(
+                "Compte {} : {} à répartir entre les postes {}. La source ne donne \
+                 pas la clé.",
+                compte.as_str(),
+                montant(a_repartir),
+                postes.join(", ")
+            ),
+            choix: Vec::new(),
+            choisi: None,
+            champs: postes
+                .iter()
+                .map(|p| {
+                    let m = saisie.and_then(|s| s.get(*p));
+                    (p.to_string(), m.map(|m| montant(*m)).unwrap_or_default())
+                })
+                .collect(),
+            a_repartir,
+        });
+    }
+    let mut a_demander: BTreeSet<String> = flux
+        .anomalies
+        .iter()
+        .chain(&flux.anomalies_precedent)
+        .filter(|a| a.raison == Raison::ATrancher)
+        .map(|a| a.compte.as_str().to_string())
+        .collect();
+    a_demander.extend(
+        reponses
+            .keys()
+            .filter(|c| n.keys().any(|k| k.as_str() == c.as_str()))
+            .cloned(),
+    );
+    let questions_flux = a_demander
+        .into_iter()
+        .map(|compte| Question {
+            texte: format!(
+                "Compte {compte} : la source ne dit pas s'il entre dans les variations \
+                 d'exploitation (FD à l'actif, FE au passif)."
+            ),
+            choix: vec!["Exploitation".into(), "Hors exploitation".into()],
+            choisi: reponses.get(&compte).map(|oui| usize::from(!oui)),
+            champs: Vec::new(),
+            a_repartir: Montant::ZERO,
+            compte,
+        })
+        .collect();
+
+    // Ce que le texte officiel ne dit pas et que l'état montre quand même.
+    const CHOIX: &str = "Choix du logiciel, non cité par le texte officiel";
+    let mut notes_bilan: Vec<String> = tables
+        .places_par_choix(n.keys().map(NumeroCompte::as_str))
+        .into_iter()
+        .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
+        .collect();
+    notes_bilan.extend(reparties.iter().map(|(compte, parts)| {
+        let parts: Vec<String> = parts
+            .iter()
+            .map(|(r, m)| format!("{r} {}", montant(*m)))
+            .collect();
+        format!(
+            "Répartition saisie par le dossier, compte {compte} : {}.",
+            parts.join(", ")
+        )
+    }));
+    let notes_flux: Vec<String> = reponses
+        .iter()
+        .filter(|(c, _)| n.keys().any(|k| k.as_str() == c.as_str()))
+        .map(|(compte, oui)| {
+            format!(
+                "Réponse du dossier : compte {compte} {} les variations d'exploitation.",
+                if *oui { "dans" } else { "hors de" }
+            )
+        })
+        .collect();
+
     let mut communs = Vec::new();
     if courants.is_none() {
         communs.push(format!(
@@ -250,7 +432,8 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
     if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
         communs.push(
             "Ce dossier suit le Système minimal de trésorerie : les états montrés ici sont \
-             ceux du Système normal."
+             ceux du Système normal. Le résultat propre à ce système n'est pas calculé : la \
+             formule de ses lignes D et E n'est pas élucidée."
                 .into(),
         );
     }
@@ -311,6 +494,10 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         notes,
         libelles,
         communs,
+        questions_bilan,
+        questions_flux,
+        notes_bilan,
+        notes_flux,
         peut_saisir: u.role.autorise(Droit::Parametrer),
     }))
 }
@@ -578,7 +765,52 @@ impl Contenu {
             }
             Onglet::Notes => {}
         }
+        match onglet {
+            Onglet::Bilan => {
+                textes.extend(self.clients_negatifs());
+                textes.extend(self.notes_bilan.iter().cloned());
+            }
+            Onglet::Flux => {
+                textes.extend(self.notes_flux.iter().cloned());
+                if self
+                    .flux
+                    .anomalies
+                    .iter()
+                    .any(|a| a.raison == Raison::HorsFormule)
+                {
+                    textes.push(
+                        "La formule officielle de la capacité d'autofinancement ne cite pas le \
+                         compte 83 : un écart sur ZH peut venir de là."
+                            .into(),
+                    );
+                }
+            }
+            _ => {}
+        }
         textes
+    }
+
+    /// Le modèle compte 41 sauf 419 : un client créditeur en 411 réduit BI. Le
+    /// calcul reste celui du texte, le signe est dit.
+    fn clients_negatifs(&self) -> Option<String> {
+        let p = self.bilan.actif.poste("BI")?;
+        let exercices: Vec<String> = [
+            (p.montant.unites() < 0).then(|| self.exercice.code().to_string()),
+            self.precedent
+                .as_ref()
+                .filter(|_| p.precedent.is_some_and(|m| m.unites() < 0))
+                .map(ToString::to_string),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!exercices.is_empty()).then(|| {
+            format!(
+                "Clients (BI) négatif, exercice {} : des soldes créditeurs sont en compte 41 \
+                 hors 419. Calcul inchangé.",
+                exercices.join(" et ")
+            )
+        })
     }
 
     fn pourquoi_zh_manque(&self) -> Vec<String> {
@@ -808,7 +1040,7 @@ mod essais {
         let _ = std::fs::remove_dir_all(racine);
     }
 
-    /// Dossier d'essai à deux exercices, avec un compte sans poste (2394).
+    /// Dossier d'essai à deux exercices, avec un compte sans poste (585).
     fn deux_exercices(depot: &Depot, mdp: &str) -> (Dossier, Utilisateur) {
         use compta_domaine::{Brouillard, Ligne};
 
@@ -847,7 +1079,7 @@ mod essais {
             .valider(
                 &u,
                 &[
-                    ecriture(jour(2027, 6, 1), "X-1", "2394", "521", 250_000),
+                    ecriture(jour(2027, 6, 1), "X-1", "585", "521", 250_000),
                     ecriture(jour(2028, 1, 15), "X-2", "411", "701", 400_000),
                 ],
                 &Suivi::default(),
@@ -891,7 +1123,7 @@ mod essais {
         let anomalies = avant.anomalies(Onglet::Bilan);
         let sans_poste = anomalies
             .iter()
-            .find(|a| a.compte.as_str().starts_with("2394"))
+            .find(|a| a.compte.as_str().starts_with("585"))
             .unwrap();
         assert_eq!(sans_poste.solde, Montant::new(250_000));
         assert!(

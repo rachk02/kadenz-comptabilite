@@ -111,7 +111,7 @@ fn la_fiche_d_un_total_des_flux_fait_la_somme() {
 #[test]
 fn l_export_ne_met_pas_zero_dans_une_colonne_precedente_absente() {
     let (mut d, u) = dossier("zero", 60);
-    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "2394", "521");
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "585", "521");
     let p = export::preparer(&d, &u, -1, Onglet::Bilan, jour(2027, 12, 31)).unwrap();
     let anomalies: Vec<_> = p
         .livre
