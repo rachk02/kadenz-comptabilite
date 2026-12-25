@@ -354,9 +354,9 @@ fn incertaines(note: &str, bilan: &Bilan) -> (BTreeSet<u16>, Vec<String>) {
 }
 
 /// Comptes d'un poste couvert qu'aucune ligne du tableau ne reçoit.
-fn sans_ligne(note: &str, ordres: &[u16], bilan: &Bilan) -> Vec<String> {
+fn sans_ligne(note: &str, ordres: &[u16], bilan: &Bilan) -> Vec<(&'static str, bool, String)> {
     let regles: Vec<Regle> = ordres.iter().filter_map(|&o| regle(note, o)).collect();
-    let mut postes: BTreeSet<(&str, bool)> = BTreeSet::new();
+    let mut postes: BTreeSet<(&'static str, bool)> = BTreeSet::new();
     let mut pris: BTreeSet<String> = BTreeSet::new();
     for r in &regles {
         if let Regle::Comptes {
@@ -373,7 +373,7 @@ fn sans_ligne(note: &str, ordres: &[u16], bilan: &Bilan) -> Vec<String> {
     }
     // La note 3C ne suit que les amortissements : les dépréciations n'y entrent pas.
     let retranches: &[&str] = if note == "3C" { &["28"] } else { &DEDUCTIONS };
-    let mut oublies: BTreeSet<String> = BTreeSet::new();
+    let mut oublies = Vec::new();
     for (poste, deduction) in postes {
         oublies.extend(
             composants(bilan, poste)
@@ -387,10 +387,29 @@ fn sans_ligne(note: &str, ordres: &[u16], bilan: &Bilan) -> Vec<String> {
                     };
                     voulu && !pris.contains(*c)
                 })
-                .map(str::to_string),
+                .map(|c| (poste, deduction, c.to_string())),
         );
     }
-    oublies.into_iter().collect()
+    oublies
+}
+
+/// Les postes (et leur colonne) dont une ligne dépend, par elle ou ses termes.
+fn sources(note: &str, ordre: u16, profondeur: u8) -> Vec<(&'static str, bool)> {
+    let termes: Vec<u16> = match regle(note, ordre) {
+        Some(Regle::Comptes {
+            postes, deduction, ..
+        }) => return postes.iter().map(|p| (*p, deduction)).collect(),
+        Some(Regle::Somme(s)) => s.to_vec(),
+        Some(Regle::Moins(a, m)) => m.iter().copied().chain([a]).collect(),
+        None => Vec::new(),
+    };
+    if profondeur == 0 {
+        return Vec::new();
+    }
+    termes
+        .into_iter()
+        .flat_map(|o| sources(note, o, profondeur - 1))
+        .collect()
 }
 
 /// Variation en % de N-1 à N, à une décimale ; vide sans base.
@@ -453,13 +472,18 @@ pub(crate) fn composer(
         let oublies = sans_ligne(note, &ordres, bilan);
         if !oublies.is_empty() {
             avertissements.push(format!(
-                "Comptes sans ligne dans le modèle : {}. Les totaux ne se calculent pas.",
-                oublies.join(", ")
+                "Comptes sans ligne dans le modèle : {}. Les totaux qui les concernent ne se \
+                 calculent pas.",
+                oublies
+                    .iter()
+                    .map(|o| o.2.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         let mut textes: BTreeMap<(u16, usize), String> = BTreeMap::new();
         let mut editables: BTreeSet<(u16, usize)> = BTreeSet::new();
-        let mut sources: BTreeMap<u16, String> = BTreeMap::new();
+        let mut comptes: BTreeMap<u16, String> = BTreeMap::new();
         // Les lignes de comptes d'abord, les totaux ensuite, dans leur ordre de
         // dépendance (au plus trois niveaux).
         for &(ordre, _) in &lignes {
@@ -473,7 +497,7 @@ pub(crate) fn composer(
             if let Some((_, _, lus)) = &lu
                 && !lus.is_empty()
             {
-                sources.insert(ordre, lus.join(", "));
+                comptes.insert(ordre, lus.join(", "));
             }
             for k in 0..valeurs {
                 let calcule = lu.as_ref().and_then(|(n, p, _)| match role(k) {
@@ -509,7 +533,8 @@ pub(crate) fn composer(
                     }
                     _ => continue,
                 };
-                if !oublies.is_empty() {
+                let dependances = sources(note, ordre, 3);
+                if oublies.iter().any(|o| dependances.contains(&(o.0, o.1))) {
                     continue;
                 }
                 for k in 0..valeurs {
@@ -544,7 +569,7 @@ pub(crate) fn composer(
                 .map(|&(ordre, libelle)| LigneNote {
                     libelle: libelle.to_string(),
                     total: matches!(regle(note, ordre), Some(Regle::Somme(_) | Regle::Moins(..))),
-                    source: sources.remove(&ordre).unwrap_or_default(),
+                    source: comptes.remove(&ordre).unwrap_or_default(),
                     cases: (0..valeurs)
                         .map(|k| Case {
                             texte: textes.remove(&(ordre, k)).unwrap_or_default(),
