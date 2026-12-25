@@ -112,6 +112,8 @@ fn un_echange_interrompu_ne_fait_pas_disparaitre_le_dossier() {
     // État laissé par un arrêt entre les deux renommages de `echanger`.
     let avec = |s: &str| PathBuf::from(format!("{}{s}", base.display()));
     std::fs::copy(&base, avec(".restauration")).unwrap();
+    // Le témoin, écrit avant le premier renommage.
+    std::fs::write(avec(".echange"), ".avant-restauration-20270101-000000").unwrap();
     std::fs::rename(&base, avec(".avant-restauration-20270101-000000")).unwrap();
 
     let mut relance = Session::new(racine.join("données"));

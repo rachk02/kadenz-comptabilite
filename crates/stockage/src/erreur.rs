@@ -5,6 +5,7 @@ use std::fmt;
 use compta_domaine::Rupture;
 use compta_domaine::chaine::MotifRupture;
 use compta_domaine::message::MessageCompose;
+use rusqlite::ErrorCode;
 
 use crate::droits::Droit;
 
@@ -36,6 +37,8 @@ pub enum Erreur {
     Annule,
 }
 
+const DISQUE_PLEIN: &str = "Le disque est plein : libérez de la place, puis recommencez.";
+
 pub type Resultat<T> = Result<T, Erreur>;
 
 pub(crate) fn refus(modele: &'static str, valeurs: &[&dyn fmt::Display]) -> Erreur {
@@ -46,8 +49,31 @@ impl Erreur {
     pub fn message(&self) -> MessageCompose {
         let m = |modele| MessageCompose::new(modele, &[]);
         match self {
-            Erreur::Sqlite(e) => MessageCompose::new("Erreur de base de données : {}.", &[e]),
-            Erreur::Io(e) => MessageCompose::new("Erreur de fichier : {}.", &[e]),
+            Erreur::Sqlite(e) => match e.sqlite_error_code() {
+                Some(ErrorCode::DiskFull) => m(DISQUE_PLEIN),
+                Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => m(
+                    "Le dossier est utilisé par un autre programme : fermez-le, puis recommencez.",
+                ),
+                Some(ErrorCode::CannotOpen) => m(
+                    "Le fichier ne s'ouvre pas : vérifiez qu'aucun autre programme ne le tient et que son emplacement est accessible.",
+                ),
+                Some(ErrorCode::ReadOnly | ErrorCode::PermissionDenied) => {
+                    m("Écriture refusée par Windows : vérifiez les droits sur le fichier.")
+                }
+                Some(ErrorCode::DatabaseCorrupt) => {
+                    m("La base est endommagée : restaurez une sauvegarde.")
+                }
+                _ => MessageCompose::new("Erreur de base de données : {}.", &[e]),
+            },
+            Erreur::Io(e) => match (e.kind(), e.raw_os_error()) {
+                (std::io::ErrorKind::StorageFull, _) => m(DISQUE_PLEIN),
+                // Partage ou verrou Windows : ERROR_SHARING_VIOLATION et
+                // ERROR_LOCK_VIOLATION.
+                (_, Some(32 | 33)) if cfg!(windows) => m(
+                    "Un fichier est utilisé par un autre programme : fermez-le, puis recommencez.",
+                ),
+                _ => MessageCompose::new("Erreur de fichier : {}.", &[e]),
+            },
             Erreur::Domaine(e) => e.message(),
             Erreur::Refus(message) => message.clone(),
             Erreur::VersionSchemaInconnue { base, application } => MessageCompose::new(

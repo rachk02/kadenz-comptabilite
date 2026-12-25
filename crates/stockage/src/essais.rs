@@ -29,6 +29,27 @@ pub(crate) fn coupure_armee() -> bool {
     ARMEE.load(Ordering::Relaxed)
 }
 
+thread_local! {
+    /// Disque plein simulé : pages permises à la cible d'une copie.
+    static PAGES_MAX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+thread_local! {
+    /// Date du poste simulée pour le nom d'une sauvegarde.
+    static DATE_FAUSSE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn date_fausse() -> Option<&'static str> {
+    DATE_FAUSSE.get()
+}
+
+pub(crate) fn limiter(cible: &Connection) {
+    let pages = PAGES_MAX.get();
+    if pages > 0 {
+        cible.pragma_update(None, "max_page_count", pages).unwrap();
+    }
+}
+
 /// Racine d'essai au chemin accentué, effacée à la fin.
 struct Racine(PathBuf);
 
@@ -1050,6 +1071,8 @@ fn mesures() {
                 .max()
                 .unwrap_or_default();
             println!("{nom} : {pire:?}");
+            // Bornes larges : environ dix fois le relevé à 200 000 lignes.
+            assert!(pire.as_secs() < 20, "{nom} : {pire:?}");
         };
         mesurer("balance entière", &|| {
             d.balance(&admin, &Filtre::default()).unwrap();
@@ -1088,6 +1111,7 @@ fn mesures() {
             tete.rang,
             debut.elapsed()
         );
+        assert!(debut.elapsed().as_secs() < 60);
         let piece = d.ecritures_apres(&admin, 0, 1).unwrap().remove(0);
         let saisie = |date| Brouillard {
             journal: "VT".into(),
@@ -1104,6 +1128,24 @@ fn mesures() {
                 .unwrap();
             println!("{nom} : {:?}", debut.elapsed());
         }
+        d.regler_sauvegarde(&admin, &racine.0.join("Sauvegardes"), MDP_SAUVEGARDE)
+            .unwrap();
+        let debut = Instant::now();
+        let copie = d.sauvegarder(&admin, &Suivi::default()).unwrap();
+        let taille = fs::metadata(&copie).unwrap().len() / (1 << 20);
+        println!("sauvegarde ({taille} Mo) : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 60);
+        d.fermer().unwrap();
+        let debut = Instant::now();
+        depot
+            .restaurer(&copie, MDP_SAUVEGARDE, None, &Suivi::default())
+            .unwrap();
+        println!("restauration : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 60);
+        let debut = Instant::now();
+        depot.ouvrir(&identifiant).unwrap();
+        println!("ouverture : {:?}", debut.elapsed());
+        assert!(debut.elapsed().as_secs() < 5);
         println!("mémoire de pointe : {} Mo", memoire_de_pointe() / (1 << 20));
     }
 }
@@ -1140,9 +1182,11 @@ mod relecture_cloture_a;
 mod relecture_cloture_b;
 mod relecture_suivi;
 
+mod relecture2;
 mod relecture_livres_a;
 mod relecture_livres_b;
 mod relecture_tva_a;
 mod relecture_tva_b;
+mod robustesse;
 mod tiers;
 mod tva;
