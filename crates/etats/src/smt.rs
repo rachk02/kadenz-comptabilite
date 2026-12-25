@@ -316,6 +316,27 @@ fn ventilation_valide(
     Ok(somme == total && contre.unites().unsigned_abs() <= frais.unites().unsigned_abs())
 }
 
+/// Entrée (positive) ou sortie (négative) de trésorerie d'une écriture ; `None`
+/// sans mouvement d'ensemble (à-nouveaux, virement, écriture hors trésorerie) :
+/// rien à ventiler.
+pub fn mouvement_tresorerie(e: &EcritureValidee) -> Result<Option<Montant>, ErreurEtat> {
+    if e.donnees().journal.as_str() == A_NOUVEAUX {
+        return Ok(None);
+    }
+    Ok(mouvement(&Table::lire()?, e)?.map(|m| m.total))
+}
+
+/// La règle que [`calculer`] applique avant de retenir une ventilation saisie.
+pub fn ventilation_acceptee(
+    e: &EcritureValidee,
+    parts: &[(Rubrique, Montant)],
+) -> Result<bool, ErreurEtat> {
+    match mouvement_tresorerie(e)? {
+        Some(total) => ventilation_valide(parts, total, e),
+        None => Ok(false),
+    }
+}
+
 /// Le côté des contreparties dit recette ou dépense : une correction en
 /// négatif reste du même côté, avec un montant négatif.
 fn cote_recette(table: &Table, e: &EcritureValidee) -> bool {

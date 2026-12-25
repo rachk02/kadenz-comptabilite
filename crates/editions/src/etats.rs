@@ -6,6 +6,7 @@
 //! absente reste vide, jamais zéro.
 
 use compta_domaine::Montant;
+use compta_etats::smt::{Case, JournalSmt, LigneSmt, Motif, NoteSmt, Smt};
 use compta_etats::{A_SAISIR, Anomalie, Bilan, Etat, Flux, Poste, Raison};
 
 use crate::{Colonne, Corps, Genre, Livre, Rangee, Valeur};
@@ -266,5 +267,175 @@ pub fn notes<'a>(
         l.rangees
             .extend(n.texte.lines().map(|p| intertitre(largeur, p)));
     }
+    l
+}
+
+/// Une case du Système minimal : un montant non calculé le dit, jamais zéro.
+fn case(c: &Case) -> Valeur {
+    match c {
+        Ok(m) => montant(Some(*m)),
+        Err(Motif::SansExercicePrecedent) => Valeur::Vide,
+        Err(Motif::ASaisir) => texte("À saisir"),
+        Err(_) => texte("Non calculé"),
+    }
+}
+
+fn colonnes_smt(libelle: &'static str) -> Vec<Colonne> {
+    vec![
+        colonne("Réf", Genre::Texte, 0.0),
+        colonne(libelle, Genre::Texte, 1.0),
+        colonne("Note", Genre::Texte, 0.0),
+        colonne("Exercice N", Genre::Montant, 0.0),
+        colonne("Exercice N-1", Genre::Montant, 0.0),
+    ]
+}
+
+fn ligne_smt(l: &LigneSmt) -> Rangee {
+    detail(vec![
+        Valeur::Vide,
+        texte(&l.libelle),
+        texte(&l.note),
+        case(&l.montant),
+        case(&l.precedent),
+    ])
+}
+
+/// Bilan du Système minimal de trésorerie.
+pub fn smt_bilan(debut: chrono::NaiveDate, smt: &Smt, signales: &[Signalement]) -> Livre {
+    let mut l = livre("Bilan SMT", debut, colonnes_smt("Libellé"));
+    l.rangees.push(intertitre(5, "ACTIF"));
+    l.rangees.extend(smt.actif.iter().map(ligne_smt));
+    let (n, n1) = smt
+        .total_actif
+        .map_or((None, None), |(n, n1)| (Some(n), n1));
+    l.rangees.push(detail(vec![
+        Valeur::Vide,
+        texte("Total actif"),
+        Valeur::Vide,
+        n.map_or_else(|| texte("Non calculé"), |m| montant(Some(m))),
+        montant(n1),
+    ]));
+    l.rangees.push(intertitre(5, "PASSIF"));
+    l.rangees.extend(smt.passif.iter().map(ligne_smt));
+    l.rangees.push(detail(vec![
+        Valeur::Vide,
+        texte("Total passif"),
+        Valeur::Vide,
+        texte("Non calculé"),
+        Valeur::Vide,
+    ]));
+    annexer(&mut l.rangees, 5, 3, signales);
+    l
+}
+
+pub fn smt_resultat(debut: chrono::NaiveDate, smt: &Smt, signales: &[Signalement]) -> Livre {
+    let mut l = livre("Compte de résultat SMT", debut, colonnes_smt("Rubriques"));
+    l.rangees.extend(smt.resultat.iter().map(ligne_smt));
+    annexer(&mut l.rangees, 5, 3, signales);
+    l
+}
+
+/// Colonnes de ventilation de la note 4 : les neuf imprimées (p. 1086), puis celle
+/// que le logiciel ajoute, comme le NB de la page le permet.
+pub const VENTILATIONS_SMT: [&str; 10] = [
+    "Ventes",
+    "Autres recettes",
+    "Matériel et mobilier",
+    "Achats marchandises",
+    "Achats matières et fournitures",
+    "Loyers",
+    "Salaires",
+    "Impôts et taxes",
+    "Autres dépenses",
+    "Hors résultat (exploitant, emprunt, immobilisation)",
+];
+
+/// Journal de trésorerie d'un compte et d'un mois : seules les colonnes de
+/// ventilation qui portent un montant sont imprimées.
+pub fn smt_journal(
+    debut: chrono::NaiveDate,
+    titre: &str,
+    journal: &JournalSmt,
+    signales: &[Signalement],
+) -> Livre {
+    let servies: Vec<u8> = (1..=10)
+        .filter(|c| {
+            journal
+                .lignes
+                .iter()
+                .any(|l| l.ventilation.iter().any(|v| v.0 == *c))
+        })
+        .collect();
+    let mut colonnes = vec![
+        colonne("Date", Genre::Date, 0.0),
+        colonne("Libellé", Genre::Texte, 1.0),
+        colonne("Recettes", Genre::Montant, 0.0),
+        colonne("Dépenses", Genre::Montant, 0.0),
+        colonne("Solde", Genre::Montant, 0.0),
+    ];
+    colonnes.extend(servies.iter().map(|c| {
+        let titre = VENTILATIONS_SMT[usize::from(*c) - 1];
+        colonne(titre, Genre::Montant, 0.0)
+    }));
+    let largeur = colonnes.len();
+    let mut l = livre(titre, debut, colonnes);
+    l.paysage = true;
+    let solde = |libelle: &str, m: Montant| {
+        let mut cellules = vec![Valeur::Vide; largeur];
+        cellules[1] = texte(libelle);
+        cellules[4] = montant(Some(m));
+        detail(cellules)
+    };
+    l.rangees.push(solde("Report à nouveau", journal.report));
+    for e in &journal.lignes {
+        let mut cellules = vec![
+            Valeur::Date(e.date),
+            texte(&e.libelle),
+            montant(Some(e.recette).filter(|m| *m != Montant::ZERO)),
+            montant(Some(e.depense).filter(|m| *m != Montant::ZERO)),
+            montant(Some(e.solde)),
+        ];
+        cellules.extend(
+            servies
+                .iter()
+                .map(|c| montant(e.ventilation.iter().find(|v| v.0 == *c).map(|v| v.1))),
+        );
+        l.rangees.push(detail(cellules));
+    }
+    l.rangees
+        .push(solde("Solde à reporter", journal.solde_a_reporter));
+    annexer(&mut l.rangees, largeur, 2, signales);
+    l
+}
+
+/// Notes du Système minimal : les textes imprimés du modèle, les totaux des
+/// comptes et ce que le dossier a écrit.
+pub fn smt_notes<'a>(
+    debut: chrono::NaiveDate,
+    notes: impl IntoIterator<Item = (&'a NoteSmt, &'a str)>,
+    signales: &[Signalement],
+) -> Livre {
+    let mut l = livre("Notes SMT", debut, colonnes_smt("Libellé"));
+    for (n, saisi) in notes {
+        l.rangees.push(intertitre(5, &n.titre));
+        l.rangees.extend(n.textes.iter().map(|t| intertitre(5, t)));
+        l.rangees.extend(
+            n.colonnes
+                .iter()
+                .map(|c| intertitre(5, &format!("Colonnes : {}", c.join(" ; ")))),
+        );
+        l.rangees.extend(n.lignes.iter().map(|ligne| {
+            let mut r = ligne_smt(ligne);
+            if let Corps::Detail(cellules) = &mut r.corps
+                && ligne.precedent == Err(Motif::ASaisir)
+            {
+                cellules[4] = Valeur::Vide;
+            }
+            r
+        }));
+        l.rangees.extend(n.mention.iter().map(|m| intertitre(5, m)));
+        l.rangees.extend(saisi.lines().map(|p| intertitre(5, p)));
+    }
+    annexer(&mut l.rangees, 5, 3, signales);
     l
 }
