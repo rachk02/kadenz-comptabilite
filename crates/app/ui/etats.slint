@@ -684,12 +684,16 @@ component Fiche inherits FicheLaterale {
 component Notes inherits HorizontalLayout {
     spacing: 16px;
 
+    // « Sans objet » : ni champ vide ni « Enregistrer ». Un texte gardé ou une
+    // saisie pas enregistrée les ramène : rien ne se perd sans le voir.
+    property <bool> a-saisir: !EtatsApi.note-sans-objet || EtatsApi.note-modifiee || EtatsApi.note-texte != "";
+
     VerticalLayout {
         width: 260px;
 
         ListView {
             for n[idx] in EtatsApi.notes: Rectangle {
-                height: 44px;
+                height: 62px;
                 border-radius: Theme.rayon;
                 background: idx == EtatsApi.note-choisie ? Theme.accent-survol : zone.has-hover ? Theme.fond-lateral : transparent;
                 animate background { duration: Affichage.duree / 2; }
@@ -716,6 +720,9 @@ component Notes inherits HorizontalLayout {
                         horizontal-alignment: Theme.debut;
                         text: n.numero + "  " + n.titre;
                         color: Theme.texte;
+                        // Deux lignes au plus, la dernière abrégée.
+                        max-height: 38px;
+                        wrap: word-wrap;
                         overflow: elide;
                     }
 
@@ -843,7 +850,11 @@ component Notes inherits HorizontalLayout {
             }
         }
 
-        ZoneTexte {
+        if !root.a-saisir: Rectangle {
+            vertical-stretch: 1;
+        }
+
+        if root.a-saisir: ZoneTexte {
             vertical-stretch: 1;
             // Sous un tableau, le commentaire laisse la place aux lignes.
             max-height: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet ? 72px : 4000px;
@@ -858,7 +869,7 @@ component Notes inherits HorizontalLayout {
             text: EtatsApi.note-message;
         }
 
-        HorizontalLayout {
+        if root.a-saisir || EtatsApi.lecture-seule != "": HorizontalLayout {
             spacing: 12px;
 
             Secondaire {
@@ -867,7 +878,7 @@ component Notes inherits HorizontalLayout {
                 text: EtatsApi.lecture-seule != "" ? EtatsApi.lecture-seule : EtatsApi.note-modifiee ? @tr("Modifications non enregistrées.") : "";
             }
 
-            Bouton {
+            if root.a-saisir: Bouton {
                 text: @tr("Enregistrer");
                 enabled: EtatsApi.note-modifiee && EtatsApi.lecture-seule == "";
                 clicked => {
