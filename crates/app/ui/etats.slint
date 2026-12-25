@@ -849,10 +849,13 @@ component Notes inherits HorizontalLayout {
                     // Sans libellé fixe (liste des filiales), la première case en tient lieu.
                     property <bool> libre: t.lignes.length > 0 && t.lignes[0].libelle == "";
 
-                    spacing: 10px;
-
-                    for b in ceil((t.colonnes.length - 1) / grille.par-bloc): VerticalLayout {
+                    // Un nombre fixe : un modèle calculé sur la largeur reconstruit toutes
+                    // les cases au moindre remaniement, et la frappe perd sa case. Le modèle
+                    // officiel le plus large a 14 colonnes après le libellé.
+                    for b in 14: VerticalLayout {
+                      if b * grille.par-bloc < t.colonnes.length - 1: VerticalLayout {
                         spacing: 2px;
+                        padding-bottom: 10px;
 
                         HorizontalLayout {
                             alignment: start;
@@ -936,6 +939,7 @@ component Notes inherits HorizontalLayout {
                                 }
                             }
                         }
+                      }
                     }
                 }
 
