@@ -227,6 +227,14 @@ impl Tables {
         Ok(tables)
     }
 
+    /// Le poste que le numéro détaillé d'un compte partagé propose.
+    pub fn poste_propose(&self, compte: &str) -> Option<&str> {
+        match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
+            Place::Partage(postes, ..) => self.designe(compte, &postes),
+            _ => None,
+        }
+    }
+
     /// Les comptes mouvementés placés par un choix du logiciel : (compte, poste).
     pub fn places_par_choix<'a>(
         &self,
@@ -237,7 +245,9 @@ impl Tables {
                 self.choix
                     .iter()
                     .find(|r| r.comptes.prend(compte, 1).is_some())
-                    .map(|r| (compte, r.reference.as_str()))
+                    .map(|r| r.reference.as_str())
+                    .or_else(|| self.poste_propose(compte))
+                    .map(|r| (compte, r))
             })
             .collect()
     }
@@ -245,9 +255,7 @@ impl Tables {
     /// Les postes entre lesquels un compte se répartit ; vide s'il ne se partage pas.
     pub fn postes_partages(&self, compte: &str) -> Vec<&str> {
         match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
-            Place::Partage(postes, ..) if self.designe(compte, &postes).is_none() => {
-                postes.into_iter().collect()
-            }
+            Place::Partage(postes, ..) => postes.into_iter().collect(),
             _ => Vec::new(),
         }
     }

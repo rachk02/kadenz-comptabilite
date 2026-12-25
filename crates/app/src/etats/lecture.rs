@@ -408,22 +408,32 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         // dépréciations : leur crédit se montre en positif.
         let a_repartir = solde.oppose()?;
         let saisie = reparties.get(compte.as_str());
+        let propose = tables.poste_propose(compte.as_str());
         questions_bilan.push(Question {
             compte: compte.as_str().to_string(),
             texte: format!(
                 "Compte {} : {} à répartir entre les postes {}. La source ne donne \
-                 pas la clé.",
+                 pas la clé.{}",
                 compte.as_str(),
                 montant(a_repartir),
-                postes.join(", ")
+                postes.join(", "),
+                match (saisie, propose) {
+                    (None, Some(p)) => format!(
+                        " Proposé d'après son numéro : {p}. Confirmez avec « Répartir » ou changez."
+                    ),
+                    _ => String::new(),
+                }
             ),
             choix: Vec::new(),
             choisi: None,
             champs: postes
                 .iter()
                 .map(|p| {
-                    let m = saisie.and_then(|s| s.get(*p));
-                    (p.to_string(), m.map(|m| montant(*m)).unwrap_or_default())
+                    let m = match saisie {
+                        Some(s) => s.get(*p).copied(),
+                        None => (propose == Some(*p)).then_some(a_repartir),
+                    };
+                    (p.to_string(), m.map(montant).unwrap_or_default())
                 })
                 .collect(),
             a_repartir,
@@ -493,6 +503,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
                 .into_iter(),
         )
         .into_iter()
+        .filter(|(compte, _)| !reparties.contains_key(*compte))
         .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
         .collect();
     notes_bilan.extend(reparties.iter().map(|(compte, parts)| {
