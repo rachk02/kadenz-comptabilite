@@ -1324,7 +1324,7 @@ mod essais {
         let (mut d, u) = deux_exercices(&depot, "Mot-de-passe d'essai é1");
         let code = CodeExercice::nouveau("2028").unwrap();
         let parts = BTreeMap::from([("AE".to_string(), Montant::new(40))]);
-        let cases = BTreeMap::from([("12.0".to_string(), "Filiale n° 1 é".to_string())]);
+        let cases = BTreeMap::from([("101.0".to_string(), "Filiale n° 1 é".to_string())]);
         garder_rattachement(&mut d, &u, "4582", false).unwrap();
         garder_repartition(&mut d, &u, &code, "2818", &parts).unwrap();
         garder_cases(&mut d, &u, &code, "4", &cases).unwrap();
@@ -1340,7 +1340,7 @@ mod essais {
                 .iter()
                 .flat_map(|t| &t.lignes)
                 .flat_map(|l| &l.cases)
-                .any(|k| k.cle == "12.0" && k.texte == "Filiale n° 1 é")
+                .any(|k| k.cle == "101.0" && k.texte == "Filiale n° 1 é")
         );
         // Sans compte 2818 au solde, la répartition enregistrée se dit non appliquée.
         assert!(

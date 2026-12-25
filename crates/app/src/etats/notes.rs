@@ -336,7 +336,7 @@ fn incertaines(note: &str, bilan: &Bilan) -> (BTreeSet<u16>, Vec<String>) {
         }
     }
     if note == "8" {
-        for (ordre, prefixes) in [(9, &["186", "187"][..]), (10, &["188"])] {
+        for prefixes in [&["186", "187"][..], &["188"]] {
             if bilan
                 .anomalies
                 .iter()
