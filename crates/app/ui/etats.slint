@@ -693,7 +693,8 @@ component Notes inherits HorizontalLayout {
 
         ListView {
             for n[idx] in EtatsApi.notes: Rectangle {
-                height: 62px;
+                // Le titre entier : la ligne grandit avec lui.
+                height: max(62px, bloc.preferred-height + 12px);
                 border-radius: Theme.rayon;
                 background: idx == EtatsApi.note-choisie ? Theme.accent-survol : zone.has-hover ? Theme.fond-lateral : transparent;
                 animate background { duration: Affichage.duree / 2; }
@@ -711,7 +712,7 @@ component Notes inherits HorizontalLayout {
                     }
                 }
 
-                VerticalLayout {
+                bloc := VerticalLayout {
                     padding-left: 10px;
                     padding-right: 14px;
                     alignment: center;
@@ -720,10 +721,7 @@ component Notes inherits HorizontalLayout {
                         horizontal-alignment: Theme.debut;
                         text: n.numero + "  " + n.titre;
                         color: Theme.texte;
-                        // Deux lignes au plus, la dernière abrégée.
-                        max-height: 38px;
                         wrap: word-wrap;
-                        overflow: elide;
                     }
 
                     if n.brouillon || n.saisie || n.sans-objet: Text {
