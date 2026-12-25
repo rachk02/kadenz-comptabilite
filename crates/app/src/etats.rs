@@ -1,8 +1,618 @@
-//! Écran en cours de construction.
+//! Écran « États financiers ». La base n'est lue et écrite que par le fil de travail
+//! ([`Lecteur`]) ; le fil de l'interface reçoit un contenu calculé et jette toute
+//! réponse d'un choix abandonné.
 
+mod export;
+mod lecture;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use crate::FenetrePrincipale;
-use crate::session::Ordre;
+use compta_domaine::{CodeExercice, Montant, NumeroCompte, Sens};
+use compta_stockage::{Dossier, Resultat, Utilisateur};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
-pub(crate) fn installer(_fenetre: &FenetrePrincipale, _envoi: Sender<Ordre>) {}
+use crate::session::{Lecteur, Ordre};
+use crate::{CompteEtatUi, EtatsApi, FenetrePrincipale, LigneEtatUi, MouvementUi, NoteUi};
+use lecture::{Contenu, Detail, Ligne, Note, Onglet, consulter, montant};
+
+const PANNE: &str = "La lecture s'est arrêtée sur une erreur inattendue.";
+const FERME: &str = "Le dossier n'est plus ouvert.";
+const SEUL: &str = "Votre rôle permet de lire, pas de modifier.";
+
+struct Ecran {
+    fenetre: Weak<FenetrePrincipale>,
+    lecteur: Lecteur,
+    /// Numéro de la dernière lecture demandée.
+    generation: u64,
+    detail_generation: u64,
+    contenu: Option<Rc<Contenu>>,
+    lignes: [Vec<Ligne>; 3],
+    notes: Vec<Note>,
+    /// Ligne dont la fiche est ouverte.
+    ligne: Option<Ligne>,
+    /// Textes de notes tapés et pas encore enregistrés, par exercice et numéro.
+    brouillons: BTreeMap<(CodeExercice, &'static str), String>,
+}
+
+thread_local! {
+    static ECRAN: RefCell<Option<Ecran>> = const { RefCell::new(None) };
+}
+
+fn avec(action: impl FnOnce(&mut Ecran, &FenetrePrincipale)) {
+    ECRAN.with(|e| {
+        if let Ok(mut e) = e.try_borrow_mut()
+            && let Some(e) = e.as_mut()
+            && let Some(f) = e.fenetre.upgrade()
+        {
+            action(e, &f);
+        }
+    });
+}
+
+fn textes(valeurs: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(
+        valeurs
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn modele<T: Clone + 'static>(valeurs: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(valeurs))
+}
+
+fn lignes_ui(lignes: &[Ligne]) -> ModelRc<LigneEtatUi> {
+    modele(
+        lignes
+            .iter()
+            .map(|l| LigneEtatUi {
+                cellules: textes(l.cellules.iter().cloned()),
+                fort: l.fort,
+                ouvrable: l.ouvrable,
+            })
+            .collect(),
+    )
+}
+
+/// Envoie la lecture de l'exercice choisi.
+fn afficher(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    e.generation += 1;
+    let generation = e.generation;
+    let choix = api.get_exercice();
+    // Autre exercice : rien des anciens chiffres ne reste à l'écran.
+    if e.contenu
+        .as_ref()
+        .is_some_and(|c| i32::try_from(c.rang).ok() != Some(choix))
+    {
+        vider(e, f);
+    }
+    api.set_occupe(true);
+    api.set_erreur("".into());
+    api.set_export_message("".into());
+    let fenetre = e.fenetre.clone();
+    e.lecteur.lire(Box::new(move |ouvert| {
+        let lu = ouvert.map(|(dossier, u)| {
+            catch_unwind(AssertUnwindSafe(|| {
+                consulter(dossier, u, choix).map_err(|e| e.to_string())
+            }))
+            .unwrap_or_else(|_| Err(PANNE.into()))
+        });
+        let Some(lu) = lu else { return };
+        let _ = fenetre.upgrade_in_event_loop(move |_| {
+            avec(|e, f| recevoir(e, f, generation, lu));
+        });
+    }));
+}
+
+fn recevoir(
+    e: &mut Ecran,
+    f: &FenetrePrincipale,
+    generation: u64,
+    lu: Result<Option<Contenu>, String>,
+) {
+    if e.generation != generation {
+        return;
+    }
+    let api = f.global::<EtatsApi>();
+    api.set_occupe(false);
+    match lu {
+        Ok(Some(c)) => {
+            e.lignes = [Onglet::Bilan, Onglet::Resultat, Onglet::Flux].map(|o| c.lignes(o));
+            api.set_exercices(textes(c.exercices.iter().cloned()));
+            api.set_exercice(i32::try_from(c.rang).unwrap_or(0));
+            api.set_code(c.exercice.code().to_string().into());
+            api.set_precedent(
+                c.precedent
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default()
+                    .into(),
+            );
+            e.contenu = Some(Rc::new(c));
+            montrer(e, f);
+        }
+        Ok(None) => vider(e, f),
+        Err(message) => {
+            vider(e, f);
+            api.set_erreur(message.into());
+        }
+    }
+}
+
+/// Recopie le contenu lu à l'écran.
+fn montrer(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    api.set_bilan_lignes(lignes_ui(&e.lignes[0]));
+    api.set_resultat_lignes(lignes_ui(&e.lignes[1]));
+    api.set_flux_lignes(lignes_ui(&e.lignes[2]));
+    let alertes = |o| textes(c.controles(o));
+    api.set_bilan_alertes(alertes(Onglet::Bilan));
+    api.set_resultat_alertes(alertes(Onglet::Resultat));
+    api.set_flux_alertes(alertes(Onglet::Flux));
+    let anomalies = |o| {
+        modele(
+            c.anomalies(o)
+                .iter()
+                .map(|a| {
+                    let precedent = c.precedent.is_some() && a.solde_precedent != Montant::ZERO;
+                    CompteEtatUi {
+                        compte: a.compte.as_str().into(),
+                        libelle: c.libelle(a.compte.as_str()).into(),
+                        montant: montant(a.solde).into(),
+                        precedent: if precedent {
+                            montant(a.solde_precedent).into()
+                        } else {
+                            "".into()
+                        },
+                        raison: c.raison(a).into(),
+                        avant: precedent && a.solde == Montant::ZERO,
+                    }
+                })
+                .collect(),
+        )
+    };
+    api.set_bilan_anomalies(anomalies(Onglet::Bilan));
+    api.set_resultat_anomalies(anomalies(Onglet::Resultat));
+    api.set_flux_anomalies(anomalies(Onglet::Flux));
+    api.set_lecture_seule(if c.peut_saisir { "" } else { SEUL }.into());
+    montrer_notes(e, f);
+}
+
+fn montrer_notes(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let code = c.exercice.code().clone();
+    api.set_notes(modele(
+        e.notes
+            .iter()
+            .map(|n| NoteUi {
+                numero: n.numero.into(),
+                titre: n.titre.into(),
+                saisie: c.notes.contains_key(n.numero),
+                brouillon: e.brouillons.contains_key(&(code.clone(), n.numero)),
+            })
+            .collect(),
+    ));
+    choisir_note(e, f, api.get_note_choisie());
+}
+
+fn choisir_note(e: &mut Ecran, f: &FenetrePrincipale, rang: i32) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let Some(note) = usize::try_from(rang).ok().and_then(|r| e.notes.get(r)) else {
+        return;
+    };
+    api.set_note_choisie(rang);
+    api.set_note_titre(format!("Note {} : {}", note.numero, note.titre).into());
+    api.set_note_page(note.page.into());
+    api.set_note_citations(textes(c.citations(note.numero, &e.notes)));
+    let enregistre = c.notes.get(note.numero).cloned().unwrap_or_default();
+    let brouillon = e.brouillons.get(&(c.exercice.code().clone(), note.numero));
+    api.set_note_modifiee(brouillon.is_some());
+    api.set_note_texte(brouillon.cloned().unwrap_or(enregistre).into());
+    api.set_note_message("".into());
+}
+
+/// Le texte tapé reste, enregistré ou non.
+fn modifier_note(e: &mut Ecran, f: &FenetrePrincipale, texte: &str) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let rang = usize::try_from(api.get_note_choisie()).unwrap_or(usize::MAX);
+    let Some(note) = e.notes.get(rang) else {
+        return;
+    };
+    let cle = (c.exercice.code().clone(), note.numero);
+    let modifiee = c.notes.get(note.numero).map_or("", String::as_str) != texte;
+    if modifiee {
+        e.brouillons.insert(cle, texte.into());
+    } else {
+        e.brouillons.remove(&cle);
+    }
+    api.set_note_modifiee(modifiee);
+    api.set_note_message("".into());
+    let ui = api.get_notes();
+    if let Some(mut n) = ui.row_data(rang) {
+        n.brouillon = modifiee;
+        ui.set_row_data(rang, n);
+    }
+}
+
+type Modification = Box<dyn FnOnce(&mut Dossier, &Utilisateur) -> Resultat<()> + Send>;
+
+/// Écrit sur le fil de travail puis rend la main à `suite` sur celui de l'interface.
+fn ecrire(
+    e: &Ecran,
+    modification: Modification,
+    suite: impl FnOnce(&mut Ecran, &FenetrePrincipale, Result<(), String>) + Send + 'static,
+) {
+    let fenetre = e.fenetre.clone();
+    e.lecteur.ecrire(Box::new(move |ouvert| {
+        let fait = match ouvert {
+            Some((dossier, u)) => modification(dossier, u).map_err(|e| e.to_string()),
+            None => Err(FERME.into()),
+        };
+        let _ = fenetre.upgrade_in_event_loop(move |_| {
+            avec(|e, f| suite(e, f, fait));
+        });
+    }));
+}
+
+fn enregistrer_note(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let rang = usize::try_from(api.get_note_choisie()).unwrap_or(usize::MAX);
+    let Some(numero) = e.notes.get(rang).map(|n| n.numero) else {
+        return;
+    };
+    let code = c.exercice.code().clone();
+    let Some(texte) = e.brouillons.get(&(code.clone(), numero)).cloned() else {
+        return;
+    };
+    let (cle, garde) = ((code.clone(), numero), texte.clone());
+    ecrire(
+        e,
+        Box::new(move |d, u| lecture::garder_note(d, u, &code, numero, &garde)),
+        move |e, f, fait| match fait {
+            Ok(()) => {
+                // Retapé entre-temps : le nouveau texte reste à enregistrer.
+                if e.brouillons.get(&cle) == Some(&texte) {
+                    e.brouillons.remove(&cle);
+                }
+                afficher(e, f);
+            }
+            Err(message) => f.global::<EtatsApi>().set_note_message(message.into()),
+        },
+    );
+}
+
+fn fermer_fiche(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    e.detail_generation += 1;
+    e.ligne = None;
+    api.set_fiche_ouverte(false);
+    api.set_fiche_rang(-1);
+}
+
+/// La fiche d'une ligne : ses comptes, ou sa saisie.
+fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let Some(ligne) = usize::try_from(onglet)
+        .ok()
+        .and_then(|o| e.lignes.get(o))
+        .and_then(|l| l.get(usize::try_from(rang).ok()?))
+        .filter(|l| l.ouvrable)
+        .cloned()
+    else {
+        return;
+    };
+    let flux = Onglet::depuis(onglet) == Onglet::Flux;
+    let a_saisir = flux && compta_etats::A_SAISIR.contains(&ligne.reference.as_str());
+    let mut infos = Vec::new();
+    if a_saisir {
+        infos.push(
+            "Montant saisi, non calculé. Un décaissement se tape avec le signe moins. \
+             Champ vidé : la ligne redevient à saisir."
+                .to_string(),
+        );
+        api.set_saisie_texte(
+            c.saisies
+                .get(&ligne.reference)
+                .map(|m| montant(*m))
+                .unwrap_or_default()
+                .into(),
+        );
+        api.set_saisie_erreur("".into());
+    } else {
+        if flux {
+            infos.push("Part de chaque compte dans le flux (variation ou résultat).".into());
+        }
+        if ligne.statut != compta_etats::Statut::Lu {
+            infos.push(
+                "Rattachement des comptes déduit ou incertain dans la source : à faire relire \
+                 par un comptable."
+                    .into(),
+            );
+        }
+    }
+    api.set_fiche_a_saisir(a_saisir);
+    api.set_fiche_titre(ligne.titre.as_str().into());
+    api.set_fiche_infos(textes(infos));
+    api.set_fiche_comptes(modele(
+        ligne
+            .composants
+            .iter()
+            .map(|p| CompteEtatUi {
+                compte: p.compte.as_str().into(),
+                libelle: c.libelle(p.compte.as_str()).into(),
+                montant: montant(p.montant).into(),
+                precedent: if c.precedent.is_some() {
+                    montant(p.precedent).into()
+                } else {
+                    "".into()
+                },
+                raison: "".into(),
+                avant: c.precedent.is_some() && p.montant == Montant::ZERO,
+            })
+            .collect(),
+    ));
+    api.set_fiche_compte("".into());
+    api.set_fiche_rang(rang);
+    api.set_fiche_ouverte(true);
+    e.detail_generation += 1;
+    e.ligne = Some(ligne);
+}
+
+/// Les écritures d'un compte, de l'exercice montré ou du précédent.
+fn ouvrir_compte(e: &mut Ecran, f: &FenetrePrincipale, compte: &str, precedent: bool) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let code = match (&c.precedent, precedent) {
+        (Some(code), true) => code.clone(),
+        (None, true) => return,
+        (_, false) => c.exercice.code().clone(),
+    };
+    let Ok(numero) = NumeroCompte::nouveau(compte) else {
+        return;
+    };
+    // Compte étranger à la ligne ouverte (signalé sous l'état) : « Revenir » ferme.
+    if e.ligne
+        .as_ref()
+        .is_some_and(|l| l.composants.iter().all(|p| p.compte != numero))
+    {
+        fermer_fiche(e, f);
+    }
+    api.set_fiche_compte(compte.into());
+    api.set_fiche_compte_titre(format!("{compte} {}", c.libelle(compte)).into());
+    api.set_fiche_precedent(precedent);
+    api.set_fiche_resume("Lecture des écritures...".into());
+    api.set_fiche_mouvements(ModelRc::default());
+    if !api.get_fiche_ouverte() {
+        api.set_fiche_titre("Écritures du compte".into());
+        api.set_fiche_infos(ModelRc::default());
+        api.set_fiche_comptes(ModelRc::default());
+        api.set_fiche_a_saisir(false);
+        api.set_fiche_ouverte(true);
+    }
+    e.detail_generation += 1;
+    let generation = e.detail_generation;
+    let fenetre = e.fenetre.clone();
+    e.lecteur.lire(Box::new(move |ouvert| {
+        let lu = ouvert.map(|(dossier, u)| {
+            lecture::ecritures(dossier, u, &code, &numero).map_err(|e| e.to_string())
+        });
+        let Some(lu) = lu else { return };
+        let _ = fenetre.upgrade_in_event_loop(move |_| {
+            avec(|e, f| montrer_detail(e, f, generation, lu));
+        });
+    }));
+}
+
+fn montrer_detail(
+    e: &mut Ecran,
+    f: &FenetrePrincipale,
+    generation: u64,
+    lu: Result<Detail, String>,
+) {
+    if e.detail_generation != generation {
+        return;
+    }
+    let api = f.global::<EtatsApi>();
+    match lu {
+        Ok(detail) => {
+            api.set_fiche_resume(detail.resume.into());
+            api.set_fiche_mouvements(modele(
+                detail
+                    .mouvements
+                    .into_iter()
+                    .map(|m| MouvementUi {
+                        entete: format!(
+                            "{} · {} · {}",
+                            m.date.format("%d/%m/%Y"),
+                            m.journal,
+                            m.piece
+                        )
+                        .into(),
+                        libelle: m.libelle.into(),
+                        montant: match m.sens {
+                            Sens::Debit => format!("Débit {}", montant(m.montant)),
+                            Sens::Credit => format!("Crédit {}", montant(m.montant)),
+                        }
+                        .into(),
+                    })
+                    .collect(),
+            ));
+        }
+        Err(message) => api.set_fiche_resume(message.into()),
+    }
+}
+
+/// Des écritures, revenir aux comptes de la ligne ; sans ligne, fermer.
+fn retour(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    if e.ligne.is_some() && !api.get_fiche_compte().is_empty() {
+        e.detail_generation += 1;
+        api.set_fiche_compte("".into());
+    } else {
+        fermer_fiche(e, f);
+    }
+}
+
+fn enregistrer_saisie(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let Some(reference) = e.ligne.as_ref().map(|l| l.reference.clone()) else {
+        return;
+    };
+    let Some(valeur) = lecture::lire_montant(&api.get_saisie_texte()) else {
+        api.set_saisie_erreur(
+            "Tapez un montant entier en chiffres, avec le signe moins pour un décaissement.".into(),
+        );
+        return;
+    };
+    let code = c.exercice.code().clone();
+    ecrire(
+        e,
+        Box::new(move |d, u| lecture::garder_saisie(d, u, &code, &reference, valeur)),
+        |e, f, fait| match fait {
+            Ok(()) => {
+                fermer_fiche(e, f);
+                afficher(e, f);
+            }
+            Err(message) => f.global::<EtatsApi>().set_saisie_erreur(message.into()),
+        },
+    );
+}
+
+/// Retire de l'écran tout ce qui a été lu.
+fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    fermer_fiche(e, f);
+    e.contenu = None;
+    e.lignes = Default::default();
+    api.set_code("".into());
+    api.set_precedent("".into());
+    api.set_bilan_lignes(ModelRc::default());
+    api.set_resultat_lignes(ModelRc::default());
+    api.set_flux_lignes(ModelRc::default());
+    api.set_bilan_alertes(ModelRc::default());
+    api.set_resultat_alertes(ModelRc::default());
+    api.set_flux_alertes(ModelRc::default());
+    api.set_bilan_anomalies(ModelRc::default());
+    api.set_resultat_anomalies(ModelRc::default());
+    api.set_flux_anomalies(ModelRc::default());
+    api.set_notes(ModelRc::default());
+    api.set_note_titre("".into());
+    api.set_note_page("".into());
+    api.set_note_citations(ModelRc::default());
+    api.set_note_texte("".into());
+    api.set_note_modifiee(false);
+    api.set_note_message("".into());
+    api.set_saisie_texte("".into());
+    api.set_saisie_erreur("".into());
+    api.set_fiche_titre("".into());
+    api.set_fiche_infos(ModelRc::default());
+    api.set_fiche_comptes(ModelRc::default());
+    api.set_fiche_compte("".into());
+    api.set_fiche_compte_titre("".into());
+    api.set_fiche_resume("".into());
+    api.set_fiche_mouvements(ModelRc::default());
+    api.set_lecture_seule("".into());
+}
+
+/// Dossier refermé : rien de lui ne reste, ni à l'écran ni dans les choix.
+fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    e.generation += 1;
+    e.brouillons.clear();
+    vider(e, f);
+    api.set_exercices(ModelRc::default());
+    api.set_exercice(-1);
+    api.set_onglet(0);
+    api.set_note_choisie(0);
+    api.set_occupe(false);
+    api.set_erreur("".into());
+    api.set_export_message("".into());
+}
+
+/// Le dialogue, le rendu et l'écriture du fichier se font sur un fil à part.
+fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
+    let api = f.global::<EtatsApi>();
+    if api.get_export_en_cours() {
+        return;
+    }
+    let onglet = Onglet::depuis(api.get_onglet());
+    let exercice = api.get_exercice();
+    let format = export::Format::depuis(format);
+    let nom = export::nom_propose(onglet, &api.get_code(), format);
+    api.set_export_en_cours(true);
+    api.set_export_message("".into());
+    let (faible, lecteur) = (f.as_weak(), lecteur.clone());
+    std::thread::spawn(move || {
+        let suite = catch_unwind(AssertUnwindSafe(|| {
+            export::choisir_fichier(&nom, format)
+                .map(|chemin| export::exporter(&lecteur, exercice, onglet, format, &chemin))
+        }))
+        .unwrap_or_else(|_| {
+            Some(Err(
+                "L'export s'est arrêté sur une erreur inattendue.".into()
+            ))
+        });
+        let _ = faible.upgrade_in_event_loop(move |f| {
+            let api = f.global::<EtatsApi>();
+            api.set_export_en_cours(false);
+            // Dialogue refermé : rien à dire.
+            let Some(suite) = suite else {
+                return;
+            };
+            api.set_export_echec(suite.is_err());
+            api.set_export_message(suite.unwrap_or_else(|e| e).into());
+        });
+    });
+}
+
+pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
+    let lecteur = Lecteur::new(envoi);
+    ECRAN.with(|e| {
+        *e.borrow_mut() = Some(Ecran {
+            fenetre: f.as_weak(),
+            lecteur: lecteur.clone(),
+            generation: 0,
+            detail_generation: 0,
+            contenu: None,
+            lignes: Default::default(),
+            notes: lecture::liste_des_notes(),
+            ligne: None,
+            brouillons: BTreeMap::new(),
+        });
+    });
+    let api = f.global::<EtatsApi>();
+    api.on_afficher(|| {
+        avec(|e, f| {
+            fermer_fiche(e, f);
+            afficher(e, f);
+        })
+    });
+    api.on_ouvrir(|onglet, rang| avec(|e, f| ouvrir(e, f, onglet, rang)));
+    api.on_ouvrir_compte(|compte, precedent| avec(|e, f| ouvrir_compte(e, f, &compte, precedent)));
+    api.on_retour(|| avec(retour));
+    api.on_fermer_fiche(|| avec(fermer_fiche));
+    api.on_enregistrer_saisie(|| avec(enregistrer_saisie));
+    api.on_choisir_note(|rang| avec(|e, f| choisir_note(e, f, rang)));
+    api.on_modifier_note(|texte| avec(|e, f| modifier_note(e, f, &texte)));
+    api.on_enregistrer_note(|| avec(enregistrer_note));
+    api.on_oublier(|| avec(oublier));
+    let faible = f.as_weak();
+    api.on_exporter(move |format| {
+        if let Some(f) = faible.upgrade() {
+            exporter(&f, &lecteur, format);
+        }
+    });
+}

@@ -1,14 +1,857 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
+// Écran « États financiers » : bilan, compte de résultat, flux de trésorerie et notes
+// annexes. Tableau repris de livres.slint (hauteurs, filets, survol, clavier).
+import { ListView, ScrollView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
 import { Page, Pages } from "navigation.slint";
+import { Affichage, Bouton, ChampLigne, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
+
+export struct LigneEtatUi {
+    cellules: [string],
+    // Total ou intertitre.
+    fort: bool,
+    ouvrable: bool,
+}
+
+// Un compte d'un poste, ou un compte signalé.
+export struct CompteEtatUi {
+    compte: string,
+    libelle: string,
+    montant: string,
+    precedent: string,
+    raison: string,
+    // Seul l'exercice précédent porte un solde.
+    avant: bool,
+}
+
+export struct MouvementUi {
+    entete: string,
+    libelle: string,
+    montant: string,
+}
+
+export struct NoteUi {
+    numero: string,
+    titre: string,
+    saisie: bool,
+    brouillon: bool,
+}
 
 export global EtatsApi {
+    // Choix gardés d'une visite à l'autre.
+    in-out property <int> exercice: -1;
+    // 0 bilan, 1 compte de résultat, 2 flux, 3 notes.
+    in-out property <int> onglet: 0;
+    in property <[string]> exercices;
+    in property <string> code;
+    // Vide : pas d'exercice précédent.
+    in property <string> precedent;
+    in property <bool> occupe;
+    in property <string> erreur;
+
+    in property <[LigneEtatUi]> bilan-lignes;
+    in property <[LigneEtatUi]> resultat-lignes;
+    in property <[LigneEtatUi]> flux-lignes;
+    in property <[string]> bilan-alertes;
+    in property <[string]> resultat-alertes;
+    in property <[string]> flux-alertes;
+    in property <[CompteEtatUi]> bilan-anomalies;
+    in property <[CompteEtatUi]> resultat-anomalies;
+    in property <[CompteEtatUi]> flux-anomalies;
+
+    in property <[NoteUi]> notes;
+    in-out property <int> note-choisie: 0;
+    in property <string> note-titre;
+    in property <string> note-page;
+    in property <[string]> note-citations;
+    in-out property <string> note-texte;
+    in property <bool> note-modifiee;
+    in property <string> note-message;
+    // Raison pour laquelle rien ne se modifie ; vide : on peut saisir.
+    in property <string> lecture-seule;
+
+    // Fiche à côté de l'état : les comptes d'une ligne, puis les écritures d'un compte.
+    in property <bool> fiche-ouverte;
+    in property <int> fiche-rang: -1;
+    in property <string> fiche-titre;
+    in property <[string]> fiche-infos;
+    in property <[CompteEtatUi]> fiche-comptes;
+    // Vide : les comptes ; sinon les écritures de ce compte.
+    in-out property <string> fiche-compte;
+    in property <string> fiche-compte-titre;
+    in property <bool> fiche-precedent;
+    in property <string> fiche-resume;
+    in property <[MouvementUi]> fiche-mouvements;
+    in property <bool> fiche-a-saisir;
+    in-out property <string> saisie-texte;
+    in property <string> saisie-erreur;
+
+    in property <bool> export-en-cours;
+    in property <string> export-message;
+    in property <bool> export-echec;
+
+    callback afficher();
+    callback ouvrir(onglet: int, rang: int);
+    callback ouvrir-compte(compte: string, precedent: bool);
+    callback retour();
+    callback fermer-fiche();
+    callback enregistrer-saisie();
+    callback choisir-note(rang: int);
+    callback modifier-note(texte: string);
+    callback enregistrer-note();
+    // Format : 0 PDF, 1 Excel.
+    callback exporter(format: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageEtats inherits PageVide {
-    titre: Pages.libelle(Page.etats-financiers);
-    icone: Pages.icone(Page.etats-financiers);
-    onglets: Pages.onglets(Page.etats-financiers);
+// `largeur` 0 : la colonne prend la place restante.
+struct ColonneEtat {
+    titre: string,
+    champ: int,
+    largeur: int,
+    nombre: bool,
+}
+
+component Cellule inherits Rectangle {
+    in property <ColonneEtat> colonne;
+    in property <string> texte;
+    in property <bool> fort;
+    in property <bool> premiere;
+    in property <bool> derniere;
+
+    min-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 120px;
+    max-width: root.colonne.largeur > 0 ? root.colonne.largeur * 1px : 100000px;
+    preferred-width: self.min-width;
+    horizontal-stretch: root.colonne.largeur > 0 ? 0 : 1;
+    clip: true;
+
+    Text {
+        x: root.premiere ? 10px : root.colonne.nombre ? 4px : 6px;
+        width: parent.width - self.x - (root.derniere ? 8px : root.colonne.nombre ? 2px : 6px);
+        height: parent.height;
+        vertical-alignment: self.preferred-height > self.height ? top : center;
+        horizontal-alignment: root.colonne.nombre ? Theme.fin : Theme.debut;
+        text: root.texte;
+        font-weight: root.fort ? 700 : 400;
+        font-size: root.colonne.nombre ? Theme.taille-petite : Theme.taille-courante;
+        color: root.texte == "À saisir" || root.texte == "Non calculé" ? Theme.texte-secondaire : Theme.texte;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}
+
+component Tableau inherits Rectangle {
+    in property <[ColonneEtat]> colonnes;
+    in property <[LigneEtatUi]> lignes;
+    in property <int> choisie;
+    callback ouvrir(int);
+
+    // Libellés officiels longs : jusqu'à trois lignes.
+    property <length> hauteur-ligne: 44px;
+    property <int> suivie: -1;
+    property <bool> au-clavier;
+
+    function montrer(rang: int) {
+        if (root.lignes.length == 0) {
+            return;
+        }
+        root.suivie = clamp(rang, 0, root.lignes.length - 1);
+        if (root.suivie * root.hauteur-ligne + liste.content-y < 0) {
+            liste.content-y = -root.suivie * root.hauteur-ligne;
+        }
+        if ((root.suivie + 1) * root.hauteur-ligne + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - (root.suivie + 1) * root.hauteur-ligne;
+        }
+    }
+
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    min-height: 130px;
+    accessible-role: table;
+    forward-focus: clavier;
+
+    VerticalLayout {
+        Rectangle {
+            height: 40px;
+
+            HorizontalLayout {
+                for c[i] in root.colonnes: Cellule {
+                    colonne: c;
+                    texte: c.titre;
+                    premiere: i == 0;
+                    derniere: i == root.colonnes.length - 1;
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.bordure;
+            }
+        }
+
+        liste := ListView {
+            vertical-stretch: 1;
+
+            for ligne[idx] in root.lignes: Rectangle {
+                height: root.hauteur-ligne;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.fond-discret;
+                }
+
+                Rectangle {
+                    y: 0px;
+                    height: parent.height - 1px;
+                    border-radius: Theme.rayon;
+                    background: idx == root.choisie ? Theme.accent-survol : idx == root.suivie && root.au-clavier ? Theme.doux : zone.has-hover && ligne.ouvrable ? Theme.fond-lateral : transparent;
+                    animate background { duration: Affichage.duree / 2; }
+                }
+
+                zone := TouchArea {
+                    mouse-cursor: ligne.ouvrable ? pointer : default;
+                    clicked => {
+                        clavier.focus();
+                        root.au-clavier = false;
+                        root.suivie = idx;
+                        root.ouvrir(idx);
+                    }
+                }
+
+                HorizontalLayout {
+                    for c[i] in root.colonnes: Cellule {
+                        colonne: c;
+                        texte: c.champ < ligne.cellules.length ? ligne.cellules[c.champ] : "";
+                        fort: ligne.fort;
+                        premiere: i == 0;
+                        derniere: i == root.colonnes.length - 1;
+                    }
+                }
+            }
+        }
+    }
+
+    clavier := FocusScope {
+        x: 0px;
+        width: 0px;
+
+        focus-gained(raison) => {
+            root.au-clavier = raison == FocusReason.tab-navigation;
+        }
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) {
+                root.au-clavier = true;
+                root.montrer(root.suivie - 1);
+                return accept;
+            }
+            if (e.text == Key.DownArrow) {
+                root.au-clavier = true;
+                root.montrer(root.suivie + 1);
+                return accept;
+            }
+            if (e.text == Key.Return && root.suivie >= 0) {
+                root.ouvrir(root.suivie);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component Montant inherits Text {
+    horizontal-alignment: Theme.fin;
+    color: Theme.texte;
+    font-weight: 500;
+}
+
+component Secondaire inherits Text {
+    horizontal-alignment: Theme.debut;
+    color: Theme.texte-secondaire;
+    wrap: word-wrap;
+}
+
+// Les comptes signalés d'un état ; un clic montre les écritures.
+component Anomalies inherits VerticalLayout {
+    in property <[CompteEtatUi]> comptes;
+
+    spacing: 2px;
+    // Le tableau prend toute la place restante.
+    vertical-stretch: 0;
+
+    Section {
+        text: root.comptes.length == 1 ? @tr("1 compte signalé") : @tr("{} comptes signalés", root.comptes.length);
+    }
+
+    ScrollView {
+        height: min(root.comptes.length, 3) * 42px;
+
+        VerticalLayout {
+            alignment: start;
+
+            for a in root.comptes: Rectangle {
+                height: 42px;
+                border-radius: Theme.rayon;
+                background: zone.has-hover ? Theme.fond-lateral : transparent;
+
+                accessible-role: button;
+                accessible-label: a.compte + " " + a.raison;
+                accessible-action-default => {
+                    EtatsApi.ouvrir-compte(a.compte, a.avant);
+                }
+
+                zone := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        EtatsApi.ouvrir-compte(a.compte, a.avant);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 14px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+
+                        Text {
+                            horizontal-alignment: Theme.debut;
+                            text: a.compte + " " + a.libelle;
+                            color: Theme.texte;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            horizontal-alignment: Theme.debut;
+                            text: a.raison;
+                            color: Theme.texte-secondaire;
+                            font-size: Theme.taille-petite;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        vertical-alignment: center;
+                        horizontal-alignment: Theme.fin;
+                        text: a.precedent != "" ? a.montant + "  (" + EtatsApi.precedent + " : " + a.precedent + ")" : a.montant;
+                        color: Theme.erreur;
+                        font-weight: 700;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Un état : ses messages, son tableau, ses comptes signalés.
+component Etat inherits VerticalLayout {
+    in property <int> onglet;
+    in property <[ColonneEtat]> colonnes;
+    in property <[LigneEtatUi]> lignes;
+    in property <[string]> alertes;
+    in property <[CompteEtatUi]> anomalies;
+
+    spacing: 6px;
+    horizontal-stretch: 1;
+
+    for texte in root.alertes: Secondaire {
+        text: texte;
+    }
+
+    Tableau {
+        colonnes: root.colonnes;
+        lignes: root.lignes;
+        choisie: EtatsApi.fiche-ouverte ? EtatsApi.fiche-rang : -1;
+        ouvrir(rang) => {
+            EtatsApi.ouvrir(root.onglet, rang);
+        }
+    }
+
+    if root.anomalies.length > 0: Anomalies {
+        comptes: root.anomalies;
+    }
+}
+
+component Fiche inherits FicheLaterale {
+    ouverte: EtatsApi.fiche-ouverte;
+    titre: EtatsApi.fiche-titre;
+    fermer => {
+        EtatsApi.fermer-fiche();
+    }
+
+    Flickable {
+        content-height: corps.preferred-height;
+
+        corps := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            spacing: 6px;
+
+            if EtatsApi.fiche-compte == "": VerticalLayout {
+                spacing: 6px;
+
+                for info in EtatsApi.fiche-infos: Secondaire {
+                    text: info;
+                }
+
+                if EtatsApi.fiche-a-saisir: VerticalLayout {
+                    spacing: 8px;
+
+                    ChampLigne {
+                        text <=> EtatsApi.saisie-texte;
+                        read-only: EtatsApi.lecture-seule != "";
+                        horizontal-alignment: Theme.fin;
+                        placeholder-text: @tr("Montant");
+                        accepted => {
+                            if (EtatsApi.lecture-seule == "") {
+                                EtatsApi.enregistrer-saisie();
+                            }
+                        }
+                    }
+
+                    if EtatsApi.saisie-erreur != "": MessageErreur {
+                        text: EtatsApi.saisie-erreur;
+                    }
+
+                    if EtatsApi.lecture-seule != "": Secondaire {
+                        text: EtatsApi.lecture-seule;
+                    }
+
+                    Bouton {
+                        text: @tr("Enregistrer");
+                        enabled: EtatsApi.lecture-seule == "";
+                        clicked => {
+                            EtatsApi.enregistrer-saisie();
+                        }
+                    }
+                }
+
+                for c in EtatsApi.fiche-comptes: Rectangle {
+                    height: ligne.preferred-height;
+                    border-radius: Theme.rayon;
+                    background: zone.has-hover ? Theme.fond-lateral : transparent;
+
+                    accessible-role: button;
+                    accessible-label: c.compte + " " + c.libelle;
+                    accessible-action-default => {
+                        EtatsApi.ouvrir-compte(c.compte, c.avant);
+                    }
+
+                    zone := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            EtatsApi.ouvrir-compte(c.compte, c.avant);
+                        }
+                    }
+
+                    ligne := VerticalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 4px;
+                        spacing: 2px;
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.bordure;
+                        }
+
+                        Text {
+                            horizontal-alignment: Theme.debut;
+                            text: c.compte + " " + c.libelle;
+                            color: Theme.texte;
+                            wrap: word-wrap;
+                        }
+
+                        Montant {
+                            text: c.montant;
+                        }
+
+                        if c.precedent != "": Text {
+                            horizontal-alignment: Theme.fin;
+                            text: EtatsApi.precedent + " : " + c.precedent;
+                            color: Theme.texte-secondaire;
+                        }
+                    }
+                }
+            }
+
+            if EtatsApi.fiche-compte != "": VerticalLayout {
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Bouton {
+                        text: @tr("Revenir");
+                        clicked => {
+                            EtatsApi.retour();
+                        }
+                    }
+
+                    // L'autre exercice.
+                    if EtatsApi.precedent != "": Bouton {
+                        text: EtatsApi.fiche-precedent ? @tr("Voir {}", EtatsApi.code) : @tr("Voir {}", EtatsApi.precedent);
+                        clicked => {
+                            EtatsApi.ouvrir-compte(EtatsApi.fiche-compte, !EtatsApi.fiche-precedent);
+                        }
+                    }
+                }
+
+                Section {
+                    text: EtatsApi.fiche-compte-titre;
+                    wrap: word-wrap;
+                }
+
+                Secondaire {
+                    text: EtatsApi.fiche-resume;
+                }
+
+                for m in EtatsApi.fiche-mouvements: VerticalLayout {
+                    padding-top: 4px;
+                    spacing: 2px;
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.bordure;
+                    }
+
+                    Secondaire {
+                        text: m.entete;
+                    }
+
+                    Text {
+                        horizontal-alignment: Theme.debut;
+                        text: m.libelle;
+                        color: Theme.texte;
+                        wrap: word-wrap;
+                    }
+
+                    Montant {
+                        text: m.montant;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Notes inherits HorizontalLayout {
+    spacing: 16px;
+
+    VerticalLayout {
+        width: 260px;
+
+        ListView {
+            for n[idx] in EtatsApi.notes: Rectangle {
+                height: 44px;
+                border-radius: Theme.rayon;
+                background: idx == EtatsApi.note-choisie ? Theme.accent-survol : zone.has-hover ? Theme.fond-lateral : transparent;
+                animate background { duration: Affichage.duree / 2; }
+
+                accessible-role: button;
+                accessible-label: n.numero + " " + n.titre;
+                accessible-action-default => {
+                    EtatsApi.choisir-note(idx);
+                }
+
+                zone := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        EtatsApi.choisir-note(idx);
+                    }
+                }
+
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 14px;
+                    alignment: center;
+
+                    Text {
+                        horizontal-alignment: Theme.debut;
+                        text: n.numero + "  " + n.titre;
+                        color: Theme.texte;
+                        overflow: elide;
+                    }
+
+                    if n.brouillon || n.saisie: Text {
+                        horizontal-alignment: Theme.debut;
+                        text: n.brouillon ? @tr("Non enregistrée") : @tr("Saisie");
+                        color: Theme.texte-secondaire;
+                        font-size: Theme.taille-petite;
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 8px;
+
+        Section {
+            text: EtatsApi.note-titre;
+            wrap: word-wrap;
+        }
+
+        Secondaire {
+            text: @tr("Modèle officiel, page {}. La note n'est pas calculée : son contenu se saisit ici.", EtatsApi.note-page);
+        }
+
+        if EtatsApi.note-citations.length > 0: ScrollView {
+            height: min(EtatsApi.note-citations.length, 4) * 20px + 4px;
+
+            VerticalLayout {
+                alignment: start;
+
+                for citation in EtatsApi.note-citations: Text {
+                    height: 20px;
+                    horizontal-alignment: Theme.debut;
+                    text: citation;
+                    color: Theme.texte;
+                    overflow: elide;
+                }
+            }
+        }
+
+        ZoneTexte {
+            vertical-stretch: 1;
+            text <=> EtatsApi.note-texte;
+            read-only: EtatsApi.lecture-seule != "";
+            edited(texte) => {
+                EtatsApi.modifier-note(texte);
+            }
+        }
+
+        if EtatsApi.note-message != "": MessageErreur {
+            text: EtatsApi.note-message;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Secondaire {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: EtatsApi.lecture-seule != "" ? EtatsApi.lecture-seule : EtatsApi.note-modifiee ? @tr("Modifications non enregistrées.") : "";
+            }
+
+            Bouton {
+                text: @tr("Enregistrer");
+                enabled: EtatsApi.note-modifiee && EtatsApi.lecture-seule == "";
+                clicked => {
+                    EtatsApi.enregistrer-note();
+                }
+            }
+        }
+    }
+}
+
+export component PageEtats inherits FocusScope {
+    property <bool> lente;
+    property <bool> occupe: EtatsApi.occupe;
+    property <int> onglet: EtatsApi.onglet;
+
+    changed occupe => {
+        if (!self.occupe) {
+            self.lente = false;
+        }
+    }
+
+    changed onglet => {
+        EtatsApi.fermer-fiche();
+    }
+
+    init => {
+        EtatsApi.afficher();
+    }
+
+    key-pressed(e) => {
+        if (e.text == Key.Escape && EtatsApi.fiche-ouverte) {
+            EtatsApi.retour();
+            return accept;
+        }
+        reject
+    }
+
+    Timer {
+        interval: 200ms;
+        running: root.occupe && !root.lente;
+        triggered => {
+            root.lente = true;
+        }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+
+            Titre {
+                horizontal-stretch: 1;
+                text: Pages.libelle(Page.etats-financiers);
+            }
+
+            ListeDeroulante {
+                width: 130px;
+                model: EtatsApi.exercices;
+                current-index <=> EtatsApi.exercice;
+                selected => {
+                    EtatsApi.afficher();
+                }
+            }
+
+            place := Rectangle {
+                width: bouton.preferred-width;
+
+                bouton := Bouton {
+                    width: parent.width;
+                    primary: true;
+                    enabled: EtatsApi.code != "" && !EtatsApi.export-en-cours;
+                    text: @tr("Exporter");
+                    clicked => {
+                        menu.show();
+                    }
+                }
+
+                menu := PopupWindow {
+                    x: place.width - 150px;
+                    y: place.height + 6px;
+                    width: 150px;
+                    height: contenu.preferred-height;
+
+                    Rectangle {
+                        height: contenu.preferred-height;
+                        background: Theme.fond;
+                        border-radius: Theme.rayon-grand;
+                        border-width: 1px;
+                        border-color: Theme.bordure;
+                        drop-shadow-blur: 18px;
+                        drop-shadow-offset-y: 6px;
+                        drop-shadow-color: Theme.ombre-liste;
+
+                        contenu := VerticalLayout {
+                            padding: 4px;
+
+                            for format[rang] in ["PDF", "Excel"]: EntreeAction {
+                                text: format;
+                                clicked => {
+                                    EtatsApi.exporter(rang);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if EtatsApi.export-message != "" && !EtatsApi.export-echec: Secondaire {
+            text: EtatsApi.export-message;
+        }
+
+        if EtatsApi.export-message != "" && EtatsApi.export-echec: MessageErreur {
+            text: EtatsApi.export-message;
+        }
+
+        Onglets {
+            titres: Pages.onglets(Page.etats-financiers);
+            courant <=> EtatsApi.onglet;
+        }
+
+        Rectangle {
+            height: 3px;
+
+            if root.lente: TraitAttente {
+                width: parent.width;
+            }
+        }
+
+        if EtatsApi.erreur != "": HorizontalLayout {
+            spacing: 12px;
+
+            MessageErreur {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: EtatsApi.erreur;
+            }
+
+            Bouton {
+                text: @tr("Réessayer");
+                clicked => {
+                    EtatsApi.afficher();
+                }
+            }
+        }
+
+        if EtatsApi.precedent == "" && EtatsApi.code != "": Secondaire {
+            text: @tr("Aucune écriture sur un exercice précédent : sa colonne reste vide.");
+        }
+
+        if EtatsApi.onglet == 3: Notes {
+            vertical-stretch: 1;
+        }
+
+        if EtatsApi.onglet != 3: HorizontalLayout {
+            vertical-stretch: 1;
+
+            if EtatsApi.onglet == 0: Etat {
+                onglet: 0;
+                // La fiche ouverte retire la note, le brut et les déductions.
+                colonnes: EtatsApi.fiche-ouverte ? [
+                    { titre: @tr("Réf"), champ: 0, largeur: 44, nombre: false },
+                    { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
+                    { titre: @tr("Net {}", EtatsApi.code), champ: 5, largeur: 108, nombre: true },
+                    { titre: EtatsApi.precedent != "" ? @tr("Net {}", EtatsApi.precedent) : @tr("Net N-1"), champ: 6, largeur: 108, nombre: true },
+                ] : [
+                    { titre: @tr("Réf"), champ: 0, largeur: 44, nombre: false },
+                    { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
+                    { titre: @tr("Note"), champ: 2, largeur: 48, nombre: false },
+                    { titre: @tr("Brut"), champ: 3, largeur: 104, nombre: true },
+                    { titre: @tr("Amort. et dépréc."), champ: 4, largeur: 104, nombre: true },
+                    { titre: @tr("Net {}", EtatsApi.code), champ: 5, largeur: 104, nombre: true },
+                    { titre: EtatsApi.precedent != "" ? @tr("Net {}", EtatsApi.precedent) : @tr("Net N-1"), champ: 6, largeur: 104, nombre: true },
+                ];
+                lignes: EtatsApi.bilan-lignes;
+                alertes: EtatsApi.bilan-alertes;
+                anomalies: EtatsApi.bilan-anomalies;
+            }
+
+            if EtatsApi.onglet == 1: Etat {
+                onglet: 1;
+                colonnes: [
+                    { titre: @tr("Réf"), champ: 0, largeur: 44, nombre: false },
+                    { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
+                    { titre: @tr("Signe"), champ: 2, largeur: 50, nombre: false },
+                    { titre: @tr("Note"), champ: 3, largeur: 52, nombre: false },
+                    { titre: EtatsApi.code, champ: 4, largeur: 120, nombre: true },
+                    { titre: EtatsApi.precedent != "" ? EtatsApi.precedent : @tr("N-1"), champ: 5, largeur: 120, nombre: true },
+                ];
+                lignes: EtatsApi.resultat-lignes;
+                alertes: EtatsApi.resultat-alertes;
+                anomalies: EtatsApi.resultat-anomalies;
+            }
+
+            if EtatsApi.onglet == 2: Etat {
+                onglet: 2;
+                colonnes: [
+                    { titre: @tr("Réf"), champ: 0, largeur: 44, nombre: false },
+                    { titre: @tr("Libellé"), champ: 1, largeur: 0, nombre: false },
+                    { titre: EtatsApi.code, champ: 3, largeur: 120, nombre: true },
+                    { titre: EtatsApi.precedent != "" ? EtatsApi.precedent : @tr("N-1"), champ: 4, largeur: 120, nombre: true },
+                ];
+                lignes: EtatsApi.flux-lignes;
+                alertes: EtatsApi.flux-alertes;
+                anomalies: EtatsApi.flux-anomalies;
+            }
+
+            Fiche { }
+        }
+    }
 }

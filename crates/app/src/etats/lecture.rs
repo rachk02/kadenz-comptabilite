@@ -1,0 +1,851 @@
+//! Lecture des états sur le fil de travail : soldes par exercice, calcul par
+//! `compta-etats`, saisies et notes gardées dans les paramètres du dossier.
+
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::NaiveDate;
+use compta_domaine::{CodeExercice, CodeJournal, Exercice, Montant, NumeroCompte, Sens};
+use compta_editions::etats::raison;
+use compta_etats::{
+    A_SAISIR, Anomalie, Bilan, Composant, Etat, Exercices, Flux, Saisies, Soldes, Statut, Tables,
+    soldes_de,
+};
+use compta_stockage::{Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, Resultat, Systeme, Utilisateur};
+use serde_json::{Map, Value};
+
+/// Lignes d'écriture montrées au plus pour un compte.
+const MONTREES: usize = 500;
+
+/// Totaux des modèles du bilan, imprimés en gras.
+const TOTAUX_BILAN: [&str; 14] = [
+    "AD", "AI", "AQ", "AZ", "BG", "BK", "BT", "BZ", "CP", "DD", "DF", "DP", "DT", "DZ",
+];
+
+/// Numéro, titre et page des notes annexes.
+const NOTES: &str = include_str!("../../../plan/donnees/notes/liste-notes.csv");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Onglet {
+    Bilan,
+    Resultat,
+    Flux,
+    Notes,
+}
+
+impl Onglet {
+    pub(crate) fn depuis(rang: i32) -> Onglet {
+        match rang {
+            1 => Onglet::Resultat,
+            2 => Onglet::Flux,
+            3 => Onglet::Notes,
+            _ => Onglet::Bilan,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Note {
+    pub numero: &'static str,
+    pub titre: &'static str,
+    pub page: &'static str,
+}
+
+pub(crate) fn liste_des_notes() -> Vec<Note> {
+    NOTES
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut champs = l.trim().split(';');
+            Some(Note {
+                numero: champs.next()?,
+                titre: champs.next()?,
+                page: champs.next()?,
+            })
+        })
+        .collect()
+}
+
+/// Les notes citées par la colonne « note » d'une ligne (« 3C&28 », « 3 »,
+/// « 3e »). Un numéro sans lettre qui n'existe pas seul désigne ses variantes.
+fn notes_citees(colonne: &str, notes: &[Note]) -> Vec<&'static str> {
+    colonne
+        .split(['&', ',', '/'])
+        .map(|t| t.trim().to_uppercase())
+        .filter(|t| !t.is_empty())
+        .flat_map(|t| {
+            let exacte: Vec<_> = notes
+                .iter()
+                .filter(|n| n.numero == t)
+                .map(|n| n.numero)
+                .collect();
+            if !exacte.is_empty() {
+                return exacte;
+            }
+            notes
+                .iter()
+                .filter(|n| {
+                    n.numero
+                        .strip_prefix(&t)
+                        .is_some_and(|suite| suite.starts_with(char::is_alphabetic))
+                })
+                .map(|n| n.numero)
+                .collect()
+        })
+        .collect()
+}
+
+/// Tout ce qu'un exercice montre.
+#[derive(Debug, Clone)]
+pub(crate) struct Contenu {
+    pub exercices: Vec<String>,
+    pub rang: usize,
+    pub exercice: Exercice,
+    pub precedent: Option<CodeExercice>,
+    pub bilan: Bilan,
+    pub resultat: Etat,
+    pub flux: Flux,
+    pub saisies: Saisies,
+    pub notes: BTreeMap<String, String>,
+    pub libelles: HashMap<String, String>,
+    /// Messages à lire avant les trois états.
+    pub communs: Vec<String>,
+    pub peut_saisir: bool,
+}
+
+fn cle_flux(code: &CodeExercice) -> String {
+    format!("etats.flux.{code}")
+}
+
+fn cle_notes(code: &CodeExercice) -> String {
+    format!("etats.notes.{code}")
+}
+
+fn objet(dossier: &Dossier, cle: &str) -> Resultat<Map<String, Value>> {
+    Ok(dossier
+        .parametre(cle)?
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default())
+}
+
+fn saisies(dossier: &Dossier, code: &CodeExercice) -> Resultat<Saisies> {
+    Ok(objet(dossier, &cle_flux(code))?
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, Montant::new(v.as_i64()?))))
+        .collect())
+}
+
+/// Garde une ligne saisie du tableau des flux ; `None` la retire, sans écrire zéro.
+pub(crate) fn garder_saisie(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    reference: &str,
+    montant: Option<Montant>,
+) -> Resultat<()> {
+    let cle = cle_flux(code);
+    let mut valeurs = objet(dossier, &cle)?;
+    match montant {
+        Some(m) if A_SAISIR.contains(&reference) => {
+            valeurs.insert(reference.into(), Value::from(m.unites()));
+        }
+        _ => {
+            valeurs.remove(reference);
+        }
+    }
+    dossier.regler_parametre(u, &cle, &Value::Object(valeurs))
+}
+
+/// Garde le texte d'une note ; un texte vide la retire.
+pub(crate) fn garder_note(
+    dossier: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    numero: &str,
+    texte: &str,
+) -> Resultat<()> {
+    let cle = cle_notes(code);
+    let mut valeurs = objet(dossier, &cle)?;
+    if texte.trim().is_empty() {
+        valeurs.remove(numero);
+    } else {
+        valeurs.insert(numero.into(), Value::from(texte));
+    }
+    dossier.regler_parametre(u, &cle, &Value::Object(valeurs))
+}
+
+/// Montant tapé : chiffres, espaces de milliers, signe en tête. Vide : `Some(None)`.
+pub(crate) fn lire_montant(texte: &str) -> Option<Option<Montant>> {
+    let propre: String = texte.chars().filter(|c| !c.is_whitespace()).collect();
+    if propre.is_empty() {
+        return Some(None);
+    }
+    propre.parse().ok().map(|m| Some(Montant::new(m)))
+}
+
+/// Soldes d'un exercice ; `None` sans aucune écriture : une absence, pas un zéro.
+fn soldes(dossier: &Dossier, u: &Utilisateur, code: &CodeExercice) -> Lu<Option<Soldes>> {
+    let filtre = Filtre {
+        exercice: Some(code.clone()),
+        ..Filtre::default()
+    };
+    let balance = dossier.balance(u, &filtre)?;
+    if balance.0.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(soldes_de(&balance)?))
+}
+
+/// Une erreur du stockage, du domaine ou des tables, en phrase.
+pub(crate) type Lu<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// `choix` : rang de l'exercice, ou -1 pour le dernier.
+pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Option<Contenu>> {
+    let calendrier = dossier.calendrier(u)?;
+    let exercices = calendrier.exercices();
+    let Some(dernier) = exercices.len().checked_sub(1) else {
+        return Ok(None);
+    };
+    let rang = usize::try_from(choix).map_or(dernier, |r| r.min(dernier));
+    let exercice = exercices[rang].clone();
+    let code = exercice.code().clone();
+    let avant = rang.checked_sub(1).map(|r| exercices[r].code().clone());
+    let avant_avant = rang.checked_sub(2).map(|r| exercices[r].code().clone());
+
+    let courants = soldes(dossier, u, &code)?;
+    let precedents = match &avant {
+        Some(c) => soldes(dossier, u, c)?,
+        None => None,
+    };
+    let anterieurs = match &avant_avant {
+        Some(c) => soldes(dossier, u, c)?,
+        None => None,
+    };
+    let saisies_n = saisies(dossier, &code)?;
+    let saisies_avant = match &avant {
+        Some(c) => saisies(dossier, c)?,
+        None => Saisies::new(),
+    };
+    let tables = Tables::officielles()?;
+    let vides = Soldes::new();
+    let n = courants.as_ref().unwrap_or(&vides);
+    let bilan = tables.bilan(n, precedents.as_ref())?;
+    let resultat = tables.compte_de_resultat(n, precedents.as_ref())?;
+    let flux = tables.flux(
+        Exercices {
+            soldes: n,
+            precedents: precedents.as_ref(),
+            saisies: &saisies_n,
+        },
+        anterieurs.as_ref().map(|s| (s, &saisies_avant)),
+    )?;
+
+    let mut communs = Vec::new();
+    if courants.is_none() {
+        communs.push(format!(
+            "Aucune écriture validée dans l'exercice {code} : les états sont vides."
+        ));
+    }
+    if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
+        communs.push(
+            "Ce dossier suit le Système minimal de trésorerie : les états montrés ici sont \
+             ceux du Système normal."
+                .into(),
+        );
+    }
+    let fiche = dossier.fiche(u)?;
+    let manques: Vec<_> = [
+        ("RCCM", &fiche.immatriculation),
+        ("IFU", &fiche.numero_fiscal),
+    ]
+    .into_iter()
+    .filter(|(_, v)| v.trim().is_empty())
+    .map(|(n, _)| n)
+    .collect();
+    if !manques.is_empty() {
+        communs.push(format!(
+            "Non renseigné : {}. À compléter dans Paramètres avant les états officiels.",
+            manques.join(" et ")
+        ));
+    }
+    if precedents.is_some() {
+        let reports = dossier.journal(
+            u,
+            &Filtre {
+                exercice: Some(code.clone()),
+                journal: Some(CodeJournal::nouveau(JOURNAL_A_NOUVEAUX)?),
+                ..Filtre::default()
+            },
+            0,
+            1,
+        )?;
+        if reports.total == 0 {
+            communs.push(format!(
+                "L'exercice {code} n'a pas d'à-nouveaux : les soldes d'ouverture manquent."
+            ));
+        }
+    }
+
+    let comptes = dossier.comptes(u)?;
+    let libelles = compta_plan::libelles_affiches(
+        comptes
+            .iter()
+            .map(|c| (c.numero.as_str(), c.libelle.as_str())),
+    )
+    .into_iter()
+    .collect();
+    let notes = objet(dossier, &cle_notes(&code))?
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v.as_str()?.to_owned())))
+        .collect();
+    Ok(Some(Contenu {
+        exercices: exercices.iter().map(|e| e.code().to_string()).collect(),
+        rang,
+        exercice,
+        precedent: avant.filter(|_| precedents.is_some()),
+        bilan,
+        resultat,
+        flux,
+        saisies: saisies_n,
+        notes,
+        libelles,
+        communs,
+        peut_saisir: u.role.autorise(Droit::Parametrer),
+    }))
+}
+
+/// Milliers séparés par une espace insécable.
+pub(crate) fn montant(m: Montant) -> String {
+    let unites = m.unites();
+    let chiffres = unites.unsigned_abs().to_string();
+    let mut texte = String::from(if unites < 0 { "-" } else { "" });
+    for (i, c) in chiffres.chars().enumerate() {
+        if i > 0 && (chiffres.len() - i).is_multiple_of(3) {
+            texte.push('\u{a0}');
+        }
+        texte.push(c);
+    }
+    texte
+}
+
+/// Une ligne d'un état, prête à afficher.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Ligne {
+    pub cellules: Vec<String>,
+    pub fort: bool,
+    /// S'ouvre sur ses comptes, ou sur sa saisie.
+    pub ouvrable: bool,
+    /// Vide pour un intertitre.
+    pub reference: String,
+    pub titre: String,
+    pub composants: Vec<Composant>,
+    pub statut: Statut,
+}
+
+fn intertitre(largeur: usize, libelle: &str) -> Ligne {
+    let mut cellules = vec![String::new(); largeur];
+    cellules[1] = libelle.into();
+    Ligne {
+        cellules,
+        fort: true,
+        ..Ligne::default()
+    }
+}
+
+impl Contenu {
+    pub(crate) fn lignes(&self, onglet: Onglet) -> Vec<Ligne> {
+        match onglet {
+            Onglet::Bilan => {
+                let mut lignes = vec![intertitre(7, "ACTIF")];
+                for (postes, actif) in [
+                    (&self.bilan.actif.postes, true),
+                    (&self.bilan.passif.postes, false),
+                ] {
+                    if !actif {
+                        lignes.push(intertitre(7, "PASSIF"));
+                    }
+                    lignes.extend(postes.iter().map(|p| {
+                        let colonne = |m: Montant| if actif { montant(m) } else { String::new() };
+                        let reference = p.modele.reference.clone();
+                        Ligne {
+                            cellules: vec![
+                                reference.clone(),
+                                p.modele.libelle.clone(),
+                                p.modele.note.clone(),
+                                colonne(p.brut),
+                                colonne(p.deductions),
+                                montant(p.montant),
+                                p.precedent.map(montant).unwrap_or_default(),
+                            ],
+                            fort: TOTAUX_BILAN.contains(&reference.as_str()),
+                            ouvrable: !p.composants.is_empty(),
+                            titre: format!("{reference} {}", p.modele.libelle),
+                            reference,
+                            composants: p.composants.clone(),
+                            statut: p.statut,
+                        }
+                    }));
+                }
+                lignes
+            }
+            Onglet::Resultat => self
+                .resultat
+                .postes
+                .iter()
+                .map(|p| {
+                    let reference = p.modele.reference.clone();
+                    Ligne {
+                        cellules: vec![
+                            reference.clone(),
+                            p.modele.libelle.clone(),
+                            p.modele.signe.clone(),
+                            p.modele.note.clone(),
+                            montant(p.montant),
+                            p.precedent.map(montant).unwrap_or_default(),
+                        ],
+                        fort: !p.modele.formule.is_empty(),
+                        ouvrable: !p.composants.is_empty(),
+                        titre: format!("{reference} {}", p.modele.libelle),
+                        reference,
+                        composants: p.composants.clone(),
+                        statut: p.statut,
+                    }
+                })
+                .collect(),
+            Onglet::Flux => self
+                .flux
+                .lignes
+                .iter()
+                .map(|l| {
+                    let reference = l.modele.reference.clone();
+                    let a_saisir = A_SAISIR.contains(&reference.as_str());
+                    // Une ligne sans référence ni formule est un intertitre.
+                    let titre = reference.is_empty() && l.modele.formule.is_empty();
+                    let valeur = |m: Option<Montant>, colonne_presente: bool| match m {
+                        Some(m) => montant(m),
+                        None if titre || !colonne_presente => String::new(),
+                        None if a_saisir => "À saisir".into(),
+                        None => "Non calculé".into(),
+                    };
+                    Ligne {
+                        cellules: vec![
+                            reference.clone(),
+                            l.modele.libelle.clone(),
+                            l.modele.note.clone(),
+                            valeur(l.montant, true),
+                            valeur(l.precedent, self.precedent.is_some()),
+                        ],
+                        fort: titre || !l.modele.formule.is_empty(),
+                        ouvrable: a_saisir || !l.composants.is_empty(),
+                        titre: format!("{reference} {}", l.modele.libelle)
+                            .trim()
+                            .to_string(),
+                        reference,
+                        composants: l.composants.clone(),
+                        statut: l.statut,
+                    }
+                })
+                .collect(),
+            Onglet::Notes => Vec::new(),
+        }
+    }
+
+    /// Les comptes signalés d'un état.
+    pub(crate) fn anomalies(&self, onglet: Onglet) -> Vec<Anomalie> {
+        match onglet {
+            Onglet::Bilan => self.bilan.anomalies.clone(),
+            Onglet::Resultat => self.resultat.anomalies.clone(),
+            Onglet::Flux => {
+                // Celles du bilan et du résultat y sont déjà.
+                let mut toutes = self.flux.anomalies.clone();
+                for a in &self.flux.anomalies_precedent {
+                    if !toutes
+                        .iter()
+                        .any(|b| b.compte == a.compte && b.raison == a.raison)
+                    {
+                        // Signalé sur le seul exercice précédent.
+                        toutes.push(Anomalie {
+                            compte: a.compte.clone(),
+                            solde: Montant::ZERO,
+                            solde_precedent: a.solde,
+                            raison: a.raison,
+                        });
+                    }
+                }
+                toutes
+            }
+            Onglet::Notes => Vec::new(),
+        }
+    }
+
+    /// Les écarts entre états, en plus des messages communs.
+    pub(crate) fn controles(&self, onglet: Onglet) -> Vec<String> {
+        let mut textes = self.communs.clone();
+        let de = |etat: &Etat, r: &str| etat.poste(r).map(|p| (p.montant, p.precedent));
+        let avant = self.precedent.as_ref().map(ToString::to_string);
+        let mut comparer =
+            |a: Option<Montant>, b: Option<Montant>, phrase: &str, exercice: &str| {
+                if let (Some(a), Some(b)) = (a, b)
+                    && a != b
+                {
+                    textes.push(format!(
+                        "Exercice {exercice} : {phrase} ({} et {}).",
+                        montant(a),
+                        montant(b)
+                    ));
+                }
+            };
+        let code = self.exercice.code().to_string();
+        match onglet {
+            Onglet::Bilan => {
+                let actif = de(&self.bilan.actif, "BZ");
+                let passif = de(&self.bilan.passif, "DZ");
+                let phrase = "le total de l'actif (BZ) diffère de celui du passif (DZ)";
+                comparer(actif.map(|v| v.0), passif.map(|v| v.0), phrase, &code);
+                if let Some(avant) = &avant {
+                    comparer(
+                        actif.and_then(|v| v.1),
+                        passif.and_then(|v| v.1),
+                        phrase,
+                        avant,
+                    );
+                }
+            }
+            Onglet::Resultat => {
+                let cj = de(&self.bilan.passif, "CJ");
+                let xi = de(&self.resultat, "XI");
+                let phrase =
+                    "le résultat du bilan (CJ) diffère de celui du compte de résultat (XI)";
+                comparer(cj.map(|v| v.0), xi.map(|v| v.0), phrase, &code);
+                if let Some(avant) = &avant {
+                    comparer(cj.and_then(|v| v.1), xi.and_then(|v| v.1), phrase, avant);
+                }
+            }
+            Onglet::Flux => {
+                let zh = |precedent: bool| {
+                    self.flux
+                        .ligne("ZH")
+                        .and_then(|l| if precedent { l.precedent } else { l.montant })
+                };
+                let phrase = "la trésorerie du tableau (ZH) diffère de celle du bilan";
+                comparer(zh(false), self.flux.controle, phrase, &code);
+                if let Some(avant) = &avant {
+                    comparer(zh(true), self.flux.controle_precedent, phrase, avant);
+                }
+                if zh(false).is_none() {
+                    textes.push(
+                        "La trésorerie de fin (ZH) ne se calcule pas : des lignes manquent. \
+                         Un montant à saisir se tape même quand il vaut 0."
+                            .into(),
+                    );
+                }
+            }
+            Onglet::Notes => {}
+        }
+        textes
+    }
+
+    /// Les lignes des états qui citent une note.
+    pub(crate) fn citations(&self, numero: &str, notes: &[Note]) -> Vec<String> {
+        let postes = [&self.bilan.actif, &self.bilan.passif, &self.resultat];
+        postes
+            .into_iter()
+            .flat_map(|e| &e.postes)
+            .filter(|p| notes_citees(&p.modele.note, notes).contains(&numero))
+            .map(|p| {
+                format!(
+                    "{} {} : {}",
+                    p.modele.reference,
+                    p.modele.libelle,
+                    montant(p.montant)
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn libelle(&self, compte: &str) -> &str {
+        self.libelles.get(compte).map_or("", String::as_str)
+    }
+
+    /// Phrase d'une anomalie, sans le compte ni le montant.
+    pub(crate) fn raison(&self, a: &Anomalie) -> &'static str {
+        raison(a.raison)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mouvement {
+    pub date: NaiveDate,
+    pub journal: String,
+    pub piece: String,
+    pub libelle: String,
+    pub sens: Sens,
+    pub montant: Montant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Detail {
+    pub resume: String,
+    pub mouvements: Vec<Mouvement>,
+}
+
+/// Les écritures d'un compte sur un exercice, à-nouveaux compris.
+pub(crate) fn ecritures(
+    dossier: &Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+    compte: &NumeroCompte,
+) -> Resultat<Detail> {
+    let filtre = Filtre {
+        exercice: Some(code.clone()),
+        compte: compte.as_str().into(),
+        ..Filtre::default()
+    };
+    let lignes = dossier.journal(u, &filtre, 0, i64::MAX as usize)?.lignes;
+    let (mut debit, mut credit) = (Montant::ZERO, Montant::ZERO);
+    let mut mouvements = Vec::new();
+    let mut nombre = 0;
+    // Le filtre prend aussi les subdivisions : seul le compte demandé compte.
+    for l in lignes.into_iter().filter(|l| l.compte == *compte) {
+        match l.sens {
+            Sens::Debit => debit = debit.plus(l.montant)?,
+            Sens::Credit => credit = credit.plus(l.montant)?,
+        }
+        nombre += 1;
+        if mouvements.len() < MONTREES {
+            mouvements.push(Mouvement {
+                date: l.date_enregistrement,
+                journal: l.ecriture.journal.as_str().into(),
+                piece: l.reference_piece,
+                libelle: l.libelle,
+                sens: l.sens,
+                montant: l.montant,
+            });
+        }
+    }
+    let solde = debit.moins(credit)?;
+    let cote = match solde.unites() {
+        0 => "soldé".to_string(),
+        s if s > 0 => format!("solde débiteur {}", montant(solde)),
+        _ => format!("solde créditeur {}", montant(solde.oppose()?)),
+    };
+    let mut resume = format!(
+        "Exercice {code}, à-nouveaux compris : débit {}, crédit {}, {cote}.",
+        montant(debit),
+        montant(credit)
+    );
+    if nombre > mouvements.len() {
+        resume.push_str(&format!(
+            " {} lignes sur {nombre} montrées : la suite est dans le Grand-livre.",
+            mouvements.len()
+        ));
+    }
+    Ok(Detail { resume, mouvements })
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use compta_stockage::{Depot, Suivi, demonstration};
+
+    fn compte(n: &str) -> NumeroCompte {
+        NumeroCompte::nouveau(n).unwrap()
+    }
+
+    #[test]
+    fn les_etats_se_lisent_et_les_saisies_se_gardent() {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é états {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let mdp = "Mot-de-passe d'essai é1";
+        let (mut dossier, u) =
+            demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
+
+        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        assert_eq!(c.precedent, None);
+        assert!(c.peut_saisir);
+        // Pas d'exercice précédent : colonne vide, jamais zéro.
+        let bilan = c.lignes(Onglet::Bilan);
+        let bz = bilan.iter().find(|l| l.reference == "BZ").unwrap();
+        assert_eq!(bz.cellules[6], "");
+        assert!(bz.fort && bz.ouvrable);
+        let flux = c.lignes(Onglet::Flux);
+        let ff = flux.iter().find(|l| l.reference == "FF").unwrap();
+        assert_eq!(ff.cellules[3], "À saisir");
+        assert!(
+            c.controles(Onglet::Flux)
+                .iter()
+                .any(|t| t.contains("ne se calcule pas"))
+        );
+        assert!(
+            c.controles(Onglet::Bilan)
+                .iter()
+                .any(|t| t.contains("RCCM"))
+        );
+
+        // Saisie et note gardées, puis retirées.
+        let code = c.exercice.code().clone();
+        garder_saisie(&mut dossier, &u, &code, "FF", Some(Montant::new(-1_500))).unwrap();
+        garder_note(&mut dossier, &u, &code, "3A", "Œuvre n° 1 « é »\nsuite").unwrap();
+        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        assert_eq!(c.saisies.get("FF"), Some(&Montant::new(-1_500)));
+        assert_eq!(c.notes["3A"], "Œuvre n° 1 « é »\nsuite");
+        let flux = c.lignes(Onglet::Flux);
+        let ff = flux.iter().find(|l| l.reference == "FF").unwrap();
+        assert_eq!(ff.cellules[3], "-1\u{a0}500");
+        garder_saisie(&mut dossier, &u, &code, "FF", None).unwrap();
+        garder_note(&mut dossier, &u, &code, "3A", "  ").unwrap();
+        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        assert!(c.saisies.is_empty() && c.notes.is_empty());
+
+        // Le détail d'un compte retombe sur le solde du poste.
+        let banque = c
+            .lignes(Onglet::Bilan)
+            .into_iter()
+            .find(|l| l.reference == "BS")
+            .unwrap();
+        let premier = &banque.composants[0];
+        let detail = ecritures(&dossier, &u, &code, &premier.compte).unwrap();
+        assert!(detail.resume.contains(&montant(premier.montant)));
+        assert!(!detail.mouvements.is_empty());
+        // Le préfixe « 52 » ne ramène pas les subdivisions.
+        assert!(
+            ecritures(&dossier, &u, &code, &compte("52"))
+                .unwrap()
+                .mouvements
+                .is_empty()
+        );
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    /// Dossier d'essai à deux exercices, avec un compte sans poste (2394).
+    fn deux_exercices(depot: &Depot, mdp: &str) -> (Dossier, Utilisateur) {
+        use compta_domaine::{Brouillard, Ligne};
+
+        let (mut dossier, u) =
+            demonstration::creer(depot, "demonstration", mdp, 300, &Suivi::default()).unwrap();
+        let jour = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
+        dossier
+            .creer_exercice(
+                &u,
+                &CodeExercice::nouveau("2028").unwrap(),
+                jour(2028, 1, 1),
+                jour(2028, 12, 31),
+            )
+            .unwrap();
+        let plan = dossier.comptes(&u).unwrap();
+        let detail = |prefixe: &str| {
+            plan.iter()
+                .find(|c| c.detail && c.numero.as_str().starts_with(prefixe))
+                .unwrap()
+                .numero
+                .clone()
+        };
+        let ecriture = |date, piece: &str, debit: &str, credit: &str, montant| Brouillard {
+            journal: "VT".into(),
+            date_valeur: Some(date),
+            reference_piece: piece.into(),
+            libelle: "Écriture d'essai, pièce n° 1".into(),
+            origine: "essai".into(),
+            auteur: String::new(),
+            lignes: vec![
+                Ligne::new(detail(debit), Sens::Debit, Montant::new(montant)),
+                Ligne::new(detail(credit), Sens::Credit, Montant::new(montant)),
+            ],
+        };
+        dossier
+            .valider(
+                &u,
+                &[
+                    ecriture(jour(2027, 6, 1), "X-1", "2394", "521", 250_000),
+                    ecriture(jour(2028, 1, 15), "X-2", "411", "701", 400_000),
+                ],
+                &Suivi::default(),
+            )
+            .unwrap();
+        (dossier, u)
+    }
+
+    #[test]
+    fn l_exercice_precedent_et_les_anomalies_se_voient() {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é deux {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let (dossier, u) = deux_exercices(&depot, "Mot-de-passe d'essai é1");
+
+        let avant = consulter(&dossier, &u, 0).unwrap().unwrap();
+        let apres = consulter(&dossier, &u, -1).unwrap().unwrap();
+        assert_eq!(
+            apres.precedent.as_ref().map(ToString::to_string),
+            Some("2027".into())
+        );
+        // La colonne précédente de 2028 est la colonne courante de 2027.
+        let courante = |c: &Contenu, r: &str, colonne: usize| {
+            c.lignes(Onglet::Resultat)
+                .into_iter()
+                .find(|l| l.reference == r)
+                .unwrap()
+                .cellules[colonne]
+                .clone()
+        };
+        assert_eq!(courante(&apres, "XI", 5), courante(&avant, "XI", 4));
+        assert_eq!(courante(&apres, "XI", 4), "400\u{a0}000");
+        assert!(
+            apres
+                .controles(Onglet::Bilan)
+                .iter()
+                .any(|t| t.contains("à-nouveaux"))
+        );
+        // Le compte sans poste est signalé avec son montant.
+        let anomalies = avant.anomalies(Onglet::Bilan);
+        let sans_poste = anomalies
+            .iter()
+            .find(|a| a.compte.as_str().starts_with("2394"))
+            .unwrap();
+        assert_eq!(sans_poste.solde, Montant::new(250_000));
+        assert!(
+            avant
+                .controles(Onglet::Bilan)
+                .iter()
+                .any(|t| t.contains("BZ"))
+        );
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    /// Prépare un dossier d'essai pour les captures d'écran, dans
+    /// `COMPTA_BANC_ETATS`.
+    #[test]
+    #[ignore = "banc des captures"]
+    fn banc_des_captures() {
+        let racine = std::env::var("COMPTA_BANC_ETATS").unwrap();
+        deux_exercices(
+            &Depot::new(std::path::Path::new(&racine)),
+            "Essai-captures-2027",
+        );
+    }
+
+    #[test]
+    fn les_montants_tapes_se_lisent() {
+        assert_eq!(
+            lire_montant(" -1\u{a0}250 000 "),
+            Some(Some(Montant::new(-1_250_000)))
+        );
+        assert_eq!(lire_montant(""), Some(None));
+        assert_eq!(lire_montant("12,5"), None);
+        assert_eq!(lire_montant("douze"), None);
+    }
+
+    #[test]
+    fn les_notes_citees_sont_retrouvees() {
+        let notes = liste_des_notes();
+        assert_eq!(notes.len(), 46);
+        assert_eq!(notes_citees("3C&28", &notes), ["3C", "28"]);
+        assert_eq!(notes_citees("3e", &notes), ["3E"]);
+        assert_eq!(notes_citees("15", &notes), ["15A", "15B"]);
+        assert_eq!(notes_citees("8", &notes), ["8"]);
+        assert!(notes_citees("", &notes).is_empty());
+    }
+}
