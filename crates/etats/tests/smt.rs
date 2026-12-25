@@ -261,3 +261,17 @@ fn notes_totaux_certains_le_reste_a_saisir() {
     assert_eq!(n[0].lignes[0].montant, Err(Motif::ASaisir));
     assert_eq!(n[2].colonnes.len(), 2);
 }
+
+/// Report rattrapé : les à-nouveaux enregistrés en avril ouvrent janvier.
+#[test]
+fn a_nouveaux_enregistres_tard_dans_le_report() {
+    let mut d = e(1, "AN", 1, &[("521", 1000), ("101", -1000)])
+        .donnees()
+        .clone();
+    d.date_enregistrement = NaiveDate::from_ymd_opt(2030, 4, 1).unwrap();
+    let an = EcritureValidee::reconstruire(d, 1, 1, Empreinte::default()).unwrap();
+    let banque = NumeroCompte::nouveau("521").unwrap();
+    let janvier = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
+    let j = journal_tresorerie(&[an], &banque, janvier).unwrap();
+    assert_eq!(j.report.unites(), 1000);
+}

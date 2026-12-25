@@ -633,8 +633,14 @@ pub fn journal_tresorerie(
         if recette == Montant::ZERO && depense == Montant::ZERO {
             continue;
         }
-        let le = (d.date_enregistrement.year(), d.date_enregistrement.month());
         let ouverture = d.journal.as_str() == A_NOUVEAUX;
+        // Un report rattrapé reste l'ouverture, à sa date de valeur.
+        let date = if ouverture {
+            d.date_valeur
+        } else {
+            d.date_enregistrement
+        };
+        let le = (date.year(), date.month());
         if le < du_mois || (ouverture && le == du_mois) {
             j.report = j.report.plus(net)?;
         } else if le == du_mois {
