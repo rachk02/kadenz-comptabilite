@@ -244,6 +244,57 @@ fn reste_a_affecter(conn: &Connection, code: &CodeExercice) -> Resultat<i64> {
     )?)
 }
 
+/// Les comptes 13 à solder et leurs montants (débit moins crédit), dont la
+/// somme est `reste`. `None` si rien ne les désigne sûrement.
+fn porteurs(
+    conn: &Connection,
+    code: &CodeExercice,
+    ouverture: &[(NumeroCompte, Montant)],
+    reste: Montant,
+) -> Resultat<Option<Vec<(NumeroCompte, Montant)>>> {
+    let mut requete = conn.prepare(
+        "SELECT l.compte, sum(iif(l.sens = 1, l.montant, -l.montant))
+         FROM ecriture e CROSS JOIN ligne l ON l.ecriture = e.rang
+         WHERE e.exercice = ?1 AND l.compte >= '13' AND l.compte < '14'
+             AND NOT EXISTS (SELECT 1 FROM ligne g WHERE g.ecriture = e.rang
+                             AND g.compte >= '6' AND g.compte < '9')
+         GROUP BY l.compte ORDER BY l.compte",
+    )?;
+    let mut soldes = Vec::new();
+    let mut lignes = requete.query([code.as_str()])?;
+    while let Some(r) = lignes.next()? {
+        let solde = Montant::new(r.get(1)?);
+        if solde != Montant::ZERO {
+            soldes.push((NumeroCompte::nouveau(&r.get::<_, String>(0)?)?, solde));
+        }
+    }
+    let sens = |m: Montant| m.unites().signum();
+    let memes: Vec<_> = soldes
+        .iter()
+        .filter(|(_, s)| sens(*s) == sens(reste))
+        .cloned()
+        .collect();
+    // Une ouverture avec bénéfice et perte reste telle quelle.
+    let de_l_ouverture = soldes.iter().all(|(compte, solde)| {
+        ouverture.iter().any(|(o, montant)| {
+            o == compte
+                && sens(*montant) == sens(*solde)
+                && solde.unites().unsigned_abs() <= montant.unites().unsigned_abs()
+        })
+    });
+    if memes.len() == soldes.len() || de_l_ouverture {
+        return Ok(Some(soldes));
+    }
+    // Un seul compte du bon côté et assez garni ; les autres viennent du
+    // résultat de l'exercice viré d'un compte 13 à l'autre.
+    Ok(match memes.as_slice() {
+        [(compte, solde)] if solde.unites().unsigned_abs() >= reste.unites().unsigned_abs() => {
+            Some(vec![(compte.clone(), reste)])
+        }
+        _ => None,
+    })
+}
+
 /// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
 /// elle déplace un montant du 13 sans toucher aux classes 6 à 8.
 fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
@@ -700,24 +751,14 @@ impl Dossier {
             };
             Ok(Ligne::new(NumeroCompte::nouveau(compte)?, sens, montant))
         };
-        // Sur les comptes de l'ouverture : le résultat de l'exercice, viré d'un
-        // compte 13 à l'autre, ne change ni le reste ni ces comptes.
-        let ouvert = Montant::somme(ouverture.iter().map(|o| o.1))?;
-        let restes = if reste == ouvert {
-            ouverture
-        } else {
-            match ouverture.as_slice() {
-                [(compte, solde)] if solde.unites().signum() == reste.unites().signum() => {
-                    vec![(compte.clone(), reste)]
-                }
-                _ => {
-                    return Err(refus(
-                        "Le résultat est déjà affecté en partie : saisissez le reste à la main.",
-                        &[],
-                    ));
-                }
-            }
-        };
+        // Débiter les comptes 13 qui portent le solde aujourd'hui : le résultat
+        // peut avoir été viré au 130 ou au 1301.
+        let restes = porteurs(&tx, code, &ouverture, reste)?.ok_or_else(|| {
+            refus(
+                "Les comptes 13 ne disent pas lequel porte le résultat à affecter : saisissez l'affectation à la main.",
+                &[],
+            )
+        })?;
         let mut lignes = Vec::new();
         for (compte, solde) in &restes {
             lignes.push(ligne(compte.as_str(), solde.oppose()?)?);

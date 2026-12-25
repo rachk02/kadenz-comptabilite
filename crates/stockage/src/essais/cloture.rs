@@ -825,3 +825,28 @@ fn affectation_sans_le_resultat_de_l_exercice_ni_double_brouillard() {
     e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
     assert!(proposee(&e, 2028).is_none());
 }
+
+/// Le résultat viré au 1301 laisse le 131 à zéro : la proposition débite le
+/// 1301, affecté en partie ou non.
+#[test]
+fn affectation_depuis_le_compte_qui_porte_le_solde() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let benefice = compte_de(&e, "131");
+    let instance = compte_de(&e, "1301");
+    passer(&mut e, le(2028, 1, 15), &benefice, &instance, 800);
+    let du_1301 = |m| {
+        vec![
+            (instance.as_str().to_owned(), Sens::Debit, m),
+            ("103".into(), Sens::Credit, m),
+        ]
+    };
+    assert_eq!(lignes_de(&proposee(&e, 2028).unwrap()), du_1301(800));
+    let report = compte_de(&e, "121");
+    passer(&mut e, le(2028, 2, 1), &instance, &report, 300);
+    assert_eq!(lignes_de(&proposee(&e, 2028).unwrap()), du_1301(500));
+}
