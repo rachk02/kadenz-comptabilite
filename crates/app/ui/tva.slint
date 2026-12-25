@@ -1,14 +1,518 @@
-// Écran en cours de construction : un seul propriétaire par fichier.
-import { PageVide } from "page-vide.slint";
+// Écran TVA : état préparatoire (pas une déclaration). Chaque montant s'ouvre sur
+// ses lignes ; les réglages sont dans le second onglet.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
 import { Page, Pages } from "navigation.slint";
+import { Bouton, Case, ChampLigne, Onglets, Theme, Titre, TraitAttente } from "composants.slint";
+import { BoutonDit } from "cloture.slint";
+
+export struct RangeeTvaUi {
+    // 0 intertitre, 1 en-têtes de colonnes, 2 ligne, 3 total.
+    genre: int,
+    titre: string,
+    cellules: [string],
+    // Montant que la case ouvre ; -1 : rien.
+    ids: [int],
+}
+
+export struct DetailTvaUi {
+    date: string,
+    ecriture: string,
+    piece: string,
+    compte: string,
+    libelle: string,
+    montant: string,
+}
+
+export struct JournalTvaUi {
+    code: string,
+    libelle: string,
+    liquidation: bool,
+}
+
+export struct TauxTvaUi {
+    libelle: string,
+    taux: string,
+    comptes: string,
+}
 
 export global TvaApi {
+    in-out property <int> onglet;
+    in property <[string]> exercices;
+    in-out property <int> exercice: -1;
+    in property <[string]> periodes;
+    in-out property <int> periode;
+    in property <[RangeeTvaUi]> rangees;
+    in property <string> avertissement;
+
+    in property <bool> detail-ouvert;
+    in property <string> detail-titre;
+    in property <[DetailTvaUi]> detail;
+    in property <string> detail-total;
+
+    in property <[JournalTvaUi]> journaux;
+    in property <[TauxTvaUi]> taux;
+    in property <bool> peut-parametrer;
+    in-out property <string> nouveau-libelle;
+    in-out property <string> nouveau-taux;
+    in-out property <string> nouveaux-comptes;
+
+    in-out property <bool> lecture;
+    in-out property <bool> occupe;
+    in-out property <string> message;
+    in-out property <bool> erreur;
+    // Faux tant que la page n'a pas montré le dernier message.
+    in-out property <bool> message-vu;
+
+    callback afficher();
+    callback ouvrir(id: int);
+    callback fermer-detail();
+    callback basculer-journal(code: string);
+    callback ajouter-taux();
+    callback retirer-taux(rang: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
 }
 
-export component PageTva inherits PageVide {
-    titre: Pages.libelle(Page.tva);
-    icone: Pages.icone(Page.tva);
-    onglets: Pages.onglets(Page.tva);
+component Colonne inherits Text {
+    in property <length> large;
+    in property <bool> nombre;
+
+    width: root.large;
+    color: Theme.texte;
+    font-size: root.nombre ? Theme.taille-petite : Theme.taille-courante;
+    vertical-alignment: center;
+    horizontal-alignment: root.nombre ? Theme.fin : Theme.debut;
+    overflow: elide;
+}
+
+component Etat inherits VerticalLayout {
+    vertical-stretch: 1;
+
+    if TvaApi.rangees.length == 0 && !TvaApi.lecture: Text {
+        vertical-stretch: 1;
+        text: @tr("Aucune écriture de TVA (comptes 443, 445, 444) pour cette période. Elles apparaissent après leur validation.");
+        color: Theme.texte-secondaire;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if TvaApi.rangees.length > 0: ListView {
+        vertical-stretch: 1;
+
+        for r in TvaApi.rangees: Rectangle {
+            height: r.genre == 0 ? 42px : 34px;
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: r.genre == 1 ? Theme.bordure : Theme.fond-discret;
+            }
+
+            if r.genre == 0 || (r.genre == 1 && r.cellules[0] == "" && r.cellules[3] == ""): Text {
+                width: parent.width;
+                height: parent.height;
+                text: r.titre;
+                font-weight: r.genre == 0 ? 700 : 400;
+                color: r.genre == 0 ? Theme.texte : Theme.texte-secondaire;
+                vertical-alignment: r.genre == 0 ? bottom : center;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+
+            if r.genre != 0 && !(r.genre == 1 && r.cellules[0] == "" && r.cellules[3] == ""): HorizontalLayout {
+                spacing: 6px;
+                padding-right: 14px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.titre;
+                    font-weight: r.genre == 3 ? 700 : 400;
+                    color: r.genre == 1 ? Theme.texte-secondaire : Theme.texte;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                    overflow: elide;
+                }
+
+                for cellule[i] in r.cellules: Rectangle {
+                    width: 130px;
+                    border-radius: Theme.rayon;
+                    border-width: clavier.has-focus ? 1px : 0px;
+                    border-color: Theme.accent;
+                    background: zone.enabled && zone.has-hover ? Theme.doux-survol : transparent;
+                    accessible-role: button;
+                    accessible-enabled: r.ids[i] >= 0;
+                    accessible-label: r.titre + " " + cellule;
+                    accessible-action-default => {
+                        if (r.ids[i] >= 0) {
+                            TvaApi.ouvrir(r.ids[i]);
+                        }
+                    }
+
+                    clavier := FocusScope {
+                        enabled: r.ids[i] >= 0 && !TvaApi.lecture;
+                        key-pressed(e) => {
+                            if (e.text == Key.Return || e.text == " ") {
+                                TvaApi.ouvrir(r.ids[i]);
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        zone := TouchArea {
+                            enabled: r.ids[i] >= 0 && !TvaApi.lecture;
+                            mouse-cursor: self.enabled ? pointer : default;
+                            clicked => {
+                                TvaApi.ouvrir(r.ids[i]);
+                            }
+                        }
+                    }
+
+                    Text {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text: cellule;
+                        font-weight: r.genre == 3 ? 700 : 400;
+                        font-size: Theme.taille-petite;
+                        color: r.genre == 1 ? Theme.texte-secondaire : Theme.texte;
+                        vertical-alignment: center;
+                        horizontal-alignment: Theme.fin;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Detail inherits VerticalLayout {
+    vertical-stretch: 1;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: TvaApi.detail-titre;
+            font-weight: 700;
+            color: Theme.texte;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+            wrap: word-wrap;
+        }
+
+        Bouton {
+            text: @tr("Revenir");
+            clicked => {
+                TvaApi.fermer-detail();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        padding-right: 14px;
+
+        Colonne {
+            large: 82px;
+            text: @tr("Date");
+        }
+
+        Colonne {
+            large: 80px;
+            text: @tr("Écriture");
+        }
+
+        Colonne {
+            large: 80px;
+            text: @tr("Pièce");
+        }
+
+        Colonne {
+            large: 62px;
+            text: @tr("Compte");
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Libellé");
+            color: Theme.texte;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
+        }
+
+        Colonne {
+            large: 110px;
+            nombre: true;
+            text: @tr("Montant");
+        }
+    }
+
+    ListView {
+        vertical-stretch: 1;
+
+        for l in TvaApi.detail: HorizontalLayout {
+            height: 40px;
+            spacing: 8px;
+            padding-right: 14px;
+
+            Colonne {
+                large: 82px;
+                text: l.date;
+            }
+
+            Colonne {
+                large: 80px;
+                text: l.ecriture;
+            }
+
+            Colonne {
+                large: 80px;
+                text: l.piece;
+                wrap: word-wrap;
+            }
+
+            Colonne {
+                large: 62px;
+                text: l.compte;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: l.libelle;
+                color: Theme.texte;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
+            }
+
+            Colonne {
+                large: 110px;
+                nombre: true;
+                text: l.montant;
+            }
+        }
+    }
+
+    Text {
+        text: @tr("Total : {}", TvaApi.detail-total);
+        font-weight: 700;
+        color: Theme.texte;
+        horizontal-alignment: Theme.fin;
+    }
+}
+
+component Reglages inherits VerticalLayout {
+    property <string> raison: TvaApi.peut-parametrer ? "" : @tr("Votre rôle ne permet pas de paramétrer le dossier.");
+
+    vertical-stretch: 1;
+
+    defile := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: contenu.preferred-height;
+
+        contenu := VerticalLayout {
+            y: 0px;
+            width: defile.visible-width;
+            height: self.preferred-height;
+            padding-right: 4px;
+            alignment: start;
+            spacing: 8px;
+
+            Text {
+                text: @tr("Journaux de liquidation : leurs lignes 443 et 445 sont mises à part des mouvements.");
+                color: Theme.texte;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.debut;
+            }
+
+            if !TvaApi.peut-parametrer: Text {
+                text: root.raison;
+                color: Theme.texte-secondaire;
+                horizontal-alignment: Theme.debut;
+            }
+
+            for j in TvaApi.journaux: HorizontalLayout {
+                alignment: start;
+
+                Case {
+                    text: j.code + " - " + j.libelle;
+                    checked: j.liquidation;
+                    enabled: TvaApi.peut-parametrer && !TvaApi.occupe;
+                    toggled => {
+                        TvaApi.basculer-journal(j.code);
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 12px;
+            }
+
+            Text {
+                text: @tr("Taux de TVA du dossier : un taux se reconnaît aux comptes 443 ou 445 mouvementés.");
+                color: Theme.texte;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.debut;
+            }
+
+            if TvaApi.taux.length == 0: Text {
+                text: @tr("Aucun taux réglé.");
+                color: Theme.texte-secondaire;
+                horizontal-alignment: Theme.debut;
+            }
+
+            for t[i] in TvaApi.taux: HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: t.libelle + " - " + t.taux + " - " + t.comptes;
+                    color: Theme.texte;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+
+                BoutonDit {
+                    text: @tr("Retirer");
+                    raison: root.raison;
+                    attente: TvaApi.occupe;
+                    clicked => {
+                        TvaApi.retirer-taux(i);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                ChampLigne {
+                    horizontal-stretch: 1;
+                    placeholder-text: @tr("Libellé du taux");
+                    enabled: TvaApi.peut-parametrer;
+                    text <=> TvaApi.nouveau-libelle;
+                }
+
+                ChampLigne {
+                    width: 110px;
+                    placeholder-text: @tr("Taux en %");
+                    enabled: TvaApi.peut-parametrer;
+                    text <=> TvaApi.nouveau-taux;
+                }
+
+                ChampLigne {
+                    width: 200px;
+                    placeholder-text: @tr("Comptes 443 ou 445");
+                    enabled: TvaApi.peut-parametrer;
+                    text <=> TvaApi.nouveaux-comptes;
+                    accepted => {
+                        TvaApi.ajouter-taux();
+                    }
+                }
+
+                BoutonDit {
+                    text: @tr("Ajouter");
+                    raison: root.raison;
+                    attente: TvaApi.occupe;
+                    clicked => {
+                        TvaApi.ajouter-taux();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PageTva inherits FocusScope {
+    key-pressed(e) => {
+        if (e.text == Key.Escape && TvaApi.detail-ouvert) {
+            TvaApi.fermer-detail();
+            return accept;
+        }
+        reject
+    }
+    // Un message reçu hors de la page attend d'être vu une fois.
+    property <string> recu: TvaApi.message;
+    changed recu => {
+        TvaApi.message-vu = true;
+    }
+    init => {
+        if (TvaApi.message-vu) {
+            TvaApi.message = "";
+            TvaApi.erreur = false;
+        }
+        TvaApi.message-vu = true;
+        TvaApi.afficher();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 8px;
+
+        Titre {
+            text: Pages.libelle(Page.tva);
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            // Sens unique, et absente sans liste : une liste vidée ramène son propre
+            // choix à 0, qui ne doit pas devenir celui du prochain dossier.
+            if TvaApi.exercices.length > 0: ListeDeroulante {
+                width: 200px;
+                model: TvaApi.exercices;
+                current-index: TvaApi.exercice;
+                selected => {
+                    TvaApi.exercice = self.current-index;
+                    TvaApi.periode = 0;
+                    TvaApi.afficher();
+                }
+            }
+
+            ListeDeroulante {
+                width: 200px;
+                model: TvaApi.periodes;
+                current-index <=> TvaApi.periode;
+                selected => {
+                    TvaApi.afficher();
+                }
+            }
+        }
+
+        Onglets {
+            titres: [@tr("État"), @tr("Réglages")];
+            courant <=> TvaApi.onglet;
+        }
+
+        if TvaApi.message != "": Text {
+            text: TvaApi.message;
+            color: TvaApi.erreur ? Theme.erreur : Theme.texte;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
+        }
+
+        if TvaApi.avertissement != "": Text {
+            text: TvaApi.avertissement;
+            font-weight: 700;
+            color: Theme.texte;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.debut;
+        }
+
+        if TvaApi.lecture: TraitAttente { }
+
+        if TvaApi.onglet == 0 && !TvaApi.detail-ouvert: Etat { }
+
+        if TvaApi.onglet == 0 && TvaApi.detail-ouvert: Detail { }
+
+        if TvaApi.onglet == 1: Reglages { }
+    }
 }
