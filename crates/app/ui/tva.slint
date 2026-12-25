@@ -121,6 +121,7 @@ component Etat inherits VerticalLayout {
 
             if r.genre != 0 && !(r.genre == 1 && r.cellules[0] == "" && r.cellules[3] == ""): HorizontalLayout {
                 spacing: 6px;
+                padding-right: 14px;
 
                 Text {
                     horizontal-stretch: 1;
@@ -197,6 +198,7 @@ component Detail inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: 8px;
+        padding-right: 14px;
 
         Colonne {
             large: 82px;
@@ -218,9 +220,12 @@ component Detail inherits VerticalLayout {
             text: @tr("Compte");
         }
 
-        Colonne {
+        Text {
             horizontal-stretch: 1;
             text: @tr("Libellé");
+            color: Theme.texte;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.debut;
         }
 
         Colonne {
@@ -236,6 +241,7 @@ component Detail inherits VerticalLayout {
         for l in TvaApi.detail: HorizontalLayout {
             height: 40px;
             spacing: 8px;
+            padding-right: 14px;
 
             Colonne {
                 large: 82px;
@@ -258,10 +264,14 @@ component Detail inherits VerticalLayout {
                 text: l.compte;
             }
 
-            Colonne {
+            Text {
                 horizontal-stretch: 1;
                 text: l.libelle;
+                color: Theme.texte;
                 wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.debut;
             }
 
             Colonne {
