@@ -56,7 +56,9 @@ pub fn creer(
 }
 
 /// Ajoute au moins `lignes` lignes validées en 2027 : des ventes à trois lignes
-/// et des encaissements à deux lignes, par lots de 2 000 écritures.
+/// et des encaissements à deux lignes, par lots de 2 000 écritures. Chaque
+/// encaissement porte sur la facture qui le précède ; une sur cinq n'est payée
+/// qu'à moitié : aucun client n'est créditeur.
 pub fn remplir(
     dossier: &mut Dossier,
     acteur: &Utilisateur,
@@ -93,12 +95,19 @@ pub fn remplir(
                 Ligne::new(c.clone(), sens, Montant::new(montant))
             };
             let (journal, libelle, contenu) = if piece.is_multiple_of(2) {
+                let facture = piece - 1;
+                let du = i64::from(facture % 97 + 1) * 1_000 + i64::from(facture % 13 + 1) * 100;
+                let paye = if facture.is_multiple_of(5) {
+                    du / 2
+                } else {
+                    du
+                };
                 (
                     "EN",
                     "Règlement reçu, chèque n°",
                     vec![
-                        ligne(&banque, Sens::Debit, ht),
-                        ligne(&client, Sens::Credit, ht),
+                        ligne(&banque, Sens::Debit, paye),
+                        ligne(&client, Sens::Credit, paye),
                     ],
                 )
             } else {

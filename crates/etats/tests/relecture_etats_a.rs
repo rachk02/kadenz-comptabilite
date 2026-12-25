@@ -208,7 +208,7 @@ fn colonne_precedente_fausse_non_signalee() {
                 precedents: Some(&n1),
                 saisies: &s,
             },
-            Some((&n2, &faux)),
+            Some((Some(&n2), &faux)),
         )
         .unwrap();
     let zh_avant = f.ligne("ZH").unwrap().precedent;

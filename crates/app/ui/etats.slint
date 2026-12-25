@@ -102,6 +102,8 @@ export global EtatsApi {
     callback exporter(format: int);
     // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
     callback oublier();
+    // Textes et montants tapés, pas enregistrés : perdus à la déconnexion.
+    in property <int> non-enregistres;
 }
 
 // `largeur` 0 : la colonne prend la place restante.

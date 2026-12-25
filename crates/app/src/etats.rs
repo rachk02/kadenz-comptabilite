@@ -4,6 +4,8 @@
 
 mod export;
 mod lecture;
+#[cfg(test)]
+mod relecture;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -21,6 +23,8 @@ use lecture::{Contenu, Detail, Ligne, Note, Onglet, consulter, montant};
 
 const PANNE: &str = "La lecture s'est arrêtée sur une erreur inattendue.";
 const FERME: &str = "Le dossier n'est plus ouvert.";
+/// Plus grand montant saisi accepté, en valeur absolue.
+const SAISIE_MAX: u64 = 999_999_999_999_999;
 const SEUL: &str = "Votre rôle permet de lire, pas de modifier.";
 
 struct Ecran {
@@ -36,6 +40,73 @@ struct Ecran {
     ligne: Option<Ligne>,
     /// Textes de notes tapés et pas encore enregistrés, par exercice et numéro.
     brouillons: BTreeMap<(CodeExercice, &'static str), String>,
+    /// Montants tapés et pas encore enregistrés, par exercice et référence.
+    montants: BTreeMap<(CodeExercice, String), String>,
+}
+
+/// Ce que le fichier exporté ne contient pas, faute d'enregistrement.
+fn non_enregistres(onglet: Onglet) -> String {
+    let mut absents = Vec::new();
+    avec(|e, _| {
+        let Some(code) = e.contenu.as_ref().map(|c| c.exercice.code().clone()) else {
+            return;
+        };
+        absents = match onglet {
+            Onglet::Notes => e
+                .brouillons
+                .keys()
+                .filter(|k| k.0 == code)
+                .map(|k| format!("note {}", k.1))
+                .collect(),
+            Onglet::Flux => e
+                .montants
+                .keys()
+                .filter(|k| k.0 == code)
+                .map(|k| k.1.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
+    });
+    if absents.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Non enregistré, absent du fichier : {}.",
+            absents.join(", ")
+        )
+    }
+}
+
+/// Garde le montant tapé dans la fiche ouverte s'il diffère de l'enregistré.
+fn garder_brouillon(e: &mut Ecran, f: &FenetrePrincipale) {
+    let api = f.global::<EtatsApi>();
+    let Some(c) = e.contenu.clone() else { return };
+    let Some(reference) = e.ligne.as_ref().map(|l| l.reference.clone()) else {
+        return;
+    };
+    if !api.get_fiche_a_saisir() {
+        return;
+    }
+    let tape = api.get_saisie_texte().to_string();
+    let cle = (c.exercice.code().clone(), reference.clone());
+    if tape
+        == c.saisies
+            .get(&reference)
+            .map(|m| montant(*m))
+            .unwrap_or_default()
+    {
+        e.montants.remove(&cle);
+    } else {
+        e.montants.insert(cle, tape);
+    }
+    compter(e, f);
+}
+
+/// Nombre de textes et de montants tapés et pas enregistrés.
+fn compter(e: &Ecran, f: &FenetrePrincipale) {
+    let nombre = e.brouillons.len() + e.montants.len();
+    f.global::<EtatsApi>()
+        .set_non_enregistres(i32::try_from(nombre).unwrap_or(i32::MAX));
 }
 
 thread_local! {
@@ -237,6 +308,7 @@ fn modifier_note(e: &mut Ecran, f: &FenetrePrincipale, texte: &str) {
     }
     api.set_note_modifiee(modifiee);
     api.set_note_message("".into());
+    compter(e, f);
     let ui = api.get_notes();
     if let Some(mut n) = ui.row_data(rang) {
         n.brouillon = modifiee;
@@ -285,6 +357,7 @@ fn enregistrer_note(e: &mut Ecran, f: &FenetrePrincipale) {
                 if e.brouillons.get(&cle) == Some(&texte) {
                     e.brouillons.remove(&cle);
                 }
+                compter(e, f);
                 afficher(e, f);
             }
             Err(message) => f.global::<EtatsApi>().set_note_message(message.into()),
@@ -293,6 +366,7 @@ fn enregistrer_note(e: &mut Ecran, f: &FenetrePrincipale) {
 }
 
 fn fermer_fiche(e: &mut Ecran, f: &FenetrePrincipale) {
+    garder_brouillon(e, f);
     let api = f.global::<EtatsApi>();
     e.detail_generation += 1;
     e.ligne = None;
@@ -313,19 +387,27 @@ fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
     else {
         return;
     };
+    garder_brouillon(e, f);
     let flux = Onglet::depuis(onglet) == Onglet::Flux;
     let a_saisir = flux && compta_etats::A_SAISIR.contains(&ligne.reference.as_str());
-    let mut infos = Vec::new();
+    // Le titre ne porte que la référence : le libellé entier se lit dessous.
+    let mut infos = vec![ligne.cellules[1].clone()];
     if a_saisir {
+        let brouillon = e
+            .montants
+            .get(&(c.exercice.code().clone(), ligne.reference.clone()));
+        if brouillon.is_some() {
+            infos.push("Montant tapé, pas encore enregistré.".into());
+        }
         infos.push(
             "Montant saisi, non calculé. Un décaissement se tape avec le signe moins. \
              Champ vidé : la ligne redevient à saisir."
                 .to_string(),
         );
         api.set_saisie_texte(
-            c.saisies
-                .get(&ligne.reference)
-                .map(|m| montant(*m))
+            brouillon
+                .cloned()
+                .or_else(|| c.saisies.get(&ligne.reference).map(|m| montant(*m)))
                 .unwrap_or_default()
                 .into(),
         );
@@ -343,7 +425,12 @@ fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
         }
     }
     api.set_fiche_a_saisir(a_saisir);
-    api.set_fiche_titre(ligne.titre.as_str().into());
+    let titre = if ligne.reference.is_empty() {
+        "Total"
+    } else {
+        ligne.reference.as_str()
+    };
+    api.set_fiche_titre(titre.into());
     api.set_fiche_infos(textes(infos));
     // Flux précédent non calculé : ses parts ne valent pas 0, elles manquent.
     let avec_precedent = c.precedent.is_some()
@@ -364,6 +451,17 @@ fn ouvrir(e: &mut Ecran, f: &FenetrePrincipale, onglet: i32, rang: i32) {
                 raison: "".into(),
                 avant: avec_precedent && p.montant == Montant::ZERO,
             })
+            .chain(ligne.saisis.iter().map(|s| CompteEtatUi {
+                compte: "".into(),
+                libelle: s.titre.as_str().into(),
+                montant: montant(s.montant).into(),
+                precedent: match s.precedent {
+                    Some(p) if avec_precedent => montant(p).into(),
+                    _ => "".into(),
+                },
+                raison: "montant saisi".into(),
+                avant: false,
+            }))
             .collect(),
     ));
     api.set_fiche_compte("".into());
@@ -480,12 +578,21 @@ fn enregistrer_saisie(e: &mut Ecran, f: &FenetrePrincipale) {
         );
         return;
     };
+    if valeur.is_some_and(|m| m.unites().unsigned_abs() > SAISIE_MAX) {
+        api.set_saisie_erreur("Montant trop grand : quinze chiffres au plus.".into());
+        return;
+    }
     let code = c.exercice.code().clone();
+    let cle = (code.clone(), reference.clone());
     ecrire(
         e,
         Box::new(move |d, u| lecture::garder_saisie(d, u, &code, &reference, valeur)),
-        |e, f, fait| match fait {
+        move |e, f, fait| match fait {
             Ok(()) => {
+                // Enregistré : plus rien à garder de la fiche.
+                e.montants.remove(&cle);
+                e.ligne = None;
+                compter(e, f);
                 fermer_fiche(e, f);
                 afficher(e, f);
             }
@@ -534,8 +641,10 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
 fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
     let api = f.global::<EtatsApi>();
     e.generation += 1;
-    e.brouillons.clear();
     vider(e, f);
+    e.brouillons.clear();
+    e.montants.clear();
+    compter(e, f);
     api.set_exercices(ModelRc::default());
     api.set_exercice(-1);
     api.set_onglet(0);
@@ -555,13 +664,20 @@ fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
     let exercice = api.get_exercice();
     let format = export::Format::depuis(format);
     let nom = export::nom_propose(onglet, &api.get_code(), format);
+    let absents = non_enregistres(onglet);
     api.set_export_en_cours(true);
     api.set_export_message("".into());
     let (faible, lecteur) = (f.as_weak(), lecteur.clone());
     std::thread::spawn(move || {
         let suite = catch_unwind(AssertUnwindSafe(|| {
-            export::choisir_fichier(&nom, format)
-                .map(|chemin| export::exporter(&lecteur, exercice, onglet, format, &chemin))
+            let prepare = match export::lire(&lecteur, exercice, onglet) {
+                Ok(p) => p,
+                Err(message) => return Some(Err(message)),
+            };
+            export::choisir_fichier(&nom, format).map(|chemin| {
+                export::ecrire(&lecteur, &prepare, format, &chemin)
+                    .map(|message| format!("{message}{absents}"))
+            })
         }))
         .unwrap_or_else(|_| {
             Some(Err(
@@ -594,6 +710,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
             notes: lecture::liste_des_notes(),
             ligne: None,
             brouillons: BTreeMap::new(),
+            montants: BTreeMap::new(),
         });
     });
     let api = f.global::<EtatsApi>();

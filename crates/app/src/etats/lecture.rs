@@ -236,7 +236,9 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             precedents: precedents.as_ref(),
             saisies: &saisies_n,
         },
-        anterieurs.as_ref().map(|s| (s, &saisies_avant)),
+        avant
+            .as_ref()
+            .map(|_| (anterieurs.as_ref(), &saisies_avant)),
     )?;
 
     let mut communs = Vec::new();
@@ -338,7 +340,17 @@ pub(crate) struct Ligne {
     pub reference: String,
     pub titre: String,
     pub composants: Vec<Composant>,
+    /// Parts d'un total qui ne viennent d'aucun compte : les lignes saisies.
+    pub saisis: Vec<Saisi>,
     pub statut: Statut,
+}
+
+/// Un montant saisi qui entre dans un total.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Saisi {
+    pub titre: String,
+    pub montant: Montant,
+    pub precedent: Option<Montant>,
 }
 
 fn intertitre(largeur: usize, libelle: &str) -> Ligne {
@@ -381,6 +393,7 @@ impl Contenu {
                             titre: format!("{reference} {}", p.modele.libelle),
                             reference,
                             composants: p.composants.clone(),
+                            saisis: Vec::new(),
                             statut: p.statut,
                         }
                     }));
@@ -407,6 +420,7 @@ impl Contenu {
                         titre: format!("{reference} {}", p.modele.libelle),
                         reference,
                         composants: p.composants.clone(),
+                        saisis: Vec::new(),
                         statut: p.statut,
                     }
                 })
@@ -441,12 +455,38 @@ impl Contenu {
                             .to_string(),
                         reference,
                         composants: l.composants.clone(),
+                        saisis: self.saisis(&l.modele.formule),
                         statut: l.statut,
                     }
                 })
                 .collect(),
             Onglet::Notes => Vec::new(),
         }
+    }
+
+    /// Les lignes saisies qu'une formule du tableau des flux additionne.
+    fn saisis(&self, formule: &str) -> Vec<Saisi> {
+        formule
+            .split('+')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .filter_map(|t| self.flux.ligne(t))
+            .flat_map(|l| {
+                let reference = l.modele.reference.as_str();
+                if A_SAISIR.contains(&reference) {
+                    l.montant
+                        .map(|montant| Saisi {
+                            titre: format!("{reference} {}", l.modele.libelle),
+                            montant,
+                            precedent: l.precedent,
+                        })
+                        .into_iter()
+                        .collect()
+                } else {
+                    self.saisis(&l.modele.formule)
+                }
+            })
+            .collect()
     }
 
     /// Les comptes signalés d'un état.
@@ -532,16 +572,65 @@ impl Contenu {
                     comparer(zh(true), self.flux.controle_precedent, phrase, avant);
                 }
                 if zh(false).is_none() {
-                    textes.push(
-                        "La trésorerie de fin (ZH) ne se calcule pas : des lignes manquent. \
-                         Un montant à saisir se tape même quand il vaut 0."
-                            .into(),
-                    );
+                    textes.extend(self.pourquoi_zh_manque());
                 }
+                textes.extend(self.signes_a_verifier());
             }
             Onglet::Notes => {}
         }
         textes
+    }
+
+    fn pourquoi_zh_manque(&self) -> Vec<String> {
+        let mut textes = Vec::new();
+        let manquantes: Vec<&str> = A_SAISIR
+            .into_iter()
+            .filter(|r| !self.saisies.contains_key(*r))
+            .collect();
+        if !manquantes.is_empty() {
+            textes.push(format!(
+                "La trésorerie de fin (ZH) ne se calcule pas : lignes à saisir {}. Un montant \
+                 à saisir se tape même quand il vaut 0.",
+                manquantes.join(", ")
+            ));
+        }
+        if self.precedent.is_none() {
+            textes.push(
+                "Sans exercice précédent, les variations (FB à FE) et la trésorerie d'ouverture \
+                 (ZA) ne se calculent pas : ni ZG ni ZH."
+                    .into(),
+            );
+        }
+        if textes.is_empty() {
+            textes.push(
+                "La trésorerie de fin (ZH) ne se calcule pas : un total dépasse la capacité ou \
+                 une ligne reste non calculée. Vérifiez les montants saisis."
+                    .into(),
+            );
+        }
+        textes
+    }
+
+    /// Un libellé en « - » attend un montant négatif, en « + » un montant positif.
+    fn signes_a_verifier(&self) -> Vec<String> {
+        self.flux
+            .lignes
+            .iter()
+            .filter_map(|l| {
+                let reference = l.modele.reference.as_str();
+                let m = self.saisies.get(reference)?.unites();
+                let libelle = l.modele.libelle.trim_start();
+                let (signe, attendu) = match libelle.chars().next()? {
+                    '-' if m > 0 => ("-", "négatif"),
+                    '+' if m < 0 => ("+", "positif"),
+                    _ => return None,
+                };
+                Some(format!(
+                    "{reference} : libellé en « {signe} », montant attendu {attendu}. Vérifiez \
+                     le signe saisi."
+                ))
+            })
+            .collect()
     }
 
     /// Les lignes des états qui citent une note.

@@ -10,10 +10,12 @@ use compta_domaine::Monnaie;
 use compta_editions::etats::{self as modeles, Signalement};
 use compta_editions::texte::Polices;
 use compta_editions::{Edition, Livre, excel, pdf};
-use compta_stockage::{Dossier, Utilisateur};
+use compta_stockage::{Dossier, Droit, Utilisateur};
 
 use super::lecture::{Contenu, Lu, Onglet, consulter, liste_des_notes};
 use crate::session::Lecteur;
+
+const FERME: &str = "Le dossier n'est plus ouvert.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Format {
@@ -70,7 +72,10 @@ fn livre(c: &Contenu, onglet: Onglet) -> Livre {
             ..Signalement::default()
         })
         .collect();
-    signales.extend(modeles::signalements(&c.anomalies(onglet)));
+    signales.extend(modeles::signalements(
+        &c.anomalies(onglet),
+        c.precedent.is_some(),
+    ));
     match onglet {
         Onglet::Bilan => modeles::bilan(debut, &c.bilan, &signales),
         Onglet::Resultat => modeles::resultat(debut, &c.resultat, &signales),
@@ -122,6 +127,9 @@ pub(super) fn preparer(
     onglet: Onglet,
     date: NaiveDate,
 ) -> Lu<Prepare> {
+    if !u.role.autorise(Droit::Exporter) {
+        return Err("Votre rôle ne permet pas d'exporter.".into());
+    }
     let contenu = consulter(dossier, u, exercice)?.ok_or("Le dossier n'a pas d'exercice.")?;
     let fiche = dossier.fiche(u)?;
     Ok(Prepare {
@@ -139,16 +147,9 @@ pub(super) fn preparer(
     })
 }
 
-/// Lit, rend et écrit l'état dans `chemin`. Bloque : jamais sur le fil de
-/// l'interface. Rend la phrase à montrer.
-pub(super) fn exporter(
-    lecteur: &Lecteur,
-    exercice: i32,
-    onglet: Onglet,
-    format: Format,
-    chemin: &Path,
-) -> Result<String, String> {
-    const FERME: &str = "Le dossier n'est plus ouvert.";
+/// Lit l'état montré. Bloque : jamais sur le fil de l'interface. La lecture
+/// précède le choix du fichier, pour que le dossier ne change pas entre les deux.
+pub(super) fn lire(lecteur: &Lecteur, exercice: i32, onglet: Onglet) -> Result<Prepare, String> {
     let date = Local::now().date_naive();
     let (envoi, reception) = channel();
     lecteur.lire(Box::new(move |ouvert| {
@@ -157,7 +158,16 @@ pub(super) fn exporter(
             .and_then(|(d, u)| preparer(d, u, exercice, onglet, date).map_err(|e| e.to_string()));
         let _ = envoi.send(lu);
     }));
-    let prepare = reception.recv().map_err(|_| FERME.to_string())??;
+    reception.recv().map_err(|_| FERME.to_string())?
+}
+
+/// Rend et écrit l'état lu dans `chemin`. Rend la phrase à montrer.
+pub(super) fn ecrire(
+    lecteur: &Lecteur,
+    prepare: &Prepare,
+    format: Format,
+    chemin: &Path,
+) -> Result<String, String> {
     let octets = prepare.rendre(format).map_err(|e| e.to_string())?;
     std::fs::write(chemin, octets).map_err(|e| {
         format!("Le fichier n'a pas pu être écrit : {e}. Fermez-le s'il est ouvert ailleurs.")

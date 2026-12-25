@@ -34,8 +34,12 @@ pub struct Signalement {
     pub precedent: Option<Montant>,
 }
 
-/// Les comptes signalés, avec leur solde.
-pub fn signalements<'a>(anomalies: impl IntoIterator<Item = &'a Anomalie>) -> Vec<Signalement> {
+/// Les comptes signalés, avec leur solde ; sans exercice précédent, sa colonne
+/// reste vide.
+pub fn signalements<'a>(
+    anomalies: impl IntoIterator<Item = &'a Anomalie>,
+    avec_precedent: bool,
+) -> Vec<Signalement> {
     anomalies
         .into_iter()
         .map(|a| Signalement {
@@ -45,7 +49,7 @@ pub fn signalements<'a>(anomalies: impl IntoIterator<Item = &'a Anomalie>) -> Ve
                 raison(a.raison)
             ),
             montant: Some(a.solde),
-            precedent: Some(a.solde_precedent),
+            precedent: avec_precedent.then_some(a.solde_precedent),
         })
         .collect()
 }
