@@ -33,10 +33,12 @@ fn taille(octets: u64) -> String {
 pub(super) fn montrer(f: &FenetrePrincipale) {
     let lignes: Vec<LignePieceJointe> = etat(|e| {
         let jointes = e.jointes.iter().map(|p| LignePieceJointe {
+            id: p.id as i32,
             nom: p.nom.as_str().into(),
             detail: taille(p.taille).into(),
         });
         let attente = e.a_joindre.iter().map(|c| LignePieceJointe {
+            id: 0,
             nom: nom_du_fichier(c).into(),
             detail: "jointe à l'enregistrement".into(),
         });
@@ -202,24 +204,23 @@ fn joindre(f: &FenetrePrincipale) {
     );
 }
 
-fn retirer(f: &FenetrePrincipale, rang: i32) {
+/// Par identifiant, pas par rang : la liste a pu changer depuis la question.
+/// Un fichier qui attend encore n'en a pas, son nom le désigne.
+fn retirer(f: &FenetrePrincipale, id: i32, nom: &str) {
     if !api(f).get_peut_saisir() || figee(f) {
         return;
     }
-    let Ok(rang) = usize::try_from(rang) else {
-        return;
-    };
-    let jointe = etat(|e| {
-        let jointe = e.jointes.get(rang).map(|p| (p.id, e.repris));
-        if jointe.is_none() {
-            let attente = rang - e.jointes.len();
-            if attente < e.a_joindre.len() {
-                e.a_joindre.remove(attente);
+    let id = i64::from(id);
+    let brouillon = etat(|e| {
+        if id == 0 {
+            if let Some(i) = e.a_joindre.iter().position(|c| nom_du_fichier(c) == nom) {
+                e.a_joindre.remove(i);
             }
+            return None;
         }
-        jointe
+        e.repris.filter(|_| e.jointes.iter().any(|p| p.id == id))
     });
-    let Some((id, Some(brouillon))) = jointe else {
+    let Some(brouillon) = brouillon else {
         return montrer(f);
     };
     travailler(
@@ -350,9 +351,9 @@ pub(super) fn installer(f: &FenetrePrincipale) {
             }
         }
     });
-    a.on_retirer_piece(move |rang| {
+    a.on_retirer_piece(move |id, nom| {
         if let Some(f) = w.upgrade() {
-            retirer(&f, rang);
+            retirer(&f, id, &nom);
         }
     });
     a.on_ouvrir_piece(ouvrir);

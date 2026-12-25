@@ -245,7 +245,7 @@ fn resume(a: &Apercu) -> String {
 
 fn totaux(a: &Apercu) -> String {
     format!(
-        "Total du fichier (F CFA) : débit {}, crédit {}.",
+        "Total du fichier (FCFA) : débit {}, crédit {}.",
         montant(a.total_debit.unites()),
         montant(a.total_credit.unites())
     )

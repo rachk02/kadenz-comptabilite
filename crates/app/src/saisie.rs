@@ -186,8 +186,8 @@ struct Etat {
     /// Fichiers qui n'ont pu être joints à un brouillard quitté : ils
     /// l'attendent.
     en_attente: HashMap<i64, Vec<PathBuf>>,
-    /// La fermeture a déjà dit ce qu'elle abandonnerait.
-    averti: bool,
+    /// Fichiers que la fermeture a déjà annoncés comme abandonnés.
+    averti: Vec<PathBuf>,
     /// Modèle dont le nouveau nom est demandé.
     renomme: Option<i64>,
 }
@@ -479,11 +479,12 @@ pub(crate) fn empechement(f: &FenetrePrincipale) -> Option<String> {
                 pieces::noms(&e.a_joindre)
             ));
         }
-        if e.en_attente.is_empty() || e.averti {
+        let fichiers: Vec<PathBuf> = e.en_attente.values().flatten().cloned().collect();
+        // Tout a déjà été dit : la seconde fermeture passe.
+        if fichiers.iter().all(|c| e.averti.contains(c)) {
             return None;
         }
-        e.averti = true;
-        let fichiers: Vec<PathBuf> = e.en_attente.values().flatten().cloned().collect();
+        e.averti.clone_from(&fichiers);
         Some(format!(
             "Pas encore joint : {}. Reprenez la pièce au brouillard, ou fermez à nouveau pour abandonner.",
             pieces::noms(&fichiers)
@@ -1003,13 +1004,7 @@ fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
         .collect();
     let droits =
         [Droit::Saisir, Droit::Valider, Droit::Parametrer].map(|droit| u.role.autorise(droit));
-    // Les dossiers créés avant gardent « F CFA » : affiché « FCFA » ici aussi.
-    let monnaie = d
-        .pays_et_systeme()?
-        .0
-        .monnaie()
-        .symbole()
-        .replace("F CFA", "FCFA");
+    let monnaie = d.pays_et_systeme()?.0.monnaie().symbole().to_string();
     Ok((journaux, comptes, droits, monnaie, d.calendrier(u)?))
 }
 
@@ -1675,5 +1670,41 @@ mod essais {
         assert_eq!(chercher(&comptes, "éxploitation"), [3]);
         assert_eq!(chercher(&comptes, "zzz"), [0usize; 0]);
         assert_eq!(chercher(&comptes, "").len(), 4);
+    }
+}
+
+#[cfg(test)]
+mod relecture_seconde {
+    use super::*;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use std::rc::Rc;
+
+    struct P(Rc<MinimalSoftwareWindow>);
+    impl slint::platform::Platform for P {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// Averti une fois, le logiciel doit encore dire les fichiers choisis après.
+    #[test]
+    fn un_nouveau_fichier_en_attente_est_encore_annonce_a_la_fermeture() {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(P(w))).unwrap();
+        let f = FenetrePrincipale::new().unwrap();
+        etat(|e| e.en_attente.insert(1, vec!["premier.pdf".into()]));
+        assert!(empechement(&f).is_some());
+        // Il ne ferme pas : la pièce 1 est reprise, puis un autre fichier est refusé.
+        etat(|e| {
+            e.en_attente.clear();
+            e.en_attente.insert(2, vec!["second.pdf".into()]);
+        });
+        let dit = empechement(&f);
+        assert!(
+            dit.is_some(),
+            "second.pdf abandonné à la fermeture sans un mot"
+        );
     }
 }

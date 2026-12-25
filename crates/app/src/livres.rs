@@ -1258,9 +1258,16 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
     api.on_ouvrir(|vue, ligne| avec(|e, f| ouvrir(e, f, rang(vue), ligne)));
     api.on_fermer_fiche(|| avec(fermer_fiche));
     api.on_ouvrir_piece(|id| {
-        crate::saisie::ouvrir_validee(id.into(), |f, r| {
-            f.global::<LivresApi>()
-                .set_fiche_erreur(r.err().unwrap_or_default().into());
+        let mut generation = 0;
+        avec(|e, _| generation = e.fiche_generation);
+        crate::saisie::ouvrir_validee(id.into(), move |_, r| {
+            // La fiche a changé entre-temps : l'erreur n'est plus la sienne.
+            avec(|e, f| {
+                if e.fiche_generation == generation {
+                    f.global::<LivresApi>()
+                        .set_fiche_erreur(r.err().unwrap_or_default().into());
+                }
+            });
         });
     });
     api.on_oublier(|| avec(oublier));

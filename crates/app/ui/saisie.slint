@@ -35,6 +35,7 @@ export struct LigneModele {
 }
 
 export struct LignePieceJointe {
+    id: int,
     nom: string,
     detail: string,
 }
@@ -43,7 +44,7 @@ export global SaisieApi {
     in property <[LignePieceJointe]> pieces;
     callback joindre-piece();
     callback ouvrir-piece(int);
-    callback retirer-piece(int);
+    callback retirer-piece(int, string);
 
     // Onglet de la page : 0 l'écriture, 1 les modèles.
     in-out property <int> onglet;
@@ -173,9 +174,19 @@ component Saisie inherits FocusScope {
     changed tour => {
         self.activer();
     }
-    // Le clavier revient après une confirmation.
+    // Le clavier revient après une confirmation : la fenêtre le prend à sa
+    // fermeture, il se reprend juste après.
     property <int> reponses: Confirmation.reponses;
-    changed reponses => { self.activer(); }
+    property <bool> a-rendre;
+    changed reponses => { self.a-rendre = true; }
+    Timer {
+        interval: 40ms;
+        running: root.a-rendre;
+        triggered => {
+            root.a-rendre = false;
+            root.activer();
+        }
+    }
 
     // Le champ demandé avant que la page existe.
     property <bool> pret;
@@ -487,7 +498,7 @@ component Saisie inherits FocusScope {
         }
 
         Libelle {
-            text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut ou un clic : reprendre une ligne. Ctrl+Suppr ou la croix au survol : la retirer. Ctrl+J : joindre un fichier\u{a0}; un clic sur son nom l'ouvre.");
+            text: @tr("Entrée : champ suivant. Compte vide puis Entrée : enregistrer. Ctrl+Haut ou un clic : reprendre une ligne. Ctrl+Suppr ou la croix au survol : la retirer. Ctrl+J : joindre un fichier. Un clic sur son nom l'ouvre.");
             wrap: word-wrap;
         }
 
@@ -718,7 +729,16 @@ component Modeles inherits FocusScope {
     }
     // Le clavier revient après une confirmation.
     property <int> reponses: Confirmation.reponses;
-    changed reponses => { root.focus(); }
+    property <bool> a-rendre;
+    changed reponses => { self.a-rendre = true; }
+    Timer {
+        interval: 40ms;
+        running: root.a-rendre;
+        triggered => {
+            root.a-rendre = false;
+            root.focus();
+        }
+    }
     // Un autre modèle choisi : le nom demandé ne vaut plus.
     property <int> choisi: SaisieApi.modele-choisi;
     changed choisi => {
@@ -822,25 +842,29 @@ export component PageSaisie inherits Rectangle {
     // La demande de suppression d'un modèle est en cours.
     property <bool> demande;
     // Pièce jointe dont le retrait est demandé.
-    property <int> retrait: -1;
+    property <bool> retrait;
+    property <int> retrait-id;
+    property <string> retrait-nom;
     property <int> reponses: Confirmation.reponses;
 
     changed reponses => {
         if (root.demande && Confirmation.accepte) {
             SaisieApi.supprimer-modele();
         }
-        if (root.retrait >= 0 && Confirmation.accepte) {
-            SaisieApi.retirer-piece(root.retrait);
+        if (root.retrait && Confirmation.accepte) {
+            SaisieApi.retirer-piece(root.retrait-id, root.retrait-nom);
         }
         root.demande = false;
-        root.retrait = -1;
+        root.retrait = false;
     }
 
     function demander-retrait(rang: int) {
         if (!SaisieApi.peut-saisir || rang >= SaisieApi.pieces.length) {
             return;
         }
-        root.retrait = rang;
+        root.retrait = true;
+        root.retrait-id = SaisieApi.pieces[rang].id;
+        root.retrait-nom = SaisieApi.pieces[rang].nom;
         Confirmation.demander(@tr("Retirer la pièce jointe « {} » ?", SaisieApi.pieces[rang].nom), @tr("Retirer"), true);
     }
 

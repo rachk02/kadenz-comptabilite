@@ -551,12 +551,17 @@ component Fiche inherits FicheLaterale {
             }
             for p in LivresApi.fiche-pieces: HorizontalLayout {
                 spacing: 8px;
+                // L'anneau de focus du bouton ne se coupe pas au bord.
+                padding: 3px;
                 Text {
                     horizontal-stretch: 1;
+                    // Un nom long sans espace s'élide au lieu d'élargir la fiche.
+                    min-width: 0px;
+                    preferred-width: 0px;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.debut;
                     text: p.nom;
-                    wrap: word-wrap;
+                    overflow: elide;
                 }
                 Bouton {
                     text: @tr("Ouvrir");

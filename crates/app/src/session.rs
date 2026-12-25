@@ -760,9 +760,12 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_entreprise(Entreprise::default());
     api.set_comptes(modele(Vec::new()));
     api.set_alerte_sauvegarde("".into());
-    api.set_retour_erreur(perdus.is_some());
-    api.set_retour(perdus.unwrap_or_default().into());
-    api.set_avis("".into());
+    api.set_retour("".into());
+    // Dit sur l'écran qui suit (connexion ou choix du dossier), jusqu'à la
+    // prochaine ouverture.
+    if let Some(perdus) = perdus {
+        api.set_avis(perdus.into());
+    }
     montrer_fiche(&api, Default::default());
     api.set_sauvegardes(modele(Vec::new()));
     api.set_sauvegarde_choisie("".into());
@@ -807,12 +810,12 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             }
         }
         Reponse::Connexion(nom) => {
-            api.set_avis("".into());
             api.set_nom_entreprise(nom.into());
             api.set_erreurs(Erreurs::default());
             api.set_ecran(Ecran::Connexion);
         }
         Reponse::Ouvert(o) => {
+            api.set_avis("".into());
             let o = *o;
             // Une fiche en cours de saisie n'est pas écrasée par une relecture.
             let intacte = fiche_intacte(&api);
@@ -887,8 +890,13 @@ fn appliquer(f: &FenetrePrincipale, reponse: Reponse) {
             oublier(f);
             api.set_nom_entreprise(nom.into());
             api.set_erreurs(Erreurs::default());
+            let perdus = api.get_avis();
             api.set_avis(
-                "Sauvegarde restaurée. Connectez-vous avec un compte de cette sauvegarde.".into(),
+                format!(
+                    "Sauvegarde restaurée. Connectez-vous avec un compte de cette sauvegarde. {perdus}"
+                )
+                .trim_end()
+                .into(),
             );
             api.set_ecran(Ecran::Connexion);
         }
