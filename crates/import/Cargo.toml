@@ -9,5 +9,9 @@ publish.workspace = true
 compta-domaine.workspace = true
 compta-plan.workspace = true
 compta-stockage.workspace = true
+calamine.workspace = true
 chrono.workspace = true
 csv.workspace = true
+
+[dev-dependencies]
+rust_xlsxwriter.workspace = true
