@@ -180,6 +180,11 @@ impl Dossier {
                     id
                 }
             };
+            // Un compte subdivisé depuis son rattachement reste sur sa fiche.
+            let rattaches = tx
+                .prepare("SELECT compte FROM tiers_compte WHERE tiers = ?1")?
+                .query_map([id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             tx.execute("DELETE FROM tiers_compte WHERE tiers = ?1", [id])?;
             for compte in comptes {
                 let numero = compte.as_str();
@@ -203,7 +208,7 @@ impl Dossier {
                         |r| r.get(0),
                     )
                     .optional()?;
-                if connu != Some(true) {
+                if connu != Some(true) && !rattaches.iter().any(|c| c == numero) {
                     return Err(refus(
                         "Le compte {} n'est pas un compte de détail du plan.",
                         &[&numero],

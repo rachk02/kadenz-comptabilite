@@ -147,6 +147,49 @@ fn empreinte_releve(contenu: &[u8]) -> Empreinte {
     empreinte_fichier(&net)
 }
 
+/// Un relevé de ce compte, non retiré, a les mêmes soldes et les mêmes lignes
+/// (date, montant, libellé aux espaces près). La référence dépend de la colonne
+/// choisie : elle ne compte pas.
+fn contenu_deja_la(conn: &Connection, compte: &str, releve: &Releve) -> Resultat<bool> {
+    let net = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut lues: Vec<(String, i64, String)> = releve
+        .lignes
+        .iter()
+        .map(|l| (iso(l.date), l.montant.unites(), net(&l.libelle)))
+        .collect();
+    lues.sort();
+    let mut memes = conn.prepare(
+        "SELECT id FROM releve
+         WHERE compte = ?1 AND annule_le IS NULL AND ouverture = ?2 AND cloture = ?3",
+    )?;
+    let ids = memes
+        .query_map(
+            params![compte, releve.ouverture.unites(), releve.cloture.unites()],
+            |r| r.get::<_, i64>(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        // La ligne 0 est le solde d'ouverture ajouté au premier relevé.
+        let mut requete = conn.prepare(
+            "SELECT date, montant, libelle FROM releve_ligne WHERE releve = ?1 AND ordre > 0",
+        )?;
+        let mut gardees = requete
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    net(&r.get::<_, String>(2)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<(String, i64, String)>>>()?;
+        gardees.sort();
+        if gardees == lues {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn numero(texte: String) -> Resultat<NumeroCompte> {
     Ok(NumeroCompte::nouveau(&texte)?)
 }
@@ -519,6 +562,13 @@ impl Dossier {
             if deja {
                 return Err(refus("Ce fichier de relevé est déjà importé.", &[]));
             }
+            // Le même relevé réenregistré change d'octets, pas de contenu.
+            if contenu_deja_la(tx, compte.as_str(), releve)? {
+                return Err(refus(
+                    "Ce relevé est déjà importé : mêmes soldes et mêmes lignes.",
+                    &[],
+                ));
+            }
             let dernier: Option<(String, i64)> = tx
                 .query_row(
                     "SELECT fin, cloture FROM releve WHERE compte = ?1 AND annule_le IS NULL
@@ -587,6 +637,27 @@ impl Dossier {
             )?;
             Ok(id)
         })
+    }
+
+    /// Le relevé que `annuler_releve` accepterait pour ce compte.
+    pub fn releve_retirable(
+        &self,
+        acteur: &Utilisateur,
+        compte: &NumeroCompte,
+    ) -> Resultat<Option<i64>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let dernier: Option<(i64, bool)> = self
+            .conn
+            .query_row(
+                "SELECT r.id, EXISTS (SELECT 1 FROM pointage_element e
+                     WHERE e.cote = 2 AND e.piece = r.id AND e.actif = 1)
+                 FROM releve r WHERE r.compte = ?1 AND r.annule_le IS NULL
+                 ORDER BY r.id DESC LIMIT 1",
+                [compte.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(dernier.filter(|(_, pointe)| !pointe).map(|(id, _)| id))
     }
 
     /// Retire le dernier relevé d'un compte, s'il n'est pas pointé.
