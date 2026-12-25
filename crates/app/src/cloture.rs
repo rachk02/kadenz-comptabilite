@@ -212,7 +212,7 @@ const MENSUELS: [Attendu; 2] = [
     ),
 ];
 
-const ANNUELS: [Attendu; 14] = [
+const ANNUELS: [Attendu; 15] = [
     (
         Nature::ExercicesPrecedents,
         "Les exercices précédents sont clos",
@@ -269,6 +269,11 @@ const ANNUELS: [Attendu; 14] = [
         Lien::Balance,
     ),
     (Nature::Classe9, "Comptes de la classe 9", Lien::Balance),
+    (
+        Nature::ASolder,
+        "Les virements internes et comptes de liaison sont soldés",
+        Lien::Balance,
+    ),
     (
         Nature::Affectation,
         "Le résultat antérieur est affecté",

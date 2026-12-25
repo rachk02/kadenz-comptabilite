@@ -224,6 +224,40 @@ struct Colonne {
 }
 
 impl Tables {
+    /// Les réponses du dossier corrigent FD (comptes à l'actif) et FE (au
+    /// passif) : le compte y entre ou en sort.
+    fn appliquer_reponses(
+        &self,
+        bilan: &Bilan,
+        ligne: &str,
+        case: &mut Case,
+    ) -> Result<(), ErreurEtat> {
+        let (etat, actif) = match ligne {
+            "FD" => (&bilan.actif, true),
+            "FE" => (&bilan.passif, false),
+            _ => return Ok(()),
+        };
+        if self.exploitation.is_empty() {
+            return Ok(());
+        }
+        case.parts
+            .retain(|c, _| !self.exploitation.contains_key(c.as_str()));
+        // Les sous-totaux du bilan répètent les comptes : une part par compte.
+        for c in etat.postes.iter().flat_map(|p| &p.composants) {
+            if self.exploitation.get(c.compte.as_str()) == Some(&true) {
+                let variation = c.montant.moins(c.precedent)?;
+                let flux = if actif {
+                    variation.oppose()?
+                } else {
+                    variation
+                };
+                case.parts.insert(c.compte.clone(), flux);
+            }
+        }
+        case.montant = Some(Montant::somme(case.parts.values().copied())?);
+        Ok(())
+    }
+
     fn colonne_de_flux(&self, e: Exercices) -> Result<Colonne, ErreurEtat> {
         let resultat = self.compte_de_resultat(e.soldes, None)?;
         let bilan = self.bilan(e.soldes, e.precedents)?;
@@ -232,6 +266,25 @@ impl Tables {
             .regles
             .iter()
             .any(|r| r.etat == "bilan-passif" && !r.comptes.est_vide());
+        let parts_de_tresorerie = || -> Result<BTreeMap<NumeroCompte, Montant>, ErreurEtat> {
+            let mut parts = BTreeMap::new();
+            for (poste, actif) in [
+                (bilan.actif.poste("BT"), true),
+                (bilan.passif.poste("DT"), false),
+            ] {
+                for c in poste.into_iter().flat_map(|p| &p.composants) {
+                    if c.precedent != Montant::ZERO {
+                        let m = if actif {
+                            c.precedent
+                        } else {
+                            c.precedent.oppose()?
+                        };
+                        ajouter(&mut parts, &c.compte, m)?;
+                    }
+                }
+            }
+            Ok(parts)
+        };
         let tresorerie = |precedente: bool| -> Result<Option<(Montant, Statut)>, ErreurEtat> {
             let (Some(a), Some(p)) = (bilan.actif.poste("BT"), bilan.passif.poste("DT")) else {
                 return Ok(None);
@@ -254,16 +307,21 @@ impl Tables {
             let case = if reference == "FA" {
                 cafg(&resultat)?
             } else if reference == "ZA" {
-                tresorerie(true)?.map_or_else(Case::default, |(m, statut)| Case {
-                    montant: Some(m),
-                    statut,
-                    ..Case::default()
-                })
+                match tresorerie(true)? {
+                    Some((m, statut)) => Case {
+                        montant: Some(m),
+                        statut,
+                        parts: parts_de_tresorerie()?,
+                    },
+                    None => Case::default(),
+                }
             } else if let Some(&(ligne, postes, exclus, actif)) =
                 VARIATIONS.iter().find(|v| v.0 == reference)
             {
                 if e.precedents.is_some() && (ligne != "FE" || avec_passif) {
-                    variations(&bilan, ligne, postes, exclus, actif)?
+                    let mut case = variations(&bilan, ligne, postes, exclus, actif)?;
+                    self.appliquer_reponses(&bilan, ligne, &mut case)?;
+                    case
                 } else {
                     Case::default()
                 }
@@ -288,7 +346,8 @@ impl Tables {
                     let source = &cases[i];
                     statut = statut.max(source.statut);
                     montant = match (montant, source.montant) {
-                        (Some(a), Some(b)) => Some(a.plus(b)?),
+                        // Un total hors capacité reste non calculé.
+                        (Some(a), Some(b)) => a.plus(b).ok(),
                         _ => None,
                     };
                     for (compte, m) in &source.parts {
@@ -312,13 +371,17 @@ impl Tables {
                 anomalies.push(Anomalie {
                     compte: compte.clone(),
                     solde: *solde,
-                    solde_precedent: Montant::ZERO,
+                    solde_precedent: e
+                        .precedents
+                        .and_then(|p| p.get(compte))
+                        .copied()
+                        .unwrap_or_default(),
                     raison: Raison::HorsFormule,
                 });
             }
         }
         for (compte, solde, avant) in crate::comptes(e.soldes, e.precedents) {
-            if a_trancher(compte) {
+            if a_trancher(compte) && !self.exploitation.contains_key(compte.as_str()) {
                 anomalies.push(Anomalie {
                     compte: compte.clone(),
                     solde,
@@ -334,20 +397,30 @@ impl Tables {
         })
     }
 
-    /// `anterieurs` : soldes de l'exercice N-2 et lignes saisies de N-1, pour la
-    /// colonne précédente ; sans eux elle reste vide.
+    /// `anterieurs` : soldes de l'exercice N-2 s'il y en a, et lignes saisies de
+    /// N-1, pour la colonne précédente ; sans eux elle reste vide. Sans soldes
+    /// N-2, les variations et la trésorerie d'ouverture de N-1 ne se calculent pas.
     pub fn flux(
         &self,
         exercice: Exercices,
-        anterieurs: Option<(&Soldes, &Saisies)>,
+        anterieurs: Option<(Option<&Soldes>, &Saisies)>,
     ) -> Result<Flux, ErreurEtat> {
         let n = self.colonne_de_flux(exercice)?;
+        // Pour la colonne précédente, les répartitions reculent d'un exercice.
+        let mut reculees = self.clone();
+        reculees.repartitions = [
+            self.repartitions[1].clone(),
+            self.repartitions[2].clone(),
+            Default::default(),
+        ];
         let n1 = match (exercice.precedents, anterieurs) {
-            (Some(soldes), Some((avant, saisies))) => Some(self.colonne_de_flux(Exercices {
-                soldes,
-                precedents: Some(avant),
-                saisies,
-            })?),
+            (Some(soldes), Some((avant, saisies))) => {
+                Some(reculees.colonne_de_flux(Exercices {
+                    soldes,
+                    precedents: avant,
+                    saisies,
+                })?)
+            }
             _ => None,
         };
         let anomalies_precedent = n1.as_ref().map(|c| c.anomalies.clone());
@@ -378,7 +451,7 @@ impl Tables {
         }
         let zh = lignes.iter().find(|l| l.modele.reference == "ZH");
         let ecart = |zh: Option<Montant>, controle: Option<Montant>| match (zh, controle) {
-            (Some(zh), Some(c)) => zh.moins(c).map(Some),
+            (Some(zh), Some(c)) => Ok::<_, ErreurEtat>(zh.moins(c).ok()),
             _ => Ok(None),
         };
         let controle_precedent = n1.as_ref().and_then(|c| c.controle);

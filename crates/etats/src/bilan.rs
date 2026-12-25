@@ -111,7 +111,60 @@ impl Tables {
                     Place::Poste(r, colonne, statut) => (Some(r), colonne, statut),
                     Place::Partage(refs, colonne, statut) => {
                         let refs: Vec<_> = refs.into_iter().collect();
-                        signaler(&mut anomalies, compte, solde, avant, Raison::NonReparti);
+                        // Une déduction ou un passif se lit en crédit.
+                        let attendu = if actif(refs[0]) && colonne == Colonne::Brut {
+                            m
+                        } else {
+                            m.oppose()?
+                        };
+                        let saisie = self.repartitions[exercice].get(numero).filter(|p| {
+                            p.keys().all(|r| refs.contains(&r.as_str()))
+                                && crate::repartition_valide(p, attendu)
+                        });
+                        if let Some(parts) = saisie {
+                            for (r, part) in parts {
+                                let Some(cible) = refs.iter().find(|x| *x == r) else {
+                                    continue;
+                                };
+                                let (n, p) = if exercice == 0 {
+                                    (*part, Montant::ZERO)
+                                } else {
+                                    (Montant::ZERO, *part)
+                                };
+                                let contenu = contenus.entry(cible).or_default();
+                                contenu.statut = contenu.statut.max(statut);
+                                contenu.ajouter(colonne, compte, n, p)?;
+                            }
+                            continue;
+                        }
+                        // Sans réponse, le compte détaillé propose son poste.
+                        if let Some(r) = self.designe(numero, &refs.iter().copied().collect()) {
+                            let valeur = m.oppose()?;
+                            let (n, p) = if exercice == 0 {
+                                (valeur, Montant::ZERO)
+                            } else {
+                                (Montant::ZERO, valeur)
+                            };
+                            let contenu = contenus.entry(r).or_default();
+                            contenu.statut = contenu.statut.max(statut.max(Statut::Deduit));
+                            contenu.ajouter(colonne, compte, n, p)?;
+                            continue;
+                        }
+                        // L'exercice déjà réparti ne montre plus de montant.
+                        let montre = |e: usize, m: Montant| {
+                            if e != exercice && self.repartitions[e].contains_key(numero) {
+                                Montant::ZERO
+                            } else {
+                                m
+                            }
+                        };
+                        signaler(
+                            &mut anomalies,
+                            compte,
+                            montre(0, solde),
+                            montre(1, avant),
+                            Raison::NonReparti,
+                        );
                         (sous_total(&refs), colonne, statut.max(Statut::Deduit))
                     }
                     Place::Aucune => {

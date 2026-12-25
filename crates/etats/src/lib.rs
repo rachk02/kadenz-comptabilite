@@ -164,7 +164,26 @@ pub struct Tables {
     resultat: Vec<Modele>,
     flux: Vec<Modele>,
     regles: Vec<Regle>,
+    /// Rattachements choisis par le logiciel, hors de la table officielle.
+    choix: Vec<Regle>,
+    /// Répartitions saisies des comptes partagés : exercice N, N-1, N-2.
+    repartitions: [Repartition; 3],
+    /// Réponses du dossier : compte au sens non tranché par la source, compté
+    /// (`true`) ou non dans les variations d'exploitation.
+    exploitation: BTreeMap<String, bool>,
 }
+
+/// Une répartition vaut si sa somme est le solde et si aucune part n'est de
+/// signe contraire : une part négative fausserait un net.
+pub fn repartition_valide(parts: &BTreeMap<String, Montant>, attendu: Montant) -> bool {
+    Montant::somme(parts.values().copied()).ok() == Some(attendu)
+        && parts
+            .values()
+            .all(|m| m.unites() == 0 || m.unites().signum() == attendu.unites().signum())
+}
+
+/// Par compte partagé, le montant de chaque poste, dans le signe de la colonne.
+pub type Repartition = BTreeMap<String, BTreeMap<String, Montant>>;
 
 fn lignes(texte: &str) -> Result<Vec<csv::StringRecord>, ErreurEtat> {
     csv::ReaderBuilder::new()
@@ -198,6 +217,61 @@ impl Tables {
         Self::avec_correspondance(include_str!("../../plan/donnees/etats/correspondance.csv"))
     }
 
+    /// Les tables officielles et, à part, les rattachements choisis par le
+    /// logiciel (`etats/choix.csv`), qui ne remplacent aucune règle.
+    pub fn avec_choix() -> Result<Self, ErreurEtat> {
+        let mut tables = Self::officielles()?;
+        let mut choisies =
+            Self::avec_correspondance(include_str!("../../plan/donnees/etats/choix.csv"))?;
+        tables.choix.append(&mut choisies.regles);
+        Ok(tables)
+    }
+
+    /// Le poste que le numéro détaillé d'un compte partagé propose.
+    pub fn poste_propose(&self, compte: &str) -> Option<&str> {
+        match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
+            Place::Partage(postes, ..) => self.designe(compte, &postes),
+            _ => None,
+        }
+    }
+
+    /// Les comptes mouvementés placés par un choix du logiciel : (compte, poste).
+    pub fn places_par_choix<'a>(
+        &self,
+        soldes: impl Iterator<Item = &'a str>,
+    ) -> Vec<(&'a str, &str)> {
+        soldes
+            .filter_map(|compte| {
+                self.choix
+                    .iter()
+                    .find(|r| r.comptes.prend(compte, 1).is_some())
+                    .map(|r| r.reference.as_str())
+                    .or_else(|| self.poste_propose(compte))
+                    .map(|r| (compte, r))
+            })
+            .collect()
+    }
+
+    /// Les postes entre lesquels un compte se répartit ; vide s'il ne se partage pas.
+    pub fn postes_partages(&self, compte: &str) -> Vec<&str> {
+        match self.placer(&["bilan-actif", "bilan-passif"], compte, 1) {
+            Place::Partage(postes, ..) => postes.into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `exercice` : 0 pour N, 1 pour N-1, 2 pour N-2. Une répartition dont la
+    /// somme n'est pas le solde reste sans effet, et le compte signalé.
+    pub fn repartir(&mut self, exercice: usize, repartition: Repartition) {
+        if let Some(r) = self.repartitions.get_mut(exercice) {
+            *r = repartition;
+        }
+    }
+
+    pub fn rattacher(&mut self, reponses: BTreeMap<String, bool>) {
+        self.exploitation = reponses;
+    }
+
     /// Les modèles de `compta-plan` avec une autre correspondance.
     pub fn avec_correspondance(texte: &str) -> Result<Self, ErreurEtat> {
         let mut tables = Tables {
@@ -206,6 +280,9 @@ impl Tables {
             resultat: modeles(include_str!("../../plan/donnees/etats/resultat.csv"))?,
             flux: modeles(include_str!("../../plan/donnees/etats/flux.csv"))?,
             regles: Vec::new(),
+            choix: Vec::new(),
+            repartitions: Default::default(),
+            exploitation: BTreeMap::new(),
         };
         tables.ajouter_correspondance(texte)?;
         Ok(tables)
@@ -256,10 +333,28 @@ enum Place<'a> {
 }
 
 impl Tables {
+    /// Le poste de l'immobilisation qu'un amortissement ou une dépréciation
+    /// détaillé désigne (28181 : 2181), s'il est l'un de ceux du partage.
+    fn designe<'a>(&'a self, compte: &str, postes: &BTreeSet<&'a str>) -> Option<&'a str> {
+        let detail = compte.trim_end_matches('0');
+        // Il faut un chiffre significatif après le compte partagé à 4 chiffres.
+        if !(detail.starts_with("28") || detail.starts_with("29"))
+            || detail
+                .get(4..)
+                .is_none_or(|d| d.is_empty() || d.starts_with('0'))
+        {
+            return None;
+        }
+        match self.placer(&["bilan-actif"], &format!("2{}", &detail[2..]), 1) {
+            Place::Poste(r, Colonne::Brut, _) => postes.get(r).copied(),
+            _ => None,
+        }
+    }
+
     /// Où va un compte d'après les règles des états `etats`.
     fn placer<'a>(&'a self, etats: &[&str], compte: &str, solde: i64) -> Place<'a> {
         let mut prises = Vec::new();
-        for r in &self.regles {
+        for r in self.regles.iter().chain(&self.choix) {
             if !etats.contains(&r.etat.as_str()) {
                 continue;
             }

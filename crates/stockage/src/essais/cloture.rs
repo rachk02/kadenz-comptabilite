@@ -697,3 +697,21 @@ fn seconde_report_annonce_possible_mais_refuse() {
         "aucun bloquant annoncé {annonces:?}, refus réel : {refus}"
     );
 }
+
+#[test]
+fn les_comptes_a_solder_sont_signales_sans_bloquer() {
+    let mut e = Essai::neuf();
+    let banque = e.banque.clone();
+    let virement = compte_de(&e, "585");
+    passer(&mut e, le(2027, 1, 4), &virement, &banque, 500);
+    let controles = e
+        .dossier
+        .controles_cloture_exercice(&e.admin, &code(2027), aujourd_hui())
+        .unwrap();
+    let a_solder = controles
+        .iter()
+        .find(|c| c.nature == crate::Nature::ASolder)
+        .unwrap();
+    assert!(!a_solder.bloquant);
+    assert!(a_solder.message.contains(virement.as_str()));
+}

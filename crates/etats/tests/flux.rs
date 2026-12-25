@@ -125,7 +125,7 @@ fn la_colonne_precedente_demande_l_exercice_d_avant() {
                 precedents: Some(&n1),
                 saisies: &s,
             },
-            Some((&n2, &rien)),
+            Some((Some(&n2), &rien)),
         )
         .unwrap();
     assert_eq!(
