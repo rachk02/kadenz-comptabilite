@@ -1006,6 +1006,9 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
                 ordre,
                 Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_) | Ordre::Apercu(..)
             ) {
+                if crate::tiers::retenir(&f) {
+                    return;
+                }
                 match crate::saisie::garder(&f) {
                     Ok(garde) => garde,
                     Err(e) => return crate::saisie::retenir(&f, &e),

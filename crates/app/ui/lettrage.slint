@@ -17,6 +17,8 @@ export struct LigneSuivi {
     choisie: bool,
     cochable: bool,
     defaisable: bool,
+    // Rang du lettrage proposé, à partir de 1 ; 0 sinon.
+    proposition: int,
 }
 
 export struct LigneAgeeUi {
@@ -34,7 +36,9 @@ export global LettrageApi {
     in-out property <int> vue;
     in property <[LigneSuivi]> lignes;
     in-out property <int> curseur;
-    in property <[string]> propositions;
+    in property <int> propositions;
+    // 0 non lettrées, 1 lettrées, 2 toutes.
+    in-out property <int> filtre: 2;
     in property <string> ambigues;
     in property <int> choisies;
     in property <string> selection;
@@ -66,6 +70,8 @@ export global LettrageApi {
     callback delettrer(int);
     callback proposer();
     callback accepter(int);
+    callback accepter-tout();
+    callback filtrer();
     callback balance();
 }
 
@@ -126,7 +132,7 @@ export component ListeSuivi inherits VerticalLayout {
         Libelle { horizontal-stretch: 1; text: @tr("Libellé"); }
         Libelle { width: 110px; text: root.entree; horizontal-alignment: Theme.fin; }
         Libelle { width: 110px; text: root.sortie; horizontal-alignment: Theme.fin; }
-        Libelle { width: 110px; text: @tr("Suivi"); }
+        Libelle { width: 180px; text: @tr("Suivi"); }
     }
 
     clavier := FocusScope {
@@ -159,7 +165,7 @@ export component ListeSuivi inherits VerticalLayout {
         liste := ListView {
             for l[i] in root.lignes: Rectangle {
                 height: 40px;
-                background: i == root.curseur && l.titre == "" ? Theme.accent-survol : transparent;
+                background: i == root.curseur && l.titre == "" ? Theme.accent-survol : l.proposition > 0 ? Theme.doux : transparent;
 
                 TouchArea {
                     changed has-hover => {
@@ -206,14 +212,16 @@ export component ListeSuivi inherits VerticalLayout {
                     Nombre { text: l.debit; }
                     Nombre { text: l.credit; }
                     HorizontalLayout {
-                        width: 110px;
+                        width: 180px;
+                        spacing: 6px;
+                        alignment: start;
+                        if l.marque != "": Cellule { text: l.marque; color: Theme.texte-secondaire; }
                         if l.defaisable: Bouton {
                             discret: true;
-                            text: root.geste;
+                            text: l.proposition > 0 ? @tr("Accepter") : root.geste;
                             enabled: root.peut-defaire;
                             clicked => { root.defaire(i); }
                         }
-                        if !l.defaisable: Cellule { text: l.marque; color: Theme.texte-secondaire; }
                     }
                 }
             }
@@ -230,7 +238,8 @@ export component ListeSuivi inherits VerticalLayout {
 }
 
 export component PageLettrage inherits Rectangle {
-    // Demande à confirmer : 1 lettrer, 2 délettrer, 3 accepter une proposition.
+    // Demande à confirmer : 1 lettrer, 2 délettrer, 3 accepter une proposition,
+    // 4 les accepter toutes.
     property <int> demande;
     property <int> rang;
     property <int> reponses: Confirmation.reponses;
@@ -240,6 +249,7 @@ export component PageLettrage inherits Rectangle {
             if (root.demande == 1) { LettrageApi.lettrer(); }
             if (root.demande == 2) { LettrageApi.delettrer(root.rang); }
             if (root.demande == 3) { LettrageApi.accepter(root.rang); }
+            if (root.demande == 4) { LettrageApi.accepter-tout(); }
         }
         root.demande = 0;
     }
@@ -318,7 +328,8 @@ export component PageLettrage inherits Rectangle {
             Libelle {
                 text: !LettrageApi.compte-choisi ? @tr("Choisissez un compte de tiers : ses lignes validées apparaissent ici.")
                     : !LettrageApi.lu ? @tr("Lecture du compte...")
-                    : LettrageApi.lignes.length == 0 ? @tr("Aucune ligne validée sur ce compte. Validez des écritures depuis le Brouillard.")
+                    : LettrageApi.lignes.length == 0 && LettrageApi.filtre == 2 ? @tr("Aucune ligne validée sur ce compte. Validez des écritures depuis le Brouillard.")
+                    : LettrageApi.lignes.length == 0 ? @tr("Aucune ligne pour ce filtre.")
                     : LettrageApi.choisies == 0 ? @tr("Cochez les lignes qui se soldent, ou demandez des propositions.")
                     : LettrageApi.selection;
             }
@@ -326,22 +337,25 @@ export component PageLettrage inherits Rectangle {
                 text: @tr("Votre compte consulte seulement : il ne lettre pas.");
             }
 
-            for p[i] in LettrageApi.propositions: HorizontalLayout {
+            HorizontalLayout {
                 spacing: 8px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: p;
-                    vertical-alignment: center;
-                    horizontal-alignment: Theme.debut;
-                    wrap: word-wrap;
+                alignment: start;
+                Segments {
+                    model: [@tr("Non lettrées"), @tr("Lettrées"), @tr("Toutes")];
+                    current-index <=> LettrageApi.filtre;
+                    selected => { LettrageApi.filtrer(); }
                 }
-                Bouton {
-                    text: @tr("Accepter");
-                    enabled: !LettrageApi.occupe;
+                if LettrageApi.propositions > 0: Libelle {
+                    text: LettrageApi.propositions == 1 ? @tr("1 proposition, surlignée.")
+                        : @tr("{} propositions, surlignées.", LettrageApi.propositions);
+                    wrap: no-wrap;
+                }
+                if LettrageApi.propositions > 0: Bouton {
+                    text: @tr("Accepter tout");
+                    enabled: LettrageApi.peut-saisir && !LettrageApi.occupe;
                     clicked => {
-                        root.demande = 3;
-                        root.rang = i;
-                        Confirmation.demander(@tr("Lettrer cette proposition ? {}", p), @tr("Lettrer"), false);
+                        root.demande = 4;
+                        Confirmation.demander(@tr("Lettrer toutes les propositions ({}) ? Les écritures ne changent pas, et chaque lettrage pourra être défait.", LettrageApi.propositions), @tr("Lettrer"), false);
                     }
                 }
             }
@@ -361,9 +375,15 @@ export component PageLettrage inherits Rectangle {
                 basculer(r) => { LettrageApi.basculer(r); }
                 decocher => { LettrageApi.decocher(); }
                 defaire(r) => {
-                    root.demande = 2;
-                    root.rang = r;
-                    Confirmation.demander(@tr("Défaire le lettrage {} ? Ses lignes redeviennent ouvertes.", LettrageApi.lignes[r].marque), @tr("Délettrer"), true);
+                    if (LettrageApi.lignes[r].proposition > 0) {
+                        root.demande = 3;
+                        root.rang = LettrageApi.lignes[r].proposition - 1;
+                        Confirmation.demander(@tr("Lettrer la proposition {} ? Toutes ses lignes surlignées sont réunies.", LettrageApi.lignes[r].marque), @tr("Lettrer"), false);
+                    } else {
+                        root.demande = 2;
+                        root.rang = r;
+                        Confirmation.demander(@tr("Défaire le lettrage {} ? Ses lignes redeviennent ouvertes.", LettrageApi.lignes[r].marque), @tr("Délettrer"), true);
+                    }
                 }
             }
         }
@@ -385,6 +405,10 @@ export component PageLettrage inherits Rectangle {
                     width: 120px;
                     text <=> LettrageApi.arrete;
                     placeholder-text: @tr("JJ/MM/AAAA");
+                    // Actualisé dès que la date est entière, sans message pendant la frappe.
+                    edited(t) => {
+                        if (t.character-count == 10) { LettrageApi.balance(); }
+                    }
                     accepted => { LettrageApi.balance(); }
                 }
                 Libelle { text: @tr("Tranches (jours)"); wrap: no-wrap; }
@@ -392,10 +416,6 @@ export component PageLettrage inherits Rectangle {
                     width: 140px;
                     text <=> LettrageApi.bornes;
                     accepted => { LettrageApi.balance(); }
-                }
-                Bouton {
-                    text: @tr("Actualiser");
-                    clicked => { LettrageApi.balance(); }
                 }
             }
             Libelle {
@@ -408,7 +428,7 @@ export component PageLettrage inherits Rectangle {
                 spacing: 10px;
                 padding-left: 4px;
                 padding-right: 18px;
-                Libelle { horizontal-stretch: 1; text: @tr("Compte"); }
+                Libelle { horizontal-stretch: 1; text: LettrageApi.tiers == 0 ? @tr("Client ou compte") : @tr("Fournisseur ou compte"); }
                 for t in LettrageApi.tranches: Libelle { width: 96px; text: t; horizontal-alignment: Theme.fin; }
                 Libelle { width: 110px; text: @tr("Total"); horizontal-alignment: Theme.fin; }
             }
@@ -423,7 +443,7 @@ export component PageLettrage inherits Rectangle {
                         spacing: 10px;
                         Text {
                             horizontal-stretch: 1;
-                            text: a.compte + "  " + a.intitule;
+                            text: a.intitule + "  (" + a.compte + ")";
                             horizontal-alignment: Theme.debut;
                             wrap: word-wrap;
                         }

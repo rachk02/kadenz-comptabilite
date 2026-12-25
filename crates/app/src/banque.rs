@@ -1,22 +1,24 @@
-//! Rapprochement bancaire : import du relevé CSV avec aperçu, pointage et état.
+//! Rapprochement bancaire : import du relevé CSV ou Excel avec aperçu, pointage
+//! et état.
 //! Base et fichier passent par le fil de travail ; un résultat périmé est jeté.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
 use compta_domaine::rapprochement::{Element, EtatRapprochement, IdElement, Releve, pointable};
 use compta_domaine::{Montant, NumeroCompte};
-use compta_import::{ColonnesMontant, FormatReleve, lire_releve};
+use compta_import::{Analyse, Choix, ColonnesMontant, Doute, FormatReleve, analyser};
 use compta_stockage::{Dossier, Resultat, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::lettrage::{colonnes, referentiel, textes, travailler};
 use crate::saisie::{chercher, date, ecrire_date, ecrire_montant, etiquette};
 use crate::session::Ordre;
-use crate::{BanqueApi, FenetrePrincipale, LigneSuivi};
+use crate::{BanqueApi, DouteUi, FenetrePrincipale, LigneSuivi};
 
 /// Lignes montrées par l'aperçu.
 const APERCU: usize = 500;
@@ -40,12 +42,18 @@ fn solde(texte: &str) -> Option<i64> {
     Some(if negatif { -n } else { n })
 }
 
-/// Le relevé lu, gardé tel quel : ce sont ces octets qui sont importés.
-struct Lu {
-    signature: String,
+/// Le fichier choisi, gardé tel quel : ce sont ces octets qui sont importés.
+struct Fichier {
     nom: String,
-    octets: Vec<u8>,
-    releve: Releve,
+    octets: Arc<Vec<u8>>,
+    /// Ce qui est fixé : réglage retenu du compte, puis réponses de l'utilisateur.
+    choix: Choix,
+    /// Ce qui a été fixé vient du réglage retenu.
+    retenu: bool,
+    /// Le relevé admis et le format qui l'a lu.
+    admis: Option<(Releve, FormatReleve)>,
+    doutes: Vec<Doute>,
+    en_tete: Vec<String>,
 }
 
 #[derive(Default)]
@@ -57,7 +65,9 @@ struct Etat {
     /// Les suspens montrés ; `None` sur un intertitre.
     elements: Vec<Option<Element>>,
     choisis: BTreeSet<IdElement>,
-    lu: Option<Lu>,
+    fichier: Option<Fichier>,
+    /// Rang de la dernière lecture du fichier : les précédentes sont jetées.
+    lecture: u64,
     dernier_pointage: Option<i64>,
     dernier_releve: Option<i64>,
     tour: u64,
@@ -94,7 +104,8 @@ fn oublier_compte(f: &FenetrePrincipale) {
         e.tour = e.tour.wrapping_add(1);
         e.elements.clear();
         e.choisis.clear();
-        e.lu = None;
+        e.fichier = None;
+        e.lecture = e.lecture.wrapping_add(1);
         e.dernier_pointage = None;
         e.dernier_releve = None;
     });
@@ -103,8 +114,7 @@ fn oublier_compte(f: &FenetrePrincipale) {
     a.set_sans_etat("".into());
     a.set_lignes(ModelRc::default());
     a.set_curseur(0);
-    a.set_apercu(ModelRc::default());
-    a.set_resume_apercu("".into());
+    effacer_fichier(f);
     a.set_pointage_a_annuler(false);
     a.set_releve_a_retirer(false);
     montrer_selection(f);
@@ -116,6 +126,7 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
         *e = Etat {
             envoi: e.envoi.take(),
             tour: e.tour,
+            lecture: e.lecture,
             ..Etat::default()
         };
     });
@@ -126,19 +137,6 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
     a.set_vue(0);
     a.set_occupe(false);
     a.set_arrete("".into());
-    for effacer in [
-        BanqueApi::set_chemin,
-        BanqueApi::set_colonne_date,
-        BanqueApi::set_colonne_libelle,
-        BanqueApi::set_colonne_reference,
-        BanqueApi::set_colonne_montant,
-        BanqueApi::set_colonne_debit,
-        BanqueApi::set_colonne_credit,
-        BanqueApi::set_ouverture,
-        BanqueApi::set_cloture,
-    ] {
-        effacer(&a, "".into());
-    }
     a.set_message("".into());
 }
 
@@ -202,7 +200,7 @@ fn ligne_ui(e: &Element, choisie: bool) -> LigneSuivi {
     // Pointage incomplet à la date d'arrêté : à défaire, pas à pointer.
     let pointe = e.pointage.is_some();
     LigneSuivi {
-        marque: if pointe { "Pointage incomplet" } else { "" }.into(),
+        marque: if pointe { "Incomplet" } else { "" }.into(),
         choisie,
         cochable: !pointe,
         defaisable: pointe,
@@ -351,10 +349,128 @@ fn ecrire<T: Send + 'static>(
                         apres(e, rendu);
                         (e.dernier_pointage.is_some(), e.dernier_releve.is_some())
                     });
+                    if reussite == "Relevé importé." {
+                        effacer_fichier(f);
+                        api(f).set_vue(0);
+                    }
                     api(f).set_pointage_a_annuler(pointage);
                     api(f).set_releve_a_retirer(releve);
                     recevoir_etat(f, lu);
                     dire(f, reussite, false);
+                }
+                Err(e) => {
+                    // Refusé : le fichier reste, avec son bouton.
+                    api(f).set_importable(etat(|e| {
+                        e.fichier.as_ref().is_some_and(|x| x.admis.is_some())
+                    }));
+                    dire(f, &e, true);
+                }
+            }
+        },
+    );
+}
+
+fn effacer_fichier(f: &FenetrePrincipale) {
+    let a = api(f);
+    a.set_fichier("".into());
+    a.set_apercu(ModelRc::default());
+    a.set_resume_apercu("".into());
+    a.set_compris("".into());
+    a.set_doutes(ModelRc::default());
+    a.set_importable(false);
+    a.set_raison("".into());
+    a.set_ajuster(false);
+    a.set_ouverture("".into());
+    a.set_cloture("".into());
+}
+
+/// Les champs d'un choix, pour les retenir par compte de banque.
+fn en_json(format: &FormatReleve) -> serde_json::Value {
+    let c = Choix::de(format);
+    serde_json::json!({
+        "separateur": c.separateur, "format_date": c.format_date, "date": c.date,
+        "libelle": c.libelle, "reference": c.reference, "debit_credit": c.debit_credit,
+        "montant": c.montant, "debit": c.debit, "credit": c.credit, "inverse": c.inverse,
+    })
+}
+
+fn de_json(v: &serde_json::Value) -> Choix {
+    let texte = |c: &str| v[c].as_str().map(String::from);
+    Choix {
+        separateur: v["separateur"].as_u64().and_then(|n| u8::try_from(n).ok()),
+        format_date: texte("format_date"),
+        date: texte("date"),
+        libelle: texte("libelle"),
+        reference: texte("reference"),
+        debit_credit: v["debit_credit"].as_bool(),
+        montant: texte("montant"),
+        debit: texte("debit"),
+        credit: texte("credit"),
+        inverse: v["inverse"].as_bool(),
+    }
+}
+
+/// Sous le pilote d'essai, le fichier vient de `COMPTA_ESSAI_FICHIER`.
+fn choisir_fichier(f: &FenetrePrincipale) -> Option<PathBuf> {
+    if std::env::var_os("COMPTA_ESSAI_PILOTE").is_some() {
+        return std::env::var_os("COMPTA_ESSAI_FICHIER").map(PathBuf::from);
+    }
+    rfd::FileDialog::new()
+        .set_parent(&f.window().window_handle())
+        .set_title("Choisir le relevé")
+        .add_filter("Relevé CSV ou Excel", &["csv", "txt", "xlsx", "xls"])
+        .pick_file()
+}
+
+fn parcourir(f: &FenetrePrincipale) {
+    let Some(compte) = compte_choisi() else {
+        return;
+    };
+    let Some(chemin) = choisir_fichier(f) else {
+        return;
+    };
+    etat(|e| {
+        e.fichier = None;
+        e.lecture = e.lecture.wrapping_add(1);
+    });
+    effacer_fichier(f);
+    dire(f, "Lecture du fichier...", false);
+    let tour = etat(|e| e.tour);
+    travailler(
+        envoi(),
+        move |d, _| {
+            let retenu = d.lecture_releve(&compte)?.map(|v| de_json(&v));
+            let nom = chemin
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            Ok(std::fs::read(&chemin)
+                .map_err(|e| format!("Fichier illisible : {e}"))
+                .map(|octets| {
+                    // Le réglage retenu ne vaut que s'il lit encore ce fichier.
+                    let retenu = retenu
+                        .filter(|c| analyser(&octets, c, None).is_ok_and(|a| a.refus.is_none()));
+                    (nom, octets, retenu)
+                }))
+        },
+        move |f, r| {
+            if etat(|e| e.tour) != tour {
+                return;
+            }
+            match r.and_then(|r| r) {
+                Ok((nom, octets, retenu)) => {
+                    api(f).set_fichier(nom.as_str().into());
+                    etat(|e| {
+                        e.fichier = Some(Fichier {
+                            nom,
+                            octets: Arc::new(octets),
+                            retenu: retenu.is_some(),
+                            choix: retenu.unwrap_or_default(),
+                            admis: None,
+                            doutes: Vec::new(),
+                            en_tete: Vec::new(),
+                        });
+                    });
+                    relire(f);
                 }
                 Err(e) => dire(f, &e, true),
             }
@@ -362,179 +478,264 @@ fn ecrire<T: Send + 'static>(
     );
 }
 
-/// Tout ce qui change la lecture du fichier.
-fn signature(f: &FenetrePrincipale) -> String {
+/// Relit le fichier avec ce qui est fixé et les soldes tapés.
+fn relire(f: &FenetrePrincipale) {
     let a = api(f);
-    [
-        a.get_chemin().to_string(),
-        a.get_separateur().to_string(),
-        a.get_format_date().to_string(),
-        a.get_colonne_date().to_string(),
-        a.get_colonne_libelle().to_string(),
-        a.get_colonne_reference().to_string(),
-        a.get_mode_montant().to_string(),
-        a.get_colonne_montant().to_string(),
-        a.get_inverse().to_string(),
-        a.get_colonne_debit().to_string(),
-        a.get_colonne_credit().to_string(),
-        a.get_ouverture().to_string(),
-        a.get_cloture().to_string(),
-    ]
-    .join("\u{1f}")
-}
-
-fn format(f: &FenetrePrincipale) -> Result<FormatReleve, &'static str> {
-    let a = api(f);
-    let colonne = |texte: slint::SharedString| {
-        let t = texte.trim().to_string();
-        if t.is_empty() {
-            Err("Donnez le nom de chaque colonne, tel qu'il est écrit dans l'en-tête du fichier.")
-        } else {
-            Ok(t)
-        }
+    let lu = etat(|e| {
+        let fichier = e.fichier.as_mut()?;
+        fichier.admis = None;
+        e.lecture = e.lecture.wrapping_add(1);
+        Some((fichier.octets.clone(), fichier.choix.clone(), e.lecture))
+    });
+    let Some((octets, choix, lecture)) = lu else {
+        return;
     };
-    let reference = a.get_colonne_reference().trim().to_string();
-    Ok(FormatReleve {
-        separateur: match a.get_separateur() {
-            0 => b';',
-            1 => b',',
-            _ => b'\t',
-        },
-        format_date: match a.get_format_date() {
-            0 => "%d/%m/%Y",
-            1 => "%Y-%m-%d",
-            _ => "%d-%m-%Y",
-        }
-        .into(),
-        date: colonne(a.get_colonne_date())?,
-        libelle: colonne(a.get_colonne_libelle())?,
-        reference: (!reference.is_empty()).then_some(reference),
-        montant: if a.get_mode_montant() == 0 {
-            ColonnesMontant::Signe {
-                colonne: colonne(a.get_colonne_montant())?,
-                inverse: a.get_inverse(),
-            }
-        } else {
-            ColonnesMontant::DebitCredit {
-                debit: colonne(a.get_colonne_debit())?,
-                credit: colonne(a.get_colonne_credit())?,
-            }
-        },
-    })
-}
-
-fn lire_apercu(f: &FenetrePrincipale) {
-    let a = api(f);
-    etat(|e| e.lu = None);
-    a.set_apercu(ModelRc::default());
-    a.set_resume_apercu("".into());
-    let format = match format(f) {
-        Ok(format) => format,
-        Err(e) => return dire(f, e, true),
-    };
-    let (Some(ouverture), Some(cloture)) = (solde(&a.get_ouverture()), solde(&a.get_cloture()))
-    else {
-        return dire(
-            f,
-            "Les soldes d'ouverture et de clôture du relevé s'écrivent en chiffres, par exemple 150 000 ou -5 000.",
-            true,
-        );
-    };
-    // Un chemin copié depuis l'Explorateur arrive entre guillemets.
-    let chemin = a.get_chemin().trim().trim_matches('"').to_string();
-    if chemin.is_empty() {
-        return dire(f, "Indiquez le chemin du fichier CSV.", true);
-    }
-    dire(f, "Lecture du fichier...", false);
-    a.set_occupe(true);
-    let tour = etat(|e| e.tour);
-    let signature = signature(f);
+    a.set_importable(false);
+    let soldes = solde(&a.get_ouverture())
+        .zip(solde(&a.get_cloture()))
+        .map(|(o, c)| (Montant::new(o), Montant::new(c)));
     travailler(
         envoi(),
-        move |_, _| {
-            let nom = Path::new(&chemin)
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            Ok(std::fs::read(&chemin)
-                .map_err(|e| format!("Fichier illisible : {e}"))
-                .and_then(|octets| {
-                    let releve = lire_releve(
-                        &octets,
-                        &format,
-                        Montant::new(ouverture),
-                        Montant::new(cloture),
-                    )
-                    .map_err(|e| e.to_string())?;
-                    Ok(Lu {
-                        signature,
-                        nom,
-                        octets,
-                        releve,
-                    })
-                }))
-        },
+        move |_, _| Ok(analyser(&octets, &choix, soldes).map_err(|e| e.to_string())),
         move |f, r| {
-            api(f).set_occupe(false);
-            if etat(|e| e.tour) != tour {
+            if etat(|e| e.lecture) != lecture {
                 return;
             }
             match r.and_then(|r| r) {
-                Ok(lu) => montrer_apercu(f, lu),
+                Ok(analyse) => montrer_apercu(f, analyse),
                 Err(e) => dire(f, &e, true),
             }
         },
     );
 }
 
-fn montrer_apercu(f: &FenetrePrincipale, lu: Lu) {
+fn rang(en_tete: &[String], nom: &str) -> i32 {
+    en_tete
+        .iter()
+        .position(|c| c == nom)
+        .map_or(-1, |i| i as i32)
+}
+
+fn montrer_apercu(f: &FenetrePrincipale, lu: Analyse) {
+    let a = api(f);
+    let format = &lu.format;
     let lignes: Vec<LigneSuivi> = lu
-        .releve
         .lignes
         .iter()
         .take(APERCU)
         .map(|l| ligne_montant(l.date, &l.reference, &l.libelle, l.montant))
         .collect();
-    let a = api(f);
-    let total = lu.releve.lignes.len();
+    let total = lu.lignes.len();
     let suite = if total > APERCU {
         format!(" Les {APERCU} premières sont montrées.")
     } else {
         String::new()
     };
     let pluriel = if total > 1 { "s" } else { "" };
-    a.set_resume_apercu(
+    a.set_resume_apercu(if total == 0 {
+        "".into()
+    } else {
+        format!("{total} ligne{pluriel} lue{pluriel}.{suite}").into()
+    });
+
+    let source = if lu.classeur {
+        "Classeur Excel, première feuille".to_string()
+    } else {
+        let s = match format.separateur {
+            b';' => "point-virgule",
+            b',' => "virgule",
+            _ => "tabulation",
+        };
+        format!("Séparateur {s}")
+    };
+    let (montants, mode, colonne_montant, debit, credit, inverse) = match &format.montant {
+        ColonnesMontant::Signe { colonne, inverse } => {
+            let sens = if *inverse {
+                "une sortie"
+            } else {
+                "une entrée"
+            };
+            (
+                format!("montant « {colonne} », positif : {sens}"),
+                0,
+                colonne.as_str(),
+                "",
+                "",
+                *inverse,
+            )
+        }
+        ColonnesMontant::DebitCredit { debit, credit } => (
+            format!("« {debit} » : sorties, « {credit} » : entrées"),
+            1,
+            "",
+            debit.as_str(),
+            credit.as_str(),
+            false,
+        ),
+    };
+    let retenu = etat(|e| e.fichier.as_ref().is_some_and(|x| x.retenu));
+    a.set_compris(
         format!(
-            "{} : {total} ligne{pluriel}, de {} à {} {}.{suite}",
-            lu.nom,
-            ecrire_montant(lu.releve.ouverture.unites()),
-            ecrire_montant(lu.releve.cloture.unites()),
-            a.get_monnaie()
+            "{}{source} ; dates {} ; date « {} » ; libellé « {} » ; {montants}.",
+            if retenu {
+                "Réglages retenus pour ce compte. "
+            } else {
+                ""
+            },
+            lu.nom_date(),
+            format.date,
+            format.libelle,
         )
         .into(),
     );
+
+    a.set_classeur(lu.classeur);
+    // Un modèle remplacé sans raison ramènerait une colonne inconnue à la première.
+    if a.get_entetes()
+        .iter()
+        .map(|s| s.to_string())
+        .ne(lu.en_tete.iter().cloned())
+    {
+        a.set_entetes(textes(lu.en_tete.iter().cloned()));
+        a.set_entetes_reference(textes(
+            std::iter::once("Aucune".to_string()).chain(lu.en_tete.iter().cloned()),
+        ));
+    }
+    a.set_separateur(match format.separateur {
+        b';' => 0,
+        b',' => 1,
+        _ => 2,
+    });
+    a.set_format_date(
+        Analyse::formats_de_date()
+            .iter()
+            .position(|(x, _)| *x == format.format_date)
+            .map_or(0, |i| i as i32),
+    );
+    a.set_colonne_date(rang(&lu.en_tete, &format.date));
+    a.set_colonne_libelle(rang(&lu.en_tete, &format.libelle));
+    a.set_colonne_reference(
+        format
+            .reference
+            .as_deref()
+            .map_or(0, |r| rang(&lu.en_tete, r) + 1),
+    );
+    a.set_mode_montant(mode);
+    a.set_colonne_montant(rang(&lu.en_tete, colonne_montant));
+    a.set_colonne_debit(rang(&lu.en_tete, debit));
+    a.set_colonne_credit(rang(&lu.en_tete, credit));
+    a.set_inverse(inverse);
+
+    a.set_doutes(ModelRc::new(VecModel::from(
+        lu.doutes
+            .iter()
+            .map(|d| DouteUi {
+                question: d.question.as_str().into(),
+                reponses: textes(d.reponses.iter().map(|r| r.0.clone())),
+            })
+            .collect::<Vec<_>>(),
+    )));
+    // Une colonne introuvable se choisit dans les réglages.
+    if lu.refus.is_some() {
+        a.set_ajuster(true);
+    }
+    let releve = lu.releve();
+    a.set_importable(releve.is_ok());
+    a.set_raison(match &releve {
+        Ok(_) => "".into(),
+        Err(e) => e.to_string().into(),
+    });
+    // Des soldes qui ne concordent pas encore ne rougissent pas pendant la frappe.
+    a.set_raison_erreur(lu.refus.is_some());
     a.set_apercu(ModelRc::new(VecModel::from(lignes)));
-    etat(|e| e.lu = Some(lu));
+    etat(|e| {
+        if let Some(fichier) = e.fichier.as_mut() {
+            fichier.admis = releve.ok().map(|r| (r, lu.format.clone()));
+            fichier.doutes = lu.doutes;
+            fichier.en_tete = lu.en_tete;
+        }
+    });
     dire(f, "", false);
 }
 
+/// Fixe un réglage tapé ou choisi, puis relit.
+fn fixer(f: &FenetrePrincipale, choix: impl FnOnce(&[String]) -> Choix) {
+    let change = etat(|e| {
+        let fichier = e.fichier.as_mut()?;
+        let choix = choix(&fichier.en_tete);
+        fichier.choix.completer(&choix);
+        fichier.retenu = false;
+        Some(())
+    });
+    if change.is_some() {
+        relire(f);
+    }
+}
+
+/// Un réglage de la partie « Ajuster la lecture » : son rang et la valeur choisie.
+fn regler(f: &FenetrePrincipale, quoi: i32, valeur: i32) {
+    fixer(f, |en_tete| {
+        let colonne = |decalage: i32| {
+            usize::try_from(valeur - decalage)
+                .ok()
+                .and_then(|i| en_tete.get(i))
+                .cloned()
+        };
+        let mut c = Choix::default();
+        match quoi {
+            0 => c.separateur = b";,\t".get(valeur.max(0) as usize).copied(),
+            1 => {
+                c.format_date = Analyse::formats_de_date()
+                    .get(valeur.max(0) as usize)
+                    .map(|f| f.0.into());
+            }
+            2 => c.date = colonne(0),
+            3 => c.libelle = colonne(0),
+            4 => c.reference = Some(colonne(1).unwrap_or_default()),
+            5 => c.debit_credit = Some(valeur == 1),
+            6 => c.montant = colonne(0),
+            7 => c.debit = colonne(0),
+            8 => c.credit = colonne(0),
+            _ => c.inverse = Some(valeur == 1),
+        }
+        c
+    });
+}
+
 fn importer(f: &FenetrePrincipale) {
-    let Some(lu) = etat(|e| e.lu.take()) else {
+    let pret = etat(|e| {
+        let fichier = e.fichier.as_ref()?;
+        let (releve, format) = fichier.admis.clone()?;
+        Some((
+            fichier.nom.clone(),
+            fichier.octets.clone(),
+            releve,
+            en_json(&format),
+        ))
+    });
+    let Some((nom, octets, releve, lecture)) = pret else {
         return;
     };
     // L'état montré ensuite couvre tout le relevé.
-    if let Some(fin) = lu.releve.lignes.iter().map(|l| l.date).max()
+    if let Some(fin) = releve.lignes.iter().map(|l| l.date).max()
         && arrete(f).is_none_or(|d| d < fin)
     {
         api(f).set_arrete(ecrire_date(fin).into());
     }
-    api(f).set_apercu(ModelRc::default());
-    api(f).set_resume_apercu("".into());
-    api(f).set_vue(0);
+    api(f).set_importable(false);
     ecrire(
         f,
         "Relevé importé.",
-        move |d, u, c| d.importer_releve(u, c, &lu.nom, &lu.octets, &lu.releve),
-        |e, id| e.dernier_releve = Some(id),
+        move |d, u, c| {
+            let id = d.importer_releve(u, c, &nom, &octets, &releve)?;
+            // Le relevé est écrit : un réglage non retenu ne le défait pas.
+            let _ = d.regler_lecture_releve(u, c, &lecture);
+            Ok(id)
+        },
+        |e, id| {
+            e.dernier_releve = Some(id);
+            e.fichier = None;
+        },
     );
 }
 
@@ -690,18 +891,21 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
             |e, ()| e.dernier_releve = None,
         );
     });
-    quand!(on_lire_apercu, |f| { lire_apercu(&f) });
-    let faible = f.as_weak();
-    a.on_apercu_a_jour(move || {
-        let Some(f) = faible.upgrade() else {
-            return false;
-        };
-        let actuelle = signature(&f);
-        let a_jour = etat(|e| e.lu.as_ref().is_some_and(|l| l.signature == actuelle));
-        if !a_jour {
-            dire(&f, "Les réglages ont changé : refaites l'aperçu.", true);
+    quand!(on_parcourir, |f| { parcourir(&f) });
+    quand!(on_relire, |f| { relire(&f) });
+    quand!(on_regler, |f, quoi, valeur| { regler(&f, quoi, valeur) });
+    quand!(on_repondre, |f, doute, reponse| {
+        let choix = etat(|e| {
+            let d = e
+                .fichier
+                .as_ref()?
+                .doutes
+                .get(usize::try_from(doute).ok()?)?;
+            Some(d.reponses.get(usize::try_from(reponse).ok()?)?.1.clone())
+        });
+        if let Some(choix) = choix {
+            fixer(&f, |_| choix);
         }
-        a_jour
     });
     quand!(on_importer, |f| { importer(&f) });
 }
@@ -709,6 +913,30 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_reglage_retenu_se_relit_a_l_identique() {
+        for montant in [
+            ColonnesMontant::Signe {
+                colonne: "Montant".into(),
+                inverse: true,
+            },
+            ColonnesMontant::DebitCredit {
+                debit: "Débit".into(),
+                credit: "Crédit".into(),
+            },
+        ] {
+            let format = FormatReleve {
+                separateur: b';',
+                format_date: "%m/%d/%Y".into(),
+                date: "Date opération".into(),
+                libelle: "Libellé".into(),
+                reference: None,
+                montant,
+            };
+            assert_eq!(de_json(&en_json(&format)), Choix::de(&format));
+        }
+    }
 
     #[test]
     fn un_solde_admet_zero_et_le_decouvert() {

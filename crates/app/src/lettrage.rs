@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::Sender;
 
-use compta_domaine::balance_agee::{LigneAgee, SoldeAge};
+use compta_domaine::balance_agee::LigneAgee;
 use compta_domaine::lettrage::{IdLigne, Propositions, solde_exact};
 use compta_domaine::{Montant, NumeroCompte};
-use compta_stockage::{Dossier, Droit, Resultat, Utilisateur};
+use compta_stockage::{Dossier, Droit, Resultat, SoldeTiers, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::saisie::{chercher, date, ecrire_date, ecrire_montant, emballer, etiquette};
@@ -109,6 +109,8 @@ struct Etat {
     proposes: Vec<usize>,
     compte: String,
     lignes: Vec<LigneAgee>,
+    /// Rang dans `lignes` de chaque ligne montrée par le filtre.
+    visibles: Vec<usize>,
     choisies: BTreeSet<IdLigne>,
     propositions: Vec<Vec<IdLigne>>,
     /// Change avec le compte ou le dossier : les réponses d'avant sont jetées.
@@ -152,6 +154,7 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
     a.set_compte_choisi(false);
     a.set_vue(0);
     a.set_tiers(0);
+    a.set_filtre(2);
     a.set_arrete("".into());
     a.set_agees(ModelRc::default());
     a.set_totaux(ModelRc::default());
@@ -166,12 +169,13 @@ pub(crate) fn vider(f: &FenetrePrincipale) {
 fn effacer_lignes(f: &FenetrePrincipale) {
     etat(|e| {
         e.lignes.clear();
+        e.visibles.clear();
         e.choisies.clear();
         e.propositions.clear();
     });
     let a = api(f);
     a.set_lignes(ModelRc::default());
-    a.set_propositions(ModelRc::default());
+    a.set_propositions(0);
     a.set_ambigues("".into());
     a.set_curseur(0);
     montrer_selection(f);
@@ -208,8 +212,14 @@ fn montrer_selection(f: &FenetrePrincipale) {
     a.set_selection(texte.into());
 }
 
-fn ligne_ui(l: &LigneAgee, choisie: bool) -> LigneSuivi {
+/// `proposition` : rang, à partir de 1, du lettrage proposé ; 0 sinon.
+fn ligne_ui(l: &LigneAgee, choisie: bool, proposition: usize) -> LigneSuivi {
     let (debit, credit) = colonnes(l.ligne.solde);
+    let marque = match l.lettrage {
+        Some(n) => format!("L{n}"),
+        None if proposition > 0 => format!("P{proposition}"),
+        None => String::new(),
+    };
     LigneSuivi {
         titre: "".into(),
         date: ecrire_date(l.ligne.date_valeur).into(),
@@ -217,37 +227,74 @@ fn ligne_ui(l: &LigneAgee, choisie: bool) -> LigneSuivi {
         libelle: l.ligne.libelle.as_str().into(),
         debit,
         credit,
-        marque: l
-            .lettrage
-            .map_or_else(String::new, |n| format!("L{n}"))
-            .into(),
+        marque: marque.into(),
         choisie,
         cochable: l.lettrage.is_none(),
-        defaisable: l.lettrage.is_some(),
+        defaisable: l.lettrage.is_some() || proposition > 0,
+        proposition: proposition as i32,
     }
 }
 
-fn recevoir_lignes(f: &FenetrePrincipale, lignes: Vec<LigneAgee>) {
+fn proposition_de(propositions: &[Vec<IdLigne>], id: IdLigne) -> usize {
+    propositions
+        .iter()
+        .position(|g| g.contains(&id))
+        .map_or(0, |i| i + 1)
+}
+
+/// Filtre : 0 non lettrées, 1 lettrées, 2 toutes.
+fn retenue(filtre: i32, l: &LigneAgee) -> bool {
+    match filtre {
+        0 => l.lettrage.is_none(),
+        1 => l.lettrage.is_some(),
+        _ => true,
+    }
+}
+
+fn montrer_lignes(f: &FenetrePrincipale) {
+    let a = api(f);
+    let filtre = a.get_filtre();
     let montrees = etat(|e| {
-        e.choisies.retain(|id| {
+        e.visibles = (0..e.lignes.len())
+            .filter(|&i| retenue(filtre, &e.lignes[i]))
+            .collect();
+        e.visibles
+            .iter()
+            .map(|&i| {
+                let l = &e.lignes[i];
+                ligne_ui(
+                    l,
+                    e.choisies.contains(&l.ligne.id),
+                    proposition_de(&e.propositions, l.ligne.id),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    a.set_propositions(etat(|e| e.propositions.len() as i32));
+    a.set_curseur(a.get_curseur().min(montrees.len() as i32 - 1).max(0));
+    a.set_lignes(ModelRc::new(VecModel::from(montrees)));
+    montrer_selection(f);
+}
+
+/// Rang dans les lignes du compte de la ligne montrée au rang `rang`.
+fn visible(rang: i32) -> Option<usize> {
+    etat(|e| e.visibles.get(usize::try_from(rang).ok()?).copied())
+}
+
+fn recevoir_lignes(f: &FenetrePrincipale, lignes: Vec<LigneAgee>) {
+    etat(|e| {
+        let libre = |id: &IdLigne| {
             lignes
                 .iter()
                 .any(|l| l.ligne.id == *id && l.lettrage.is_none())
-        });
-        e.propositions.clear();
+        };
+        e.choisies.retain(libre);
+        // Accepter une proposition garde les autres.
+        e.propositions.retain(|g| g.iter().all(libre));
         e.lignes = lignes;
-        e.lignes
-            .iter()
-            .map(|l| ligne_ui(l, e.choisies.contains(&l.ligne.id)))
-            .collect::<Vec<_>>()
     });
-    let a = api(f);
-    a.set_curseur(a.get_curseur().min(montrees.len() as i32 - 1).max(0));
-    a.set_lignes(ModelRc::new(VecModel::from(montrees)));
-    a.set_propositions(ModelRc::default());
-    a.set_ambigues("".into());
-    a.set_lu(true);
-    montrer_selection(f);
+    api(f).set_lu(true);
+    montrer_lignes(f);
 }
 
 fn compte_choisi() -> Option<NumeroCompte> {
@@ -322,42 +369,29 @@ fn ecrire(
 }
 
 fn recevoir_propositions(f: &FenetrePrincipale, p: Propositions) {
-    let monnaie = api(f).get_monnaie();
-    let (groupes, ambigues) = etat(|e| {
-        let decrire = |ids: &[IdLigne]| {
-            ids.iter()
-                .filter_map(|id| e.lignes.iter().find(|l| l.ligne.id == *id))
-                .map(|l| {
-                    format!(
-                        "{} {} : {} {monnaie}",
-                        ecrire_date(l.ligne.date_valeur),
-                        l.ligne.reference,
-                        ecrire_montant(l.ligne.solde.unites())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" ; ")
-        };
-        let groupes: Vec<String> = p.groupes.iter().map(|g| decrire(g)).collect();
-        let ambigues: Vec<String> = p
-            .ambigues
-            .iter()
-            .map(|g| format!("À choisir à la main : {}", decrire(g)))
-            .collect();
+    let ambigues = p.ambigues.len();
+    let nombre = p.groupes.len();
+    etat(|e| {
+        e.choisies.clear();
         e.propositions = p.groupes;
-        (groupes, ambigues)
     });
-    if groupes.is_empty() && ambigues.is_empty() {
+    if nombre == 0 && ambigues == 0 {
         dire(f, "Aucune proposition pour ce compte.", false);
     } else {
         dire(f, "", false);
     }
     let a = api(f);
-    a.set_propositions(textes(groupes));
-    a.set_ambigues(ambigues.join("\n").into());
+    a.set_filtre(0);
+    a.set_ambigues(match ambigues {
+        0 => "".into(),
+        1 => "Un montant admet plusieurs réunions de lignes : à cocher à la main.".into(),
+        n => format!("{n} montants admettent plusieurs réunions de lignes : à cocher à la main.")
+            .into(),
+    });
+    montrer_lignes(f);
 }
 
-fn montrer_balance(f: &FenetrePrincipale, bornes: &[u32], soldes: Vec<SoldeAge>) {
+fn montrer_balance(f: &FenetrePrincipale, bornes: &[u32], soldes: Vec<SoldeTiers>) {
     let mut totaux = vec![Montant::ZERO; bornes.len() + 1];
     let mut total = Montant::ZERO;
     let mut depasse = false;
@@ -369,13 +403,19 @@ fn montrer_balance(f: &FenetrePrincipale, bornes: &[u32], soldes: Vec<SoldeAge>)
                     depasse |= t.plus(*m).map(|n| *t = n).is_err();
                 }
                 depasse |= total.plus(s.total).map(|n| total = n).is_err();
+                let comptes: Vec<&str> = s.comptes.iter().map(NumeroCompte::as_str).collect();
+                let intitule = if s.nom.is_empty() {
+                    comptes
+                        .first()
+                        .and_then(|c| e.intitules.get(*c))
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    s.nom.clone()
+                };
                 LigneAgeeUi {
-                    intitule: e
-                        .intitules
-                        .get(s.compte.as_str())
-                        .map_or("", String::as_str)
-                        .into(),
-                    compte: s.compte.as_str().into(),
+                    intitule: intitule.into(),
+                    compte: comptes.join(", ").into(),
                     tranches: textes(s.tranches.iter().map(|m| ecrire_montant(m.unites()))),
                     total: ecrire_montant(s.total.unites()).into(),
                     anomalie: s
@@ -427,7 +467,7 @@ fn balance(f: &FenetrePrincipale) {
     let demandees = bornes.clone();
     travailler(
         envoi(),
-        move |d, u| d.balance_agee(u, prefixe, arrete, &demandees),
+        move |d, u| d.balance_agee_par_tiers(u, prefixe, arrete, &demandees),
         move |f, r| {
             if etat(|e| e.tour_balance) != tour {
                 return;
@@ -520,14 +560,16 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
         api(&f).set_compte(texte.into());
     });
     quand!(on_basculer, |f, rang| {
-        let change = etat(|e| {
-            let i = usize::try_from(rang).ok()?;
-            let l = e.lignes.get(i).filter(|l| l.lettrage.is_none())?;
-            let choisie = !e.choisies.remove(&l.ligne.id);
-            if choisie {
-                e.choisies.insert(l.ligne.id);
-            }
-            Some((i, ligne_ui(l, choisie)))
+        let change = visible(rang).and_then(|i| {
+            etat(|e| {
+                let l = e.lignes.get(i).filter(|l| l.lettrage.is_none())?;
+                let choisie = !e.choisies.remove(&l.ligne.id);
+                if choisie {
+                    e.choisies.insert(l.ligne.id);
+                }
+                let p = proposition_de(&e.propositions, l.ligne.id);
+                Some((usize::try_from(rang).ok()?, ligne_ui(l, choisie, p)))
+            })
         });
         // La seule ligne changée : la place et le défilement restent.
         if let Some((i, ligne)) = change {
@@ -537,18 +579,32 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
         }
     });
     quand!(on_decocher, |f| {
+        // Les seules lignes cochées changent : la place reste.
         etat(|e| e.choisies.clear());
-        let montrees = etat(|e| {
-            e.lignes
-                .iter()
-                .map(|l| ligne_ui(l, false))
-                .collect::<Vec<_>>()
-        });
         let modele = api(&f).get_lignes();
-        for (i, l) in montrees.into_iter().enumerate() {
-            modele.set_row_data(i, l);
+        for i in 0..modele.row_count() {
+            if let Some(mut l) = modele.row_data(i)
+                && l.choisie
+            {
+                l.choisie = false;
+                modele.set_row_data(i, l);
+            }
         }
         montrer_selection(&f);
+    });
+    // Une ligne cochée que le filtre cacherait ne se lettre pas à l'insu.
+    quand!(on_filtrer, |f| {
+        etat(|e| e.choisies.clear());
+        montrer_lignes(&f);
+    });
+    quand!(on_accepter_tout, |f| {
+        let groupes = etat(|e| e.propositions.clone());
+        if groupes.is_empty() {
+            return;
+        }
+        ecrire(&f, "Lettrages enregistrés.", move |d, u, c| {
+            d.lettrer_groupes(u, c, &groupes)
+        });
     });
     quand!(on_lettrer, |f| {
         let ids: Vec<IdLigne> = etat(|e| e.choisies.iter().copied().collect());
@@ -564,7 +620,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
         });
     });
     quand!(on_delettrer, |f, rang| {
-        let lettrage = etat(|e| e.lignes.get(usize::try_from(rang).ok()?)?.lettrage);
+        let lettrage = visible(rang).and_then(|i| etat(|e| e.lignes.get(i)?.lettrage));
         let Some(lettrage) = lettrage else { return };
         ecrire(&f, "Lettrage défait.", move |d, u, _| {
             d.delettrer(u, lettrage)

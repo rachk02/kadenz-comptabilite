@@ -11,7 +11,7 @@ import { Ecran, SessionApi } from "session.slint";
 import { LivresApi, PageBalance, PageGrandLivre, PageJournaux, LigneFicheUi, RangeeUi } from "livres.slint";
 import { PageBrouillard, PageSaisie, SaisieApi } from "saisie.slint";
 import { LettrageApi, PageLettrage } from "lettrage.slint";
-import { BanqueApi, PageBanque } from "banque.slint";
+import { BanqueApi, DouteUi, PageBanque } from "banque.slint";
 
 import { PageVide } from "page-vide.slint";
 import { EtatsApi, PageEtats } from "etats.slint";
@@ -19,15 +19,16 @@ import { ClotureApi, PageCloture } from "cloture.slint";
 import { TvaApi, PageTva } from "tva.slint";
 import { ImportKadenzApi, PageImportKadenz } from "import-kadenz.slint";
 import { TableauDeBordApi, PageTableauDeBord } from "tableau-de-bord.slint";
-import { TiersApi, PageTiers } from "tiers.slint";
+import { LigneTiersUi, TiersApi, PageTiers } from "tiers.slint";
 
+export { DouteUi }
 export { LigneFicheUi, LivresApi, RangeeUi }
 export { EtatsApi }
 export { ClotureApi }
 export { TvaApi }
 export { ImportKadenzApi }
 export { TableauDeBordApi }
-export { TiersApi }
+export { LigneTiersUi, TiersApi }
 export { Affichage, Alerte, BanqueApi, BarreFenetreApi, Confirmation, LettrageApi, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
 
 export component FenetrePrincipale inherits Window {

@@ -1,9 +1,15 @@
-// Rapprochement bancaire : import du relevé CSV avec aperçu, pointage, état.
+// Rapprochement bancaire : import du relevé CSV ou Excel avec aperçu, pointage, état.
 // L'état est dans BanqueApi et dans banque.rs ; base et fichiers hors de l'interface.
 import { ListView } from "std-widgets.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
 import { Bouton, Case, ChampLigne, Confirmation, MessageErreur, Segments, Theme, Titre } from "composants.slint";
 import { ChampCompletion } from "completion.slint";
 import { Cellule, Libelle, LigneSuivi, ListeSuivi, Nombre } from "lettrage.slint";
+
+export struct DouteUi {
+    question: string,
+    reponses: [string],
+}
 
 export global BanqueApi {
     in-out property <string> compte;
@@ -35,23 +41,33 @@ export global BanqueApi {
     in property <bool> pointage-a-annuler;
     in property <bool> releve-a-retirer;
 
-    // Import.
-    in-out property <string> chemin;
-    in-out property <int> separateur;
-    in-out property <int> format-date;
-    in-out property <string> colonne-date;
-    in-out property <string> colonne-libelle;
-    in-out property <string> colonne-reference;
-    // 0 : une colonne signée ; 1 : débit et crédit.
-    in-out property <int> mode-montant;
-    in-out property <string> colonne-montant;
-    in-out property <bool> inverse;
-    in-out property <string> colonne-debit;
-    in-out property <string> colonne-credit;
+    // Import. La lecture est devinée ; les rangs montrent ce qui a été compris.
+    in property <string> fichier;
     in-out property <string> ouverture;
     in-out property <string> cloture;
+    in property <string> compris;
+    in property <[DouteUi]> doutes;
     in property <[LigneSuivi]> apercu;
     in property <string> resume-apercu;
+    in property <bool> importable;
+    // Pourquoi « Importer » reste inactif.
+    in property <string> raison;
+    in property <bool> raison-erreur;
+    in-out property <bool> ajuster;
+    in property <bool> classeur;
+    in property <[string]> entetes;
+    in property <[string]> entetes-reference;
+    in-out property <int> separateur;
+    in-out property <int> format-date;
+    in-out property <int> colonne-date;
+    in-out property <int> colonne-libelle;
+    in-out property <int> colonne-reference;
+    // 0 : une colonne signée ; 1 : débit et crédit.
+    in-out property <int> mode-montant;
+    in-out property <int> colonne-montant;
+    in-out property <int> colonne-debit;
+    in-out property <int> colonne-credit;
+    in-out property <bool> inverse;
 
     callback ouvrir();
     callback chercher-compte(string);
@@ -64,19 +80,33 @@ export global BanqueApi {
     callback depointer(int);
     callback annuler-pointage();
     callback retirer-releve();
-    callback lire-apercu();
-    // Faux, avec la raison dans `message`, si l'aperçu ne vaut plus.
-    callback apercu-a-jour() -> bool;
+    callback parcourir();
+    callback relire();
+    callback regler(int, int);
+    callback repondre(int, int);
     callback importer();
 }
 
 component Saisi inherits VerticalLayout {
     in property <string> nom;
-    in property <string> exemple;
     in-out property <string> texte <=> champ.text;
+    callback modifie();
     spacing: 3px;
     Libelle { text: root.nom; }
-    champ := ChampLigne { placeholder-text: root.exemple; }
+    champ := ChampLigne { edited => { root.modifie(); } }
+}
+
+component Colonne inherits VerticalLayout {
+    in property <string> nom;
+    in property <[string]> noms;
+    in-out property <int> rang <=> liste.current-index;
+    callback choisi(int);
+    spacing: 3px;
+    Libelle { text: root.nom; }
+    liste := ListeDeroulante {
+        model: root.noms;
+        selected => { root.choisi(self.current-index); }
+    }
 }
 
 component Montre inherits VerticalLayout {
@@ -155,18 +185,16 @@ export component PageBanque inherits Rectangle {
                 }
             }
             if BanqueApi.vue == 1: Bouton {
-                text: @tr("Aperçu");
+                text: @tr("Parcourir");
                 enabled: BanqueApi.compte-choisi && !BanqueApi.occupe;
-                clicked => { BanqueApi.lire-apercu(); }
+                clicked => { BanqueApi.parcourir(); }
             }
             if BanqueApi.vue == 1: Bouton {
                 primary: true;
                 text: @tr("Importer");
-                enabled: BanqueApi.apercu.length > 0 && BanqueApi.peut-saisir && !BanqueApi.occupe;
+                enabled: BanqueApi.importable && BanqueApi.apercu.length > 0 && BanqueApi.peut-saisir && !BanqueApi.occupe;
                 clicked => {
-                    if (BanqueApi.apercu-a-jour()) {
-                        root.confirmer(4, @tr("Importer ce relevé ? {}", BanqueApi.resume-apercu), @tr("Importer"), false);
-                    }
+                    root.confirmer(4, @tr("Importer ce relevé ? {} : {}", BanqueApi.fichier, BanqueApi.resume-apercu), @tr("Importer"), false);
                 }
             }
         }
@@ -276,64 +304,118 @@ export component PageBanque inherits Rectangle {
             }
         }
 
-        if BanqueApi.vue == 1: VerticalLayout {
+        if BanqueApi.vue == 1 && BanqueApi.fichier == "": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Libelle {
+                horizontal-alignment: center;
+                text: !BanqueApi.compte-choisi ? @tr("Choisissez un compte de trésorerie.")
+                    : @tr("Choisissez le relevé de la banque, CSV ou Excel. Rien n'est écrit avant « Importer ».");
+            }
+        }
+
+        if BanqueApi.vue == 1 && BanqueApi.fichier != "": VerticalLayout {
             vertical-stretch: 1;
             spacing: 8px;
 
-            Saisi { nom: @tr("Fichier CSV (chemin complet)"); texte <=> BanqueApi.chemin; }
             HorizontalLayout {
-                spacing: 12px;
+                spacing: 8px;
                 alignment: start;
-                Libelle { text: @tr("Séparateur"); wrap: no-wrap; }
-                Segments {
-                    model: [";", ",", @tr("Tabulation")];
-                    current-index <=> BanqueApi.separateur;
-                }
-                Libelle { text: @tr("Dates"); wrap: no-wrap; }
-                Segments {
-                    model: [@tr("JJ/MM/AAAA"), @tr("AAAA-MM-JJ"), @tr("JJ-MM-AAAA")];
-                    current-index <=> BanqueApi.format-date;
-                }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                Saisi { nom: @tr("Colonne de la date"); exemple: @tr("nom dans l'en-tête"); texte <=> BanqueApi.colonne-date; }
-                Saisi { nom: @tr("Colonne du libellé"); texte <=> BanqueApi.colonne-libelle; }
-                Saisi { nom: @tr("Colonne de la référence (facultative)"); texte <=> BanqueApi.colonne-reference; }
-            }
-            HorizontalLayout {
-                spacing: 8px;
+                Saisi { width: 220px; nom: @tr("Solde d'ouverture ({})", BanqueApi.monnaie); texte <=> BanqueApi.ouverture; modifie => { BanqueApi.relire(); } }
+                Saisi { width: 220px; nom: @tr("Solde de clôture ({})", BanqueApi.monnaie); texte <=> BanqueApi.cloture; modifie => { BanqueApi.relire(); } }
                 VerticalLayout {
                     alignment: end;
-                    Segments {
-                        model: [@tr("Montant signé"), @tr("Débit et crédit")];
-                        current-index <=> BanqueApi.mode-montant;
+                    Bouton {
+                        discret: true;
+                        text: BanqueApi.ajuster ? @tr("Replier la lecture") : @tr("Ajuster la lecture");
+                        clicked => { BanqueApi.ajuster = !BanqueApi.ajuster; }
                     }
                 }
-                if BanqueApi.mode-montant == 0: Saisi { nom: @tr("Colonne du montant"); texte <=> BanqueApi.colonne-montant; }
-                if BanqueApi.mode-montant == 0: VerticalLayout {
-                    alignment: end;
-                    padding-bottom: 7px;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Case {
-                            checked: BanqueApi.inverse;
-                            toggled => { BanqueApi.inverse = !BanqueApi.inverse; }
-                        }
-                        Libelle { text: @tr("Crédits notés en négatif"); wrap: no-wrap; }
+            }
+            Text {
+                text: BanqueApi.fichier + ". " + BanqueApi.compris;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            for d[i] in BanqueApi.doutes: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: d.question;
+                    font-weight: 600;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for r[j] in d.reponses: Bouton {
+                        text: r;
+                        clicked => { BanqueApi.repondre(i, j); }
                     }
                 }
-                if BanqueApi.mode-montant == 1: Saisi { nom: @tr("Colonne du débit"); texte <=> BanqueApi.colonne-debit; }
-                if BanqueApi.mode-montant == 1: Saisi { nom: @tr("Colonne du crédit"); texte <=> BanqueApi.colonne-credit; }
-                Saisi { nom: @tr("Solde d'ouverture ({})", BanqueApi.monnaie); texte <=> BanqueApi.ouverture; }
-                Saisi { nom: @tr("Solde de clôture ({})", BanqueApi.monnaie); texte <=> BanqueApi.cloture; }
             }
 
-            Libelle {
-                text: BanqueApi.apercu.length == 0
-                    ? @tr("Aucun aperçu. Rien n'est écrit avant « Importer ».")
-                    : BanqueApi.resume-apercu;
+            if BanqueApi.ajuster: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    if !BanqueApi.classeur: Libelle { text: @tr("Séparateur"); wrap: no-wrap; }
+                    if !BanqueApi.classeur: Segments {
+                        model: [";", ",", @tr("Tabulation")];
+                        current-index <=> BanqueApi.separateur;
+                        selected(r) => { BanqueApi.regler(0, r); }
+                    }
+                    Libelle { text: @tr("Dates"); wrap: no-wrap; }
+                    ListeDeroulante {
+                        width: 180px;
+                        model: [@tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ"), @tr("JJ-MM-AAAA"), @tr("MM-JJ-AAAA"), @tr("JJ.MM.AAAA")];
+                        current-index <=> BanqueApi.format-date;
+                        selected => { BanqueApi.regler(1, self.current-index); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Colonne { nom: @tr("Colonne de la date"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-date; choisi(r) => { BanqueApi.regler(2, r); } }
+                    Colonne { nom: @tr("Colonne du libellé"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-libelle; choisi(r) => { BanqueApi.regler(3, r); } }
+                    Colonne { nom: @tr("Colonne de la référence"); noms: BanqueApi.entetes-reference; rang <=> BanqueApi.colonne-reference; choisi(r) => { BanqueApi.regler(4, r); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: end;
+                        Segments {
+                            model: [@tr("Montant signé"), @tr("Débit et crédit")];
+                            current-index <=> BanqueApi.mode-montant;
+                            selected(r) => { BanqueApi.regler(5, r); }
+                        }
+                    }
+                    if BanqueApi.mode-montant == 0: Colonne { nom: @tr("Colonne du montant"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-montant; choisi(r) => { BanqueApi.regler(6, r); } }
+                    if BanqueApi.mode-montant == 0: VerticalLayout {
+                        alignment: end;
+                        padding-bottom: 5px;
+                        HorizontalLayout {
+                            alignment: start;
+                            Case {
+                                text: @tr("Crédits notés en négatif");
+                                checked: BanqueApi.inverse;
+                                // La case a déjà basculé.
+                                toggled => { BanqueApi.regler(9, self.checked ? 1 : 0); }
+                            }
+                        }
+                    }
+                    if BanqueApi.mode-montant == 1: Colonne { nom: @tr("Colonne du débit (sorties)"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-debit; choisi(r) => { BanqueApi.regler(7, r); } }
+                    if BanqueApi.mode-montant == 1: Colonne { nom: @tr("Colonne du crédit (entrées)"); noms: BanqueApi.entetes; rang <=> BanqueApi.colonne-credit; choisi(r) => { BanqueApi.regler(8, r); } }
+                }
             }
+
+            if BanqueApi.raison != "": Text {
+                text: BanqueApi.raison;
+                color: BanqueApi.raison-erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            Libelle { text: BanqueApi.resume-apercu; }
             HorizontalLayout {
                 spacing: 10px;
                 padding-left: 4px;
