@@ -545,16 +545,16 @@ impl Dossier {
         let Ok(ordre) = self.noter_ordre(faite, &autos) else {
             return Ok(());
         };
-        let date = autos.iter().find(|s| s.chemin == faite).map(|s| s.date);
         let nom = |s: &InfoSauvegarde| s.chemin.file_name()?.to_str().map(String::from);
         let connues = ordre
             .iter()
             .rev()
             .filter_map(|n| autos.iter().find(|s| nom(s).as_ref() == Some(n)));
-        // D'un autre poste ou d'avant le suivi : plus anciennes que les
-        // connues. Datées après celle qu'on vient de faire, elles restent.
+        // D'un autre poste partageant le dossier, ou d'avant le suivi : elle ne
+        // part que datée d'avant toutes les connues.
+        let premiere = connues.clone().map(|s| s.date).min();
         let inconnues = autos.iter().filter(|s| {
-            nom(s).is_some_and(|n| !ordre.contains(&n)) && date.is_some_and(|d| s.date <= d)
+            nom(s).is_some_and(|n| !ordre.contains(&n)) && premiere.is_some_and(|d| s.date < d)
         });
         for ancienne in connues
             .chain(inconnues)
@@ -571,8 +571,9 @@ impl Dossier {
     /// Ajoute `faite` à la fin de l'ordre et oublie les fichiers disparus.
     fn noter_ordre(&self, faite: &Path, autos: &[InfoSauvegarde]) -> std::io::Result<Vec<String>> {
         let fichier = self.chemin.with_file_name(FICHIER_ORDRE);
-        let texte = match fs::read_to_string(&fichier) {
-            Ok(texte) => texte,
+        // Abîmé, il se réécrit : les lignes illisibles ne nomment aucun fichier.
+        let texte = match fs::read(&fichier) {
+            Ok(octets) => String::from_utf8_lossy(&octets).into_owned(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
@@ -645,6 +646,18 @@ impl Depot {
             return Err(refus("Cette sauvegarde est celle d'un autre dossier.", &[]));
         }
         let chemin = self.chemin_base(&identifiant)?;
+        reparer_echange(&chemin);
+        // Un échange resté inachevé : ne pas annoncer que rien n'est là.
+        if !chemin.try_exists()?
+            && avec_suffixe(&chemin, ".restauration").try_exists()?
+            && avec_suffixe(&chemin, TEMOIN_ECHANGE).try_exists()?
+            && a_une_mise_de_cote(&chemin)
+        {
+            return Err(refus(
+                "Une restauration interrompue n'a pas pu être réparée : fermez les autres programmes, puis recommencez.",
+                &[],
+            ));
+        }
         let pertes = if chemin.try_exists()? {
             let compter = || -> Resultat<Pertes> {
                 let cle = chiffrement::cle(&chiffrement::chemin_cle(&chemin), false)?;
@@ -695,6 +708,14 @@ impl Depot {
         }
         let chemin = self.chemin_base(&identifiant)?;
         fs::create_dir_all(self.repertoire(&identifiant)?)?;
+        // La clé se lit après la réparation, qui peut la changer.
+        // Un échange inachevé se répare d'abord ; un témoin resté d'un échange
+        // achevé ne doit pas servir à la coupure suivante.
+        reparer_echange(&chemin);
+        if matches!(chemin.try_exists(), Ok(true)) || libre(&avec_suffixe(&chemin, ".restauration"))
+        {
+            let _ = fs::remove_file(avec_suffixe(&chemin, TEMOIN_ECHANGE));
+        }
         let fichier_cle = chiffrement::chemin_cle(&chemin);
         let (cle, nouvelle_cle) = match chiffrement::cle(&fichier_cle, false) {
             Ok(cle) => (cle, None),
@@ -705,12 +726,6 @@ impl Depot {
             Err(e) => return Err(e),
         };
         let preparee = avec_suffixe(&chemin, ".restauration");
-        // Un échange inachevé se répare d'abord ; un témoin resté d'un échange
-        // achevé ne doit pas servir à la coupure suivante.
-        reparer_echange(&chemin);
-        if matches!(chemin.try_exists(), Ok(true)) || libre(&preparee) {
-            let _ = fs::remove_file(avec_suffixe(&chemin, TEMOIN_ECHANGE));
-        }
         for annexe in ["", "-wal", "-shm", "-journal"] {
             let _ = fs::remove_file(avec_suffixe(&preparee, annexe));
         }
@@ -864,6 +879,12 @@ fn occupe_refuse(chemin: &Path) -> Resultat<()> {
         "Restauration interrompue : {} existe encore.",
         &[&chemin.display()],
     ))
+}
+
+/// Vrai si le témoin nomme une base mise de côté qui est là.
+fn a_une_mise_de_cote(chemin: &Path) -> bool {
+    fs::read_to_string(avec_suffixe(chemin, TEMOIN_ECHANGE))
+        .is_ok_and(|suffixe| !libre(&avec_suffixe(chemin, &suffixe)))
 }
 
 /// Met la base courante de côté et la préparée à sa place ; un échec remet tout.
