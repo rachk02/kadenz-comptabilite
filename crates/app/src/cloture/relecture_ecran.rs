@@ -66,7 +66,8 @@ impl Banc {
         let f = FenetrePrincipale::new().unwrap();
         let (envoi, ordres) = mpsc::channel();
         installer(&f, envoi.clone());
-        crate::tva::installer(&f, envoi);
+        crate::tva::installer(&f, envoi.clone());
+        crate::etats::installer(&f, envoi);
         Banc {
             f,
             fenetre,
@@ -369,10 +370,18 @@ fn cloture_le_report_propose_est_refuse_a_coup_sur() {
     );
     creer_exercice(&mut e.d, &e.u, 2026).unwrap();
     for m in 1..=11 {
-        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui()).unwrap();
+        clore_mois(&mut e.d, &e.u, le(2025, m, 1), aujourd_hui(), None).unwrap();
     }
     let code = CodeExercice::nouveau("2025").unwrap();
-    clore_exercice(&mut e.d, &e.u, &code, aujourd_hui(), &Suivi::default()).unwrap();
+    clore_exercice(
+        &mut e.d,
+        &e.u,
+        &code,
+        aujourd_hui(),
+        None,
+        &Suivi::default(),
+    )
+    .unwrap();
     // Une écriture de plus au journal AN de 2026, saisie à la main.
     e.passer(
         "AN",
@@ -525,4 +534,75 @@ fn seconde_tva_refus_recu_hors_de_la_page_est_perdu() {
         !api.get_message().is_empty(),
         "réglage refusé, aucun message au retour"
     );
+}
+
+/// Une case de note garde le clavier : la première frappe remanie la page, qui
+/// ne doit pas reconstruire les cases.
+#[test]
+fn note_en_grille_la_case_garde_la_frappe_entiere() {
+    use slint::Model;
+    let mut e = Essai::temporaire("cases de note");
+    e.passer(
+        "OD",
+        le(2025, 1, 10),
+        &[("26", Debit, 2_000), ("701", Credit, 2_000)],
+    );
+    let b = Banc::neuf();
+    b.f.global::<SessionApi>()
+        .set_ecran(EcranSession::Application);
+    b.f.show().unwrap();
+    b.f.set_page(Page::EtatsFinanciers);
+    b.tourner();
+    let api = b.f.global::<crate::EtatsApi>();
+    api.invoke_afficher();
+    b.travailler(&mut e);
+    b.tourner();
+    api.set_onglet(3);
+    b.tourner();
+    let rang = api
+        .get_notes()
+        .iter()
+        .position(|n| n.numero == "4")
+        .unwrap();
+    api.invoke_choisir_note(i32::try_from(rang).unwrap());
+    b.tourner();
+    if let Ok(chemin) = std::env::var("COMPTA_ESSAI_IMAGE") {
+        b.fenetre.request_redraw();
+        let mut image = vec![slint::Rgb8Pixel::default(); 1280 * 860];
+        b.fenetre.draw_if_needed(|r| {
+            r.render(&mut image, 1280);
+        });
+        let mut ppm = b"P6 1280 860 255\n".to_vec();
+        ppm.extend(image.iter().flat_map(|p| [p.r, p.g, p.b]));
+        std::fs::write(chemin, ppm).unwrap();
+    }
+    // La case « Prêts et créances », colonne « Année N-1 ».
+    let position = slint::LogicalPosition::new(878.0, 390.0);
+    let button = slint::platform::PointerEventButton::Left;
+    use slint::platform::WindowEvent;
+    b.fenetre
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    b.fenetre
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    b.fenetre
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    b.tourner();
+    for c in ["4", "5", "6"] {
+        let text = slint::SharedString::from(c);
+        b.fenetre
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        b.fenetre.dispatch_event(WindowEvent::KeyReleased { text });
+        b.tourner();
+    }
+    assert_eq!(crate::etats::cases_tapees(), ["456"]);
+    // Le modèle suit : une case redessinée montre ce qui a été tapé.
+    let montrees: Vec<String> = api
+        .get_note_tableaux()
+        .iter()
+        .flat_map(|t| t.lignes.iter().collect::<Vec<_>>())
+        .flat_map(|l| l.cases.iter().collect::<Vec<_>>())
+        .filter(|k| k.editable && !k.texte.is_empty())
+        .map(|k| k.texte.to_string())
+        .collect();
+    assert_eq!(montrees, ["456"]);
 }

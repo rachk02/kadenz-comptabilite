@@ -716,6 +716,83 @@ fn les_comptes_a_solder_sont_signales_sans_bloquer() {
     assert!(a_solder.message.contains(virement.as_str()));
 }
 
+/// Le jour de la dernière opération inscrite à l'audit (horloge réelle).
+fn jour_du_dernier_audit(e: &Essai) -> NaiveDate {
+    e.dossier.audit(&e.admin, 0, 1).unwrap()[0].date[..10]
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn l_ecart_d_horloge_se_confirme_au_dela_de_31_jours() {
+    let e = avec_exercices(2028);
+    let derniere = jour_du_dernier_audit(&e);
+    let dans = |jours| derniere + chrono::Days::new(jours);
+    assert_eq!(e.dossier.ecart_horloge(&e.admin, dans(31)).unwrap(), None);
+    assert_eq!(
+        e.dossier.ecart_horloge(&e.admin, dans(32)).unwrap(),
+        Some(crate::EcartHorloge {
+            date_du_poste: dans(32),
+            derniere_operation: derniere,
+        })
+    );
+}
+
+#[test]
+fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
+    let mut e = avec_exercices(2028);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    let ecart = e.dossier.ecart_horloge(&e.admin, aujourd_hui()).unwrap();
+    assert!(ecart.is_some());
+    let inscrites = |e: &Essai| {
+        e.dossier
+            .audit(&e.admin, 0, 1000)
+            .unwrap()
+            .into_iter()
+            .filter(|a| a.entite == "horloge" && a.action == "confirmation_cloture")
+            .collect::<Vec<_>>()
+    };
+    // Sans confirmation, rien n'est clos ni inscrit.
+    let refus = e
+        .dossier
+        .clore_periode_confirmee(&e.admin, aujourd_hui(), None)
+        .unwrap_err();
+    assert!(refus.to_string().contains("Rien n'a été clos"), "{refus}");
+    assert!(inscrites(&e).is_empty());
+    e.dossier
+        .clore_periode_confirmee(&e.admin, aujourd_hui(), ecart)
+        .unwrap();
+    let entree = inscrites(&e);
+    assert_eq!(entree.len(), 1);
+    let apres = entree[0].apres.as_ref().unwrap();
+    assert_eq!(
+        apres["derniere_operation"],
+        ecart.unwrap().derniere_operation.to_string()
+    );
+    assert_eq!(apres["date_du_poste"], aujourd_hui().to_string());
+    // La date injectée reste loin de l'horloge réelle de l'audit : chaque
+    // clôture suivante se confirme aussi, et celle de l'exercice de même.
+    for _ in 0..10 {
+        let ecart = e.dossier.ecart_horloge(&e.admin, aujourd_hui()).unwrap();
+        e.dossier
+            .clore_periode_confirmee(&e.admin, aujourd_hui(), ecart)
+            .unwrap();
+    }
+    let ecart = e.dossier.ecart_horloge(&e.admin, aujourd_hui()).unwrap();
+    let avant = inscrites(&e).len();
+    e.dossier
+        .cloturer_exercice_confirme(
+            &e.admin,
+            &code(2027),
+            aujourd_hui(),
+            ecart,
+            &Suivi::default(),
+        )
+        .unwrap();
+    assert_eq!(inscrites(&e).len(), avant + 1);
+}
+
 fn individuelle(e: &mut Essai) {
     e.dossier
         .regler_parametre(
@@ -864,4 +941,33 @@ fn virement_13_au_brouillard_suspend_la_proposition() {
     b.lignes[1].compte = compte_de(&e, "1301");
     e.dossier.enregistrer_brouillon(&e.admin, None, &b).unwrap();
     assert!(proposee(&e, 2028).is_none());
+}
+
+/// Relecture : l'horloge avancée doit rester signalée après la connexion, sans
+/// laquelle on n'atteint pas l'écran de clôture.
+#[test]
+fn relecture_la_connexion_ne_masque_pas_l_ecart_d_horloge() {
+    let mut e = avec_exercices(2028);
+    // La dernière opération date de 60 jours avant la date du poste.
+    let aujourd = chrono::Local::now().date_naive();
+    let ancienne = format!("{}T10:00:00", aujourd - chrono::Days::new(60));
+    e.dossier
+        .conn
+        .execute(
+            "INSERT INTO audit (date, utilisateur, entite, entite_id, action)
+             VALUES (?1, 'aïcha', 'ecriture', '1', 'validation')",
+            [ancienne],
+        )
+        .unwrap();
+    assert!(
+        e.dossier
+            .ecart_horloge(&e.admin, aujourd)
+            .unwrap()
+            .is_some()
+    );
+    let admin = e.dossier.connecter("aïcha", MDP).unwrap();
+    assert!(
+        e.dossier.ecart_horloge(&admin, aujourd).unwrap().is_some(),
+        "après la seule connexion, l'écart n'est plus signalé"
+    );
 }

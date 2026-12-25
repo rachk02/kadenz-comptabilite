@@ -56,8 +56,17 @@ struct Ecran {
 
 /// Les questions d'un état, avec les montants en cours de frappe.
 fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionUi> {
-    let Some(code) = e.contenu.as_ref().map(|c| c.exercice.code().clone()) else {
+    let Some(contenu) = e.contenu.as_ref() else {
         return ModelRc::default();
+    };
+    let code = contenu.exercice.code().clone();
+    let libelle = |reference: &str| -> SharedString {
+        [&contenu.bilan.actif, &contenu.bilan.passif]
+            .into_iter()
+            .flat_map(|e| &e.postes)
+            .find(|p| p.modele.reference == reference)
+            .map(|p| p.modele.libelle.as_str().into())
+            .unwrap_or_default()
     };
     modele(
         questions
@@ -72,6 +81,7 @@ fn questions_ui(e: &Ecran, questions: &[lecture::Question]) -> ModelRc<QuestionU
                         .iter()
                         .map(|(r, m)| ChampRepartitionUi {
                             reference: r.as_str().into(),
+                            libelle: libelle(r),
                             texte: e
                                 .parts
                                 .get(&(code.clone(), q.compte.clone(), r.clone()))
@@ -403,6 +413,11 @@ fn montrer(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_flux_anomalies(anomalies(Onglet::Flux));
     api.set_bilan_questions(questions_ui(e, &c.questions_bilan));
     api.set_flux_questions(questions_ui(e, &c.questions_flux));
+    let attend = |q: &[lecture::Question]| {
+        i32::try_from(q.iter().filter(|q| !q.repondue).count()).unwrap_or(i32::MAX)
+    };
+    api.set_bilan_a_repondre(attend(&c.questions_bilan));
+    api.set_flux_a_repondre(attend(&c.questions_flux));
     api.set_lecture_seule(if c.peut_saisir { "" } else { SEUL }.into());
     montrer_notes(e, f);
 }
@@ -437,6 +452,21 @@ fn choisir_note(e: &mut Ecran, f: &FenetrePrincipale, rang: i32) {
     api.set_note_titre(format!("Note {} : {}", note.numero, note.titre).into());
     api.set_note_page(note.page.into());
     api.set_note_citations(textes(c.citations(note.numero, &e.notes)));
+    let portes = c.montants_cites(note.numero, &e.notes);
+    api.set_note_question(
+        if portes.is_empty() {
+            String::new()
+        } else {
+            // Un poste par ligne : le dessin coupe aussi à l'espace insécable des
+            // milliers, un montant ne doit pas finir une ligne.
+            format!(
+                "Marquer la note {} sans objet ? Les états portent pourtant un montant :\n{}",
+                note.numero,
+                portes.join("\n")
+            )
+        }
+        .into(),
+    );
     let enregistre = c.notes.get(note.numero).cloned().unwrap_or_default();
     let brouillon = e.brouillons.get(&(c.exercice.code().clone(), note.numero));
     let cle = (c.exercice.code().clone(), note.numero);
@@ -526,6 +556,18 @@ fn modifier_case(e: &mut Ecran, f: &FenetrePrincipale, cle: String, texte: Strin
     let Some(numero) = e.notes.get(rang).map(|n| n.numero) else {
         return;
     };
+    // Le modèle suit la frappe : une case redessinée (fenêtre redimensionnée)
+    // montre ce qui a été tapé.
+    for t in api.get_note_tableaux().iter() {
+        for l in t.lignes.iter() {
+            for (rang, mut k) in l.cases.iter().enumerate() {
+                if k.cle == cle.as_str() {
+                    k.texte = texte.as_str().into();
+                    l.cases.set_row_data(rang, k);
+                }
+            }
+        }
+    }
     e.cases
         .entry((c.exercice.code().clone(), numero))
         .or_default()
@@ -875,10 +917,12 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_bilan_questions(ModelRc::default());
     api.set_flux_questions(ModelRc::default());
     api.set_question_erreur("".into());
+    api.set_volet(0);
     api.set_note_tableaux(ModelRc::default());
     api.set_note_avertissements(ModelRc::default());
     api.set_note_en_tableau(false);
     api.set_note_sans_objet(false);
+    api.set_note_question("".into());
     api.set_notes(ModelRc::default());
     api.set_note_titre("".into());
     api.set_note_page("".into());
@@ -958,6 +1002,16 @@ fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
             api.set_export_message(suite.unwrap_or_else(|e| e).into());
         });
     });
+}
+
+/// Les valeurs tapées dans les cases, pour les essais à l'écran.
+#[cfg(test)]
+pub(crate) fn cases_tapees() -> Vec<String> {
+    ECRAN.with(|e| {
+        e.borrow().as_ref().map_or_else(Vec::new, |e| {
+            e.cases.values().flat_map(|c| c.values().cloned()).collect()
+        })
+    })
 }
 
 pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {

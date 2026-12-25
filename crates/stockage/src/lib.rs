@@ -43,7 +43,7 @@ pub use sauvegarde::{
     AUTOMATIQUES_GARDEES, ApercuRestauration, Genre, InfoSauvegarde, Pertes, Reglage,
     SauvegardeTrouvee, chercher_sauvegardes, liste_sauvegardes,
 };
-pub use structure::{Compte, JOURNAUX_PAR_DEFAUT, Journal};
+pub use structure::{Compte, EcartHorloge, JOURNAUX_PAR_DEFAUT, Journal};
 pub use suivi::Suivi;
 pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
 pub use tiers::{FicheTiers, SoldeTiers, Tiers, TypeTiers};

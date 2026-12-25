@@ -19,7 +19,9 @@ use crate::droits::Droit;
 use crate::ecritures::reprendre;
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::rapprochement::{JOURNAL_A_NOUVEAUX, MARQUE_REPORT};
-use crate::structure::{brouillards_jusqu_au, calendrier, fermer_periode, horloge, iso};
+use crate::structure::{
+    EcartHorloge, brouillards_jusqu_au, calendrier, confirmer_horloge, fermer_periode, horloge, iso,
+};
 use crate::suivi::Suivi;
 
 /// Ce que vérifie un point de contrôle : l'écran en tire la ligne et le lien,
@@ -667,9 +669,38 @@ impl Dossier {
         aujourd_hui: NaiveDate,
         suivi: &Suivi<'_>,
     ) -> Resultat<Cloture> {
+        self.clore_l_exercice(acteur, code, aujourd_hui, None, suivi)
+    }
+
+    /// [`Dossier::cloturer_exercice`] pour l'application, avec l'écart d'horloge
+    /// confirmé à l'écran (voir [`Dossier::clore_periode_confirmee`]).
+    pub fn cloturer_exercice_confirme(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        aujourd_hui: NaiveDate,
+        confirme: Option<EcartHorloge>,
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Cloture> {
+        self.clore_l_exercice(acteur, code, aujourd_hui, Some(confirme), suivi)
+    }
+
+    /// `confirmation` absente : l'écart d'horloge n'est pas contrôlé.
+    fn clore_l_exercice(
+        &mut self,
+        acteur: &Utilisateur,
+        code: &CodeExercice,
+        aujourd_hui: NaiveDate,
+        confirmation: Option<Option<EcartHorloge>>,
+        suivi: &Suivi<'_>,
+    ) -> Resultat<Cloture> {
         let aujourd_hui = horloge(aujourd_hui);
         self.importer_dans(acteur, suivi, |tx, auteur, valider| {
             exiger(tx, acteur, Droit::Cloturer)?;
+            // Avant les à-nouveaux, qui s'inscrivent eux aussi à l'audit.
+            if let Some(confirme) = confirmation {
+                confirmer_horloge(tx, auteur, aujourd_hui, confirme)?;
+            }
             // Toute la chaîne, dans la transaction : les à-nouveaux en sortent.
             reprendre(tx, suivi)?;
             let (controles, report) = controles_exercice(tx, code, aujourd_hui)?;

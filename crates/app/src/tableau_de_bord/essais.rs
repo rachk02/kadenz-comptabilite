@@ -238,13 +238,14 @@ fn apres_la_cloture_l_exercice_suivant_est_montre_par_defaut() {
     };
     assert_eq!(defaut(&e), 0);
     for m in 1..12 {
-        crate::cloture::clore_mois(&mut e.d, &e.u, le(2025, m, 1), le(2026, 2, 1)).unwrap();
+        crate::cloture::clore_mois(&mut e.d, &e.u, le(2025, m, 1), le(2026, 2, 1), None).unwrap();
     }
     crate::cloture::clore_exercice(
         &mut e.d,
         &e.u,
         &CodeExercice::nouveau("2025").unwrap(),
         le(2026, 2, 1),
+        None,
         &compta_stockage::Suivi::default(),
     )
     .unwrap();
@@ -268,6 +269,12 @@ fn la_courbe_suit_la_tresorerie_mois_par_mois() {
     );
     // Exercice en cours : rien après le mois d'aujourd'hui.
     assert_eq!(vue(&e, 0, le(2025, 4, 10)).tendance.fin, "avril 2025");
+    // Même si une écriture est datée plus tard.
+    assert_eq!(vue(&e, 0, le(2025, 1, 10)).tendance.fin, "janvier 2025");
+    // Période choisie : jusqu'à sa fin, mois sans mouvement compris.
+    let mars = vue(&e, 3, le(2026, 2, 1)).tendance;
+    assert_eq!(mars.fin, "mars 2025");
+    assert_eq!(mars.textes.len(), 3);
     assert!(
         vue(&Essai::temporaire("tdb sans courbe"), 0, le(2025, 2, 1))
             .tendance

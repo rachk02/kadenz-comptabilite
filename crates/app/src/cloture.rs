@@ -11,7 +11,9 @@ use std::sync::mpsc::Sender;
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::tableau_de_bord::{EcheanceCloture, EtatEcheance, echeance_cloture};
 use compta_domaine::{Calendrier, CodeExercice, Exercice, Periode};
-use compta_stockage::{Controle, Dossier, Droit, Nature, Resultat, Suivi, Utilisateur};
+use compta_stockage::{
+    Controle, Dossier, Droit, EcartHorloge, Nature, Resultat, Suivi, Utilisateur,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Lecteur, Ordre};
@@ -106,6 +108,8 @@ pub(crate) struct Lu {
     /// Ce qui ferait refuser le report des à-nouveaux de l'exercice précédent.
     report: Vec<Controle>,
     echeance: Option<EcheanceCloture>,
+    /// Horloge peut-être avancée : à dire avant de clore.
+    ecart: Option<EcartHorloge>,
 }
 
 pub(crate) fn lire(
@@ -143,6 +147,7 @@ pub(crate) fn lire(
         peut_cloturer: u.role.autorise(Droit::Cloturer),
         peut_parametrer: u.role.autorise(Droit::Parametrer),
         echeance: echeance_cloture(&calendrier, aujourd_hui),
+        ecart: d.ecart_horloge(u, aujourd_hui)?,
         calendrier,
         brouillards,
         mensuels,
@@ -396,6 +401,17 @@ pub(crate) struct Vue {
     a_reporter: Option<CodeExercice>,
     raison_reporter: String,
     question_reporter: String,
+    /// Celui que les deux questions de clôture annoncent.
+    ecart: Option<EcartHorloge>,
+}
+
+/// Ajouté à la question d'une clôture quand l'horloge paraît avancée.
+fn avertir_horloge(e: &EcartHorloge) -> String {
+    format!(
+        " Attention : la date du poste est le {}, la dernière opération du journal d'audit date du {}, plus de 31 jours avant. Vérifiez la date du poste ; votre confirmation sera inscrite au journal d'audit.",
+        jour(e.date_du_poste),
+        jour(e.derniere_operation)
+    )
 }
 
 fn refus_de_droit(droit: bool, geste: &str) -> Option<String> {
@@ -545,6 +561,15 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
             c.code()
         );
     }
+    vue.ecart = lu.ecart;
+    if let Some(e) = &lu.ecart {
+        let avis = avertir_horloge(e);
+        for question in [&mut vue.question_mois, &mut vue.question_exercice] {
+            if !question.is_empty() {
+                question.push_str(&avis);
+            }
+        }
+    }
     vue
 }
 
@@ -557,6 +582,7 @@ pub(crate) fn clore_mois(
     u: &Utilisateur,
     attendu: NaiveDate,
     aujourd_hui: NaiveDate,
+    confirme: Option<EcartHorloge>,
 ) -> Result<String, String> {
     let calendrier = d.calendrier(u).map_err(|e| e.to_string())?;
     match periode_ouverte(&calendrier) {
@@ -568,7 +594,9 @@ pub(crate) fn clore_mois(
             ));
         }
     }
-    let periode = d.clore_periode(u, aujourd_hui).map_err(|e| e.to_string())?;
+    let periode = d
+        .clore_periode_confirmee(u, aujourd_hui, confirme)
+        .map_err(|e| e.to_string())?;
     Ok(format!("Mois {} clos.", de(&mois_de(&periode))))
 }
 
@@ -577,10 +605,11 @@ pub(crate) fn clore_exercice(
     u: &Utilisateur,
     code: &CodeExercice,
     aujourd_hui: NaiveDate,
+    confirme: Option<EcartHorloge>,
     suivi: &Suivi<'_>,
 ) -> Result<String, String> {
     let cloture = d
-        .cloturer_exercice(u, code, aujourd_hui, suivi)
+        .cloturer_exercice_confirme(u, code, aujourd_hui, confirme, suivi)
         .map_err(|e| e.to_string())?;
     Ok(match cloture.a_nouveaux {
         Some(_) => format!("Exercice {code} clos, à-nouveaux enregistrés."),
@@ -620,8 +649,9 @@ pub(crate) fn reporter(
 // Fil de l'interface.
 
 enum Geste {
-    Mois(NaiveDate),
-    Exercice(CodeExercice),
+    // Avec l'écart d'horloge que la question confirmée annonçait.
+    Mois(NaiveDate, Option<EcartHorloge>),
+    Exercice(CodeExercice, Option<EcartHorloge>),
     Creer(i32),
     Reporter(CodeExercice),
 }
@@ -796,7 +826,7 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
     };
     api.set_occupe(true);
     api.set_lecture(false);
-    api.set_annulable(matches!(geste, Geste::Exercice(_) | Geste::Reporter(_)));
+    api.set_annulable(matches!(geste, Geste::Exercice(..) | Geste::Reporter(_)));
     api.set_message("".into());
     api.set_avancement("Enregistrement en cours.".into());
     let faible: Weak<FenetrePrincipale> = f.as_weak();
@@ -828,8 +858,10 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
         };
         let fait = match ouvert {
             Some((d, u)) => match &geste {
-                Geste::Mois(debut) => clore_mois(d, u, *debut, aujourd_hui()),
-                Geste::Exercice(code) => clore_exercice(d, u, code, aujourd_hui(), &suivi),
+                Geste::Mois(debut, ecart) => clore_mois(d, u, *debut, aujourd_hui(), *ecart),
+                Geste::Exercice(code, ecart) => {
+                    clore_exercice(d, u, code, aujourd_hui(), *ecart, &suivi)
+                }
                 Geste::Creer(annee) => creer_exercice(d, u, *annee),
                 Geste::Reporter(code) => reporter(d, u, code, &suivi),
             },
@@ -895,13 +927,14 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     quand!(on_oublier, |f| oublier(&f));
     // La cible est prise, pas copiée : le même geste ne part pas deux fois.
     quand!(on_clore_mois, |f| {
-        if let Some(debut) = ecran(|e| e.vue.a_clore.take()) {
-            agir(&f, Geste::Mois(debut));
+        if let Some((debut, ecart)) = ecran(|e| e.vue.a_clore.take().map(|d| (d, e.vue.ecart))) {
+            agir(&f, Geste::Mois(debut, ecart));
         }
     });
     quand!(on_clore_exercice, |f| {
-        if let Some(code) = ecran(|e| e.vue.code_exercice.take()) {
-            agir(&f, Geste::Exercice(code));
+        if let Some((code, ecart)) = ecran(|e| e.vue.code_exercice.take().map(|c| (c, e.vue.ecart)))
+        {
+            agir(&f, Geste::Exercice(code, ecart));
         }
     });
     quand!(on_creer_exercice, |f| {

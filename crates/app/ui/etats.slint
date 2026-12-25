@@ -4,7 +4,7 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { SessionApi } from "session.slint";
 import { Page, Pages } from "navigation.slint";
-import { Affichage, Bouton, ChampLigne, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
+import { Affichage, Bouton, ChampLigne, Confirmation, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
 
 export struct LigneEtatUi {
     cellules: [string],
@@ -40,6 +40,7 @@ export struct NoteUi {
 
 export struct ChampRepartitionUi {
     reference: string,
+    libelle: string,
     texte: string,
 }
 
@@ -76,11 +77,18 @@ export global EtatsApi {
     in property <[string]> note-avertissements;
     in property <bool> note-en-tableau;
     in property <bool> note-sans-objet;
+    // Question avant « Sans objet » quand les états portent un montant ; vide : aucune.
+    in property <string> note-question;
     callback modifier-case(string, string);
     callback basculer-sans-objet();
     in property <[QuestionUi]> bilan-questions;
     in property <[QuestionUi]> flux-questions;
     in property <string> question-erreur;
+    // Questions encore sans réponse, montrées sur le volet replié.
+    in property <int> bilan-a-repondre;
+    in property <int> flux-a-repondre;
+    // Volet sous le titre : 0 replié, 1 à répartir, 2 comptes signalés.
+    in-out property <int> volet: 0;
     callback repondre(string, int);
     callback champ-reparti(string, string, string);
     callback repartir(string);
@@ -333,32 +341,43 @@ component Questions inherits VerticalLayout {
             wrap: word-wrap;
         }
 
+        // Un poste par ligne : référence, libellé officiel, montant et unité.
+        for champ in q.champs: HorizontalLayout {
+            spacing: 8px;
+
+            Secondaire {
+                horizontal-stretch: 1;
+                text: champ.reference + "  " + champ.libelle;
+                vertical-alignment: center;
+            }
+
+            ChampLigne {
+                horizontal-stretch: 0;
+                width: 140px;
+                text: champ.texte;
+                read-only: EtatsApi.lecture-seule != "";
+                horizontal-alignment: right;
+                edited(t) => {
+                    EtatsApi.champ-reparti(q.compte, champ.reference, t);
+                }
+            }
+
+            Secondaire {
+                text: "FCFA";
+                vertical-alignment: center;
+            }
+        }
+
         HorizontalLayout {
             alignment: start;
             spacing: 8px;
             for c[i] in q.choix: Bouton {
                 text: c;
-                primary: i == q.choisi;
+                // La réponse gardée se marque d'une coche : la page n'a qu'un bouton plein.
+                icone: i == q.choisi ? @image-url("icones/actions/valider.svg") : @image-url("");
                 enabled: EtatsApi.lecture-seule == "";
                 clicked => {
                     EtatsApi.repondre(q.compte, i);
-                }
-            }
-            for champ in q.champs: HorizontalLayout {
-                spacing: 4px;
-                Secondaire {
-                    text: champ.reference;
-                    vertical-alignment: center;
-                }
-
-                ChampLigne {
-                    width: 120px;
-                    text: champ.texte;
-                    read-only: EtatsApi.lecture-seule != "";
-                    horizontal-alignment: right;
-                    edited(t) => {
-                        EtatsApi.champ-reparti(q.compte, champ.reference, t);
-                    }
                 }
             }
             if q.champs.length > 0: Bouton {
@@ -378,16 +397,8 @@ component Questions inherits VerticalLayout {
 component Anomalies inherits VerticalLayout {
     in property <[CompteEtatUi]> comptes;
 
-    spacing: 2px;
-    // Le tableau prend toute la place restante.
-    vertical-stretch: 0;
-
-    Section {
-        text: root.comptes.length == 1 ? @tr("1 compte signalé") : @tr("{} comptes signalés", root.comptes.length);
-    }
-
     ScrollView {
-        height: min(root.comptes.length, 3) * 42px;
+        height: min(root.comptes.length, 5) * 42px;
 
         VerticalLayout {
             alignment: start;
@@ -448,7 +459,76 @@ component Anomalies inherits VerticalLayout {
     }
 }
 
-// Un état : ses messages, son tableau, ses comptes signalés.
+// « À répartir » et « Comptes signalés », repliés pour laisser la hauteur au
+// tableau ; un clic ouvre, un second referme.
+component Volet inherits VerticalLayout {
+    in property <[QuestionUi]> questions;
+    in property <[CompteEtatUi]> anomalies;
+    in property <string> nom-questions;
+    in property <int> a-repondre;
+
+    property <bool> questions-ouvertes: EtatsApi.volet == 1 && root.questions.length > 0;
+    property <bool> comptes-ouverts: EtatsApi.volet == 2 && root.anomalies.length > 0;
+
+    vertical-stretch: 0;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        if root.questions.length > 0: Bouton {
+            text: @tr("{} ({})", root.nom-questions, root.a-repondre);
+            icone: root.questions-ouvertes ? @image-url("icones/actions/fermer.svg") : @image-url("icones/actions/bas.svg");
+            clicked => {
+                EtatsApi.volet = EtatsApi.volet == 1 ? 0 : 1;
+            }
+        }
+
+        if root.anomalies.length > 0: Bouton {
+            text: @tr("Comptes signalés ({})", root.anomalies.length);
+            icone: root.comptes-ouverts ? @image-url("icones/actions/fermer.svg") : @image-url("icones/actions/bas.svg");
+            clicked => {
+                EtatsApi.volet = EtatsApi.volet == 2 ? 0 : 2;
+            }
+        }
+    }
+
+    // Toujours là ; sans hauteur ni focus tant que le volet est replié.
+    Rectangle {
+        height: root.questions-ouvertes ? min(corps.preferred-height, 220px) + 8px : 0px;
+        animate height { duration: Affichage.duree; easing: ease-out; }
+        visible: root.questions-ouvertes;
+        clip: true;
+
+        Flickable {
+            y: 8px;
+            height: min(corps.preferred-height, 220px);
+            content-height: corps.preferred-height;
+
+            corps := Questions {
+                width: parent.width;
+                alignment: start;
+                questions: root.questions;
+            }
+        }
+    }
+
+    Rectangle {
+        height: root.comptes-ouverts ? min(root.anomalies.length, 5) * 42px + 8px : 0px;
+        animate height { duration: Affichage.duree; easing: ease-out; }
+        visible: root.comptes-ouverts;
+        clip: true;
+
+        Anomalies {
+            y: 8px;
+            width: parent.width;
+            height: min(root.anomalies.length, 5) * 42px;
+            comptes: root.anomalies;
+        }
+    }
+}
+
+// Un état : ses messages, son volet, son tableau.
 component Etat inherits VerticalLayout {
     in property <int> onglet;
     in property <[ColonneEtat]> colonnes;
@@ -456,12 +536,21 @@ component Etat inherits VerticalLayout {
     in property <[string]> alertes;
     in property <[CompteEtatUi]> anomalies;
     in property <[QuestionUi]> questions;
+    in property <string> nom-questions;
+    in property <int> a-repondre;
 
     spacing: 6px;
     horizontal-stretch: 1;
 
     for texte in root.alertes: Secondaire {
         text: texte;
+    }
+
+    if root.questions.length > 0 || root.anomalies.length > 0: Volet {
+        questions: root.questions;
+        anomalies: root.anomalies;
+        nom-questions: root.nom-questions;
+        a-repondre: root.a-repondre;
     }
 
     Tableau {
@@ -471,13 +560,6 @@ component Etat inherits VerticalLayout {
         ouvrir(rang) => {
             EtatsApi.ouvrir(root.onglet, rang);
         }
-    }
-
-    if root.questions.length > 0: Questions {
-        questions: root.questions;
-    }
-    if root.anomalies.length > 0: Anomalies {
-        comptes: root.anomalies;
     }
 }
 
@@ -647,12 +729,56 @@ component Fiche inherits FicheLaterale {
 component Notes inherits HorizontalLayout {
     spacing: 16px;
 
+    property <bool> demande;
+    property <int> reponses: Confirmation.reponses;
+
+    changed reponses => {
+        if (root.demande && Confirmation.accepte) {
+            EtatsApi.basculer-sans-objet();
+        }
+        root.demande = false;
+    }
+
+    // « Sans objet » : ni champ vide ni « Enregistrer ». Un texte gardé ou une
+    // saisie pas enregistrée les ramène : rien ne se perd sans le voir.
+    property <bool> a-saisir: !EtatsApi.note-sans-objet || EtatsApi.note-modifiee || EtatsApi.note-texte != "";
+    property <bool> en-grille: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet;
+    // La zone de texte est refaite quand la note ou l'exercice change : ni
+    // sélection, ni curseur, ni annulation ne passent d'un texte à l'autre.
+    property <int> document: EtatsApi.note-choisie + 1000 * EtatsApi.exercice;
+
     VerticalLayout {
         width: 260px;
 
-        ListView {
+        liste := ScrollView {
+          content-width: self.visible-width;
+
+          VerticalLayout {
+            width: liste.visible-width;
+            alignment: start;
+
             for n[idx] in EtatsApi.notes: Rectangle {
-                height: 44px;
+                // La note choisie reste en vue quand la fenêtre change de taille.
+                property <length> haut: self.y;
+                property <length> vue: liste.visible-height;
+                function montrer() {
+                    if (idx == EtatsApi.note-choisie) {
+                        if (self.y + liste.content-y < 0) {
+                            liste.content-y = -self.y;
+                        } else if (self.y + self.height + liste.content-y > liste.visible-height) {
+                            liste.content-y = liste.visible-height - self.y - self.height;
+                        }
+                    }
+                }
+                changed haut => {
+                    self.montrer();
+                }
+                changed vue => {
+                    self.montrer();
+                }
+
+                // Le titre entier : la ligne grandit avec lui.
+                height: max(62px, bloc.preferred-height + 12px);
                 border-radius: Theme.rayon;
                 background: idx == EtatsApi.note-choisie ? Theme.accent-survol : zone.has-hover ? Theme.fond-lateral : transparent;
                 animate background { duration: Affichage.duree / 2; }
@@ -670,7 +796,7 @@ component Notes inherits HorizontalLayout {
                     }
                 }
 
-                VerticalLayout {
+                bloc := VerticalLayout {
                     padding-left: 10px;
                     padding-right: 14px;
                     alignment: center;
@@ -679,7 +805,7 @@ component Notes inherits HorizontalLayout {
                         horizontal-alignment: Theme.debut;
                         text: n.numero + "  " + n.titre;
                         color: Theme.texte;
-                        overflow: elide;
+                        wrap: word-wrap;
                     }
 
                     if n.brouillon || n.saisie || n.sans-objet: Text {
@@ -690,6 +816,7 @@ component Notes inherits HorizontalLayout {
                     }
                 }
             }
+          }
         }
     }
 
@@ -697,9 +824,28 @@ component Notes inherits HorizontalLayout {
         horizontal-stretch: 1;
         spacing: 8px;
 
-        Section {
-            text: EtatsApi.note-titre;
-            wrap: word-wrap;
+        HorizontalLayout {
+            spacing: 12px;
+
+            Section {
+                horizontal-stretch: 1;
+                text: EtatsApi.note-titre;
+                wrap: word-wrap;
+            }
+
+            if EtatsApi.note-en-tableau: Bouton {
+                text: EtatsApi.note-sans-objet ? @tr("Remplir la note") : @tr("Sans objet");
+                enabled: EtatsApi.lecture-seule == "";
+                clicked => {
+                    if (!EtatsApi.note-sans-objet && EtatsApi.note-question != "") {
+                        root.demande = true;
+                        Confirmation.demander(EtatsApi.note-question, @tr("Marquer sans objet"), false);
+                        Confirmation.prudent = true;
+                    } else {
+                        EtatsApi.basculer-sans-objet();
+                    }
+                }
+            }
         }
 
         Secondaire {
@@ -708,89 +854,143 @@ component Notes inherits HorizontalLayout {
                 : @tr("Modèle officiel, page {}. Les cases encadrées se saisissent ; les autres viennent de la balance, comptes notés sous le libellé.", EtatsApi.note-page);
         }
 
-        if EtatsApi.note-en-tableau: HorizontalLayout {
-            alignment: start;
-
-            Bouton {
-                text: EtatsApi.note-sans-objet ? @tr("Remplir la note") : @tr("Sans objet");
-                enabled: EtatsApi.lecture-seule == "";
-                clicked => {
-                    EtatsApi.basculer-sans-objet();
-                }
-            }
-        }
-
         for texte in EtatsApi.note-avertissements: Secondaire {
             text: texte;
         }
 
-        if EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet: ScrollView {
-            vertical-stretch: 3;
+        // La note en grille : tableaux, renvois aux états et commentaire défilent
+        // ensemble. Une grille trop large se découpe en blocs : rien n'est coupé.
+        if root.en-grille: grille := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            // 184 px de libellé, puis des colonnes de 104 px ; 14 px laissés à la barre.
+            property <int> par-bloc: max(1, floor((self.visible-width - 198px) / 104px));
 
             VerticalLayout {
+                width: grille.visible-width;
                 alignment: start;
                 spacing: 12px;
+                // La barre de défilement ne passe sur aucun champ.
+                padding-right: 14px;
 
                 for t in EtatsApi.note-tableaux: VerticalLayout {
-                    spacing: 2px;
+                    // Sans libellé fixe (liste des filiales), la première case en tient lieu.
+                    property <bool> libre: t.lignes.length > 0 && t.lignes[0].libelle == "";
 
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 4px;
+                    // Un nombre fixe : un modèle calculé sur la largeur reconstruit toutes
+                    // les cases au moindre remaniement, et la frappe perd sa case. Le modèle
+                    // officiel le plus large a 14 colonnes après le libellé.
+                    for b in 14: VerticalLayout {
+                      if b * grille.par-bloc < t.colonnes.length - 1: VerticalLayout {
+                        spacing: 2px;
+                        padding-bottom: 10px;
 
-                        for titre[i] in t.colonnes: Secondaire {
-                            width: i == 0 ? 220px : 110px;
-                            text: titre;
-                            font-size: Theme.taille-petite;
-                            vertical-alignment: bottom;
-                        }
-                    }
+                        HorizontalLayout {
+                            alignment: start;
 
-                    for l in t.lignes: HorizontalLayout {
-                        alignment: start;
-                        spacing: 4px;
+                            // Une colonne par titre : seule une mise en colonne réserve la
+                            // hauteur des titres officiels sur plusieurs lignes.
+                            for titre[i] in t.colonnes: VerticalLayout {
+                                property <bool> montre: i == 0 || floor((i - 1) / grille.par-bloc) == b;
 
-                        if l.libelle != "": VerticalLayout {
-                            width: 220px;
-                            alignment: center;
+                                width: i == 0 ? 180px : self.montre ? 104px : 0px;
+                                padding-left: i != 0 && self.montre ? 4px : 0px;
+                                // Le retrait du texte dans les champs.
+                                padding-right: i != 0 && self.montre ? 10px : 0px;
+                                alignment: end;
 
-                            Text {
-                                text: l.libelle;
-                                horizontal-alignment: Theme.debut;
-                                color: Theme.texte;
-                                font-weight: l.total ? 700 : 400;
-                                wrap: word-wrap;
-                            }
-
-                            if l.source != "": Secondaire {
-                                text: l.source;
-                                font-size: Theme.taille-petite;
-                            }
-                        }
-
-                        for k[i] in l.cases: HorizontalLayout {
-                            width: l.libelle == "" && i == 0 ? 220px : 110px;
-
-                            if k.editable: ChampLigne {
-                                text: k.texte;
-                                read-only: EtatsApi.lecture-seule != "";
-                                horizontal-alignment: Theme.fin;
-                                edited(texte) => {
-                                    EtatsApi.modifier-case(k.cle, texte);
+                                if self.montre: Secondaire {
+                                    // La largeur posée ici fait compter toutes les lignes.
+                                    width: i == 0 ? 180px : 90px;
+                                    height: self.preferred-height;
+                                    text: titre;
+                                    font-size: Theme.taille-petite;
+                                    horizontal-alignment: i == 0 ? Theme.debut : Theme.fin;
                                 }
                             }
-                            if !k.editable: Montant {
-                                text: k.texte;
+                        }
+
+                        for l[rang] in t.lignes: HorizontalLayout {
+                            alignment: start;
+
+                            if l.libelle != "": VerticalLayout {
+                                width: 180px;
+                                alignment: center;
+
+                                Text {
+                                    text: l.libelle;
+                                    horizontal-alignment: Theme.debut;
+                                    color: Theme.texte;
+                                    font-weight: l.total ? 700 : 400;
+                                    wrap: word-wrap;
+                                }
+
+                                if l.source != "": Secondaire {
+                                    text: l.source;
+                                    font-size: Theme.taille-petite;
+                                }
+                            }
+
+                            if l.libelle == "" && b > 0: Secondaire {
+                                width: 180px;
+                                text: @tr("Ligne {}", rang + 1);
                                 vertical-alignment: center;
-                                font-weight: l.total ? 700 : 500;
+                            }
+
+                            for k[i] in l.cases: HorizontalLayout {
+                                property <int> colonne: libre ? i : i + 1;
+                                property <bool> montre: self.colonne == 0 ? b == 0 : floor((self.colonne - 1) / grille.par-bloc) == b;
+
+                                width: !self.montre ? 0px : self.colonne == 0 ? 180px : 104px;
+                                padding-left: self.montre && self.colonne != 0 ? 4px : 0px;
+
+                                if self.montre && k.editable: ChampLigne {
+                                    text: k.texte;
+                                    read-only: EtatsApi.lecture-seule != "";
+                                    horizontal-alignment: parent.colonne == 0 ? Theme.debut : Theme.fin;
+                                    edited(texte) => {
+                                        EtatsApi.modifier-case(k.cle, texte);
+                                    }
+                                }
+                                if self.montre && !k.editable: HorizontalLayout {
+                                    padding-right: 10px;
+
+                                    Montant {
+                                        horizontal-stretch: 1;
+                                        // Un total que rien ne permet de calculer le dit.
+                                        text: l.total && k.texte == "" ? @tr("Non calculé") : k.texte;
+                                        color: l.total && k.texte == "" ? Theme.texte-secondaire : Theme.texte;
+                                        font-size: Theme.taille-petite;
+                                        font-weight: l.total && k.texte != "" ? 700 : 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
                             }
                         }
+                      }
+                    }
+                }
+
+                for citation in EtatsApi.note-citations: Text {
+                    horizontal-alignment: Theme.debut;
+                    text: citation;
+                    color: Theme.texte;
+                    wrap: word-wrap;
+                }
+
+                for _ in [root.document]: ZoneTexte {
+                    height: 72px;
+                    text <=> EtatsApi.note-texte;
+                    read-only: EtatsApi.lecture-seule != "";
+                    edited(texte) => {
+                        EtatsApi.modifier-note(texte);
                     }
                 }
             }
         }
 
-        if EtatsApi.note-citations.length > 0: ScrollView {
+        if !root.en-grille && EtatsApi.note-citations.length > 0: ScrollView {
             height: min(EtatsApi.note-citations.length, 4) * 20px + 4px;
 
             VerticalLayout {
@@ -806,14 +1006,20 @@ component Notes inherits HorizontalLayout {
             }
         }
 
-        ZoneTexte {
+        if !root.en-grille && !root.a-saisir: Rectangle {
             vertical-stretch: 1;
-            // Sous un tableau, le commentaire laisse la place aux lignes.
-            max-height: EtatsApi.note-en-tableau && !EtatsApi.note-sans-objet ? 72px : 4000px;
-            text <=> EtatsApi.note-texte;
-            read-only: EtatsApi.lecture-seule != "";
-            edited(texte) => {
-                EtatsApi.modifier-note(texte);
+        }
+
+        if !root.en-grille && root.a-saisir: VerticalLayout {
+            vertical-stretch: 1;
+
+            for _ in [root.document]: ZoneTexte {
+                vertical-stretch: 1;
+                text <=> EtatsApi.note-texte;
+                read-only: EtatsApi.lecture-seule != "";
+                edited(texte) => {
+                    EtatsApi.modifier-note(texte);
+                }
             }
         }
 
@@ -821,7 +1027,7 @@ component Notes inherits HorizontalLayout {
             text: EtatsApi.note-message;
         }
 
-        HorizontalLayout {
+        if root.a-saisir || EtatsApi.lecture-seule != "": HorizontalLayout {
             spacing: 12px;
 
             Secondaire {
@@ -830,7 +1036,7 @@ component Notes inherits HorizontalLayout {
                 text: EtatsApi.lecture-seule != "" ? EtatsApi.lecture-seule : EtatsApi.note-modifiee ? @tr("Modifications non enregistrées.") : "";
             }
 
-            Bouton {
+            if root.a-saisir: Bouton {
                 text: @tr("Enregistrer");
                 enabled: EtatsApi.note-modifiee && EtatsApi.lecture-seule == "";
                 clicked => {
@@ -853,6 +1059,7 @@ export component PageEtats inherits FocusScope {
     }
 
     changed onglet => {
+        EtatsApi.volet = 0;
         EtatsApi.fermer-fiche();
     }
 
@@ -1014,6 +1221,8 @@ export component PageEtats inherits FocusScope {
                 alertes: EtatsApi.bilan-alertes;
                 anomalies: EtatsApi.bilan-anomalies;
                 questions: EtatsApi.bilan-questions;
+                nom-questions: @tr("À répartir");
+                a-repondre: EtatsApi.bilan-a-repondre;
             }
 
             if EtatsApi.onglet == 1: Etat {
@@ -1043,6 +1252,8 @@ export component PageEtats inherits FocusScope {
                 alertes: EtatsApi.flux-alertes;
                 anomalies: EtatsApi.flux-anomalies;
                 questions: EtatsApi.flux-questions;
+                nom-questions: @tr("À préciser");
+                a-repondre: EtatsApi.flux-a-repondre;
             }
 
             Fiche { }

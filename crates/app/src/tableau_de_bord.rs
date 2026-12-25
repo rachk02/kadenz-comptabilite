@@ -82,22 +82,31 @@ fn coupable(reference: &str) -> String {
     texte
 }
 
-/// Solde de trésorerie à la fin de chaque mois de l'exercice, jusqu'au mois
-/// d'aujourd'hui ou de la dernière ligne : après, rien n'est encore connu. Un
-/// mois sans écriture garde le solde précédent. Vide sans aucune ligne.
+/// Solde de trésorerie à la fin de chaque mois de l'exercice : jusqu'à la fin de
+/// la période choisie (`fin_choisie`), sinon jusqu'au mois d'aujourd'hui, donc
+/// jusqu'au dernier pour un exercice terminé. Un exercice pas encore commencé va
+/// jusqu'à sa dernière ligne. Un mois sans écriture garde le solde précédent.
+/// Vide sans aucune ligne.
 fn serie(
     mois_de_l_exercice: &[(NaiveDate, NaiveDate)],
     mouvements: &[(NaiveDate, i128)],
     derniere_ligne: Option<NaiveDate>,
+    fin_choisie: Option<NaiveDate>,
     aujourd_hui: NaiveDate,
 ) -> Vec<(NaiveDate, Montant)> {
     if mouvements.is_empty() {
         return Vec::new();
     }
-    let connu = derniere_ligne.map_or(aujourd_hui, |d| d.max(aujourd_hui));
+    let commence = mois_de_l_exercice
+        .first()
+        .is_some_and(|(debut, _)| *debut <= aujourd_hui);
+    let limite = fin_choisie
+        .or_else(|| commence.then_some(aujourd_hui))
+        .or(derniere_ligne)
+        .unwrap_or(aujourd_hui);
     mois_de_l_exercice
         .iter()
-        .take_while(|(debut, _)| *debut <= connu)
+        .take_while(|(debut, _)| *debut <= limite)
         .map(|(debut, fin)| {
             let solde: i128 = mouvements
                 .iter()
@@ -230,7 +239,13 @@ pub(crate) fn lire(
         .iter()
         .map(|p| (p.debut, p.fin))
         .collect();
-    let tendance = serie(&bornes_des_mois, &mouvements, derniere_ligne, aujourd_hui);
+    let tendance = serie(
+        &bornes_des_mois,
+        &mouvements,
+        derniere_ligne,
+        bornes.map(|b| b.1),
+        aujourd_hui,
+    );
 
     Ok(Some(Lu {
         exercices: tous
