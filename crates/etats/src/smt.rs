@@ -298,6 +298,104 @@ fn ventilation_valide(
     Ok(somme == total)
 }
 
+/// Le côté des contreparties dit recette ou dépense : une correction en
+/// négatif reste du même côté, avec un montant négatif.
+fn cote_recette(table: &Table, e: &EcritureValidee) -> bool {
+    e.lignes()
+        .iter()
+        .any(|l| !table.tresorerie(&l.compte) && l.sens == Sens::Credit)
+}
+
+/// Place chaque contrepartie. La TVA (443, 445) suit la place des autres quand
+/// elle est unique : une vente ou un achat comptant compte toutes taxes
+/// comprises, comme son règlement à terme.
+fn avec_tva<'a, T: Copy + PartialEq>(
+    table: &Table,
+    contreparties: &[(&'a NumeroCompte, Montant)],
+    defaut: T,
+    placer: impl Fn(&str) -> T,
+) -> Vec<(&'a NumeroCompte, T, Montant)> {
+    let tva = |n: &NumeroCompte| table.prend("TVA", n.as_str());
+    let autres: Vec<T> = contreparties
+        .iter()
+        .filter(|c| !tva(c.0))
+        .map(|c| placer(c.0.as_str()))
+        .collect();
+    let suivie = autres
+        .first()
+        .filter(|p| autres.iter().all(|a| a == *p))
+        .copied()
+        .unwrap_or(defaut);
+    contreparties
+        .iter()
+        .map(|&(n, m)| {
+            let place = if tva(n) { suivie } else { placer(n.as_str()) };
+            (n, place, m)
+        })
+        .collect()
+}
+
+/// Colonnes de la note 4 pour une écriture : sa ventilation saisie si elle
+/// vaut, sinon ses contreparties.
+fn colonnes_note_4(
+    table: &Table,
+    e: &EcritureValidee,
+    m: &Mouvement<'_>,
+    ventilations: &Ventilations,
+) -> Result<Vec<(u8, Montant)>, ErreurEtat> {
+    let note_4 = |n: &str| table.placer("NOTE 4", n, Montant::ZERO);
+    if let Some(parts) = ventilations.get(&reference(e))
+        && ventilation_valide(parts, m.total, correction(e))?
+    {
+        // Les achats se partagent entre deux colonnes : celle des comptes.
+        let achats: BTreeSet<u8> = e
+            .lignes()
+            .iter()
+            .filter_map(|l| note_4(l.compte.as_str()))
+            .filter(|c| matches!(c, 4 | 5))
+            .collect();
+        let achats = match achats.first() {
+            Some(c) if achats.len() == 1 => *c,
+            _ => 9,
+        };
+        let recette = (m.total > Montant::ZERO) != correction(e);
+        return parts
+            .iter()
+            .map(|&(rubrique, montant)| {
+                Ok(match rubrique {
+                    Rubrique::Hors if recette => (HORS_RESULTAT_NOTE_4, montant),
+                    Rubrique::Hors => (HORS_RESULTAT_NOTE_4, montant.oppose()?),
+                    Rubrique::Ligne(2) => (1, montant),
+                    Rubrique::Ligne(3) => (2, montant),
+                    Rubrique::Ligne(5) => (achats, montant),
+                    Rubrique::Ligne(l @ 6..=8) => (l, montant),
+                    Rubrique::Ligne(_) => (9, montant),
+                })
+            })
+            .collect();
+    }
+    let Some(contreparties) = &m.contreparties else {
+        return Ok(Vec::new());
+    };
+    let recette = cote_recette(table, e);
+    let autre = if recette { 2 } else { 9 };
+    avec_tva(table, contreparties, autre, |n| {
+        // Une colonne de l'autre sens ne reçoit pas le compte.
+        let colonne = note_4(n).filter(|c| (*c <= 2) == recette);
+        // Le matériel payé a sa colonne imprimée.
+        if table.prend("HORS RESULTAT", n) && colonne != Some(3) {
+            return HORS_RESULTAT_NOTE_4;
+        }
+        colonne.unwrap_or(autre)
+    })
+    .into_iter()
+    .map(|(_, colonne, montant)| {
+        let montant = if recette { montant } else { montant.oppose()? };
+        Ok((colonne, montant))
+    })
+    .collect()
+}
+
 fn flux(
     table: &Table,
     ecritures: &[EcritureValidee],
@@ -333,32 +431,30 @@ fn flux(
             });
             continue;
         };
-        // Le côté des contreparties dit recette ou dépense : une correction en
-        // négatif reste du même côté, avec un montant négatif.
-        let recette = e
-            .lignes()
-            .iter()
-            .any(|l| !table.tresorerie(&l.compte) && l.sens == Sens::Credit);
+        let recette = cote_recette(table, e);
+        let places = avec_tva(
+            table,
+            &contreparties,
+            Rubrique::Ligne(if recette { 3 } else { 10 }),
+            |n| {
+                if table.prend("HORS RESULTAT", n) {
+                    return Rubrique::Hors;
+                }
+                let etat = if recette { "RECETTE" } else { "DEPENSE" };
+                let defaut = if recette { 3 } else { 10 };
+                Rubrique::Ligne(table.placer(etat, n, Montant::ZERO).unwrap_or(defaut))
+            },
+        );
         let mut a_preciser = false;
-        for (compte, montant) in contreparties {
-            let n = compte.as_str();
-            if table.prend("HORS RESULTAT", n) {
-                ajouter(&mut f.hors, compte, montant)?;
-                continue;
+        for (compte, rubrique, montant) in places {
+            match rubrique {
+                Rubrique::Hors => ajouter(&mut f.hors, compte, montant)?,
+                Rubrique::Ligne(ligne) => {
+                    a_preciser |= table.prend("A PRECISER", compte.as_str());
+                    let montant = if recette { montant } else { montant.oppose()? };
+                    ajouter(f.rubriques.entry(ligne).or_default(), compte, montant)?;
+                }
             }
-            a_preciser |= table.prend("A PRECISER", n);
-            let (ligne, montant) = if recette {
-                (
-                    table.placer("RECETTE", n, Montant::ZERO).unwrap_or(3),
-                    montant,
-                )
-            } else {
-                (
-                    table.placer("DEPENSE", n, Montant::ZERO).unwrap_or(10),
-                    montant.oppose()?,
-                )
-            };
-            ajouter(f.rubriques.entry(ligne).or_default(), compte, montant)?;
         }
         if a_preciser {
             f.a_preciser.push(cible);
@@ -596,6 +692,11 @@ pub fn calculer(
     })
 }
 
+/// Colonne ajoutée à la note 4 (le NB de la p. 1086 permet des rajouts, « compte
+/// exploitant » notamment) : emprunts, exploitant, immobilisations hors
+/// matériel et mobilier, absents du compte de résultat.
+pub const HORS_RESULTAT_NOTE_4: u8 = 10;
+
 /// Colonnes de ventilation de la note 4, dans l'ordre imprimé (p. 1086) :
 /// 1 ventes, 2 autres recettes, 3 matériel et mobilier, 4 achats de
 /// marchandises, 5 matières et fournitures, 6 loyers, 7 salaires, 8 impôts et
@@ -629,6 +730,7 @@ pub fn journal_tresorerie(
     ecritures: &[EcritureValidee],
     compte: &NumeroCompte,
     mois: NaiveDate,
+    ventilations: &Ventilations,
 ) -> Result<JournalSmt, ErreurEtat> {
     let table = Table::lire()?;
     let du_mois = (mois.year(), mois.month());
@@ -675,25 +777,8 @@ pub fn journal_tresorerie(
             .lignes()
             .iter()
             .all(|l| l.compte == *compte || !table.tresorerie(&l.compte));
-        if seul
-            && let Some(m) = mouvement(&table, e)?
-            && let Some(contreparties) = m.contreparties
-        {
-            let entree = e
-                .lignes()
-                .iter()
-                .any(|l| !table.tresorerie(&l.compte) && l.sens == Sens::Credit);
-            for (n, montant) in contreparties {
-                let (autre, montant) = if entree {
-                    (2, montant)
-                } else {
-                    (9, montant.oppose()?)
-                };
-                let colonne = table
-                    .placer("NOTE 4", n.as_str(), Montant::ZERO)
-                    // Une colonne de l'autre sens ne reçoit pas le compte.
-                    .filter(|c| (*c <= 2) == entree)
-                    .unwrap_or(autre);
+        if seul && let Some(m) = mouvement(&table, e)? {
+            for (colonne, montant) in colonnes_note_4(&table, e, &m, ventilations)? {
                 let case = ventilation.entry(colonne).or_default();
                 *case = case.plus(montant)?;
             }

@@ -173,17 +173,17 @@ fn compte_sans_ligne_et_resultat_anterieur_signales() {
 fn note_4_journal_par_compte_et_par_mois() {
     let banque = NumeroCompte::nouveau("521").unwrap();
     let mars = NaiveDate::from_ymd_opt(2030, 3, 1).unwrap();
-    let j = journal_tresorerie(&annee(), &banque, mars).unwrap();
+    let j = journal_tresorerie(&annee(), &banque, mars, &Ventilations::new()).unwrap();
     // 1000 d'ouverture + 800 - 300 - 100.
     assert_eq!(j.report.unites(), 1400);
     assert_eq!(j.lignes.len(), 1);
     assert_eq!(j.solde_a_reporter.unites(), 1900);
     let janvier = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
-    let j = journal_tresorerie(&annee(), &banque, janvier).unwrap();
+    let j = journal_tresorerie(&annee(), &banque, janvier, &Ventilations::new()).unwrap();
     assert_eq!(j.report.unites(), 1000);
     assert_eq!(j.lignes[0].ventilation, [(1, Montant::new(800))]);
     let caisse = NumeroCompte::nouveau("571").unwrap();
-    let j = journal_tresorerie(&annee(), &caisse, mars).unwrap();
+    let j = journal_tresorerie(&annee(), &caisse, mars, &Ventilations::new()).unwrap();
     assert_eq!(j.lignes[0].ventilation, [(6, Montant::new(50))]);
     assert_eq!(j.solde_a_reporter.unites(), 50);
 }
@@ -234,7 +234,7 @@ fn journal_au_mois_d_enregistrement() {
     let banque = NumeroCompte::nouveau("521").unwrap();
     let au = |mois| {
         let le = NaiveDate::from_ymd_opt(2030, mois, 1).unwrap();
-        journal_tresorerie(&tardive, &banque, le).unwrap()
+        journal_tresorerie(&tardive, &banque, le, &Ventilations::new()).unwrap()
     };
     assert!(au(2).lignes.is_empty());
     assert_eq!(au(4).lignes.len(), 1);
@@ -272,7 +272,7 @@ fn a_nouveaux_enregistres_tard_dans_le_report() {
     let an = EcritureValidee::reconstruire(d, 1, 1, Empreinte::default()).unwrap();
     let banque = NumeroCompte::nouveau("521").unwrap();
     let janvier = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
-    let j = journal_tresorerie(&[an], &banque, janvier).unwrap();
+    let j = journal_tresorerie(&[an], &banque, janvier, &Ventilations::new()).unwrap();
     assert_eq!(j.report.unites(), 1000);
 }
 
@@ -286,4 +286,43 @@ fn ventilation_a_parts_inventees_refusee() {
     ];
     let s = calculer(&n, None, None, &Ventilations::from([(cible, parts)])).unwrap();
     assert_eq!(s.a_ventiler.len(), 1);
+}
+
+#[test]
+fn note_4_d_accord_avec_le_compte_de_resultat() {
+    let n = [e(1, "BQ", 3, &[("521", 500), ("162", -500)])];
+    let banque = NumeroCompte::nouveau("521").unwrap();
+    let mars = NaiveDate::from_ymd_opt(2030, 3, 1).unwrap();
+    let j = journal_tresorerie(&n, &banque, mars, &Ventilations::new()).unwrap();
+    assert_eq!(j.lignes[0].ventilation, [(10, Montant::new(500))]);
+    assert_eq!(montant(&smt(&n).resultat, 3), Ok(0));
+}
+
+#[test]
+fn note_4_recoit_les_ventilations() {
+    let n = [e(1, "BQ", 2, &[("6011", 100), ("521", -40), ("4011", -60)])];
+    let cible = smt(&n).a_ventiler[0].ecriture.clone();
+    let v = Ventilations::from([(cible, vec![(Rubrique::Ligne(5), Montant::new(40))])]);
+    let banque = NumeroCompte::nouveau("521").unwrap();
+    let fevrier = NaiveDate::from_ymd_opt(2030, 2, 1).unwrap();
+    let j = journal_tresorerie(&n, &banque, fevrier, &v).unwrap();
+    assert_eq!(j.lignes[0].ventilation, [(4, Montant::new(40))]);
+}
+
+#[test]
+fn tva_comptant_comme_a_terme() {
+    let comptant = [e(
+        1,
+        "BQ",
+        2,
+        &[("521", 118), ("7011", -100), ("4431", -18)],
+    )];
+    let a_terme = [
+        e(1, "VT", 2, &[("4111", 118), ("7011", -100), ("4431", -18)]),
+        e(2, "BQ", 3, &[("521", 118), ("4111", -118)]),
+    ];
+    let l2 = |n: &[EcritureValidee]| montant(&smt(n).resultat, 2);
+    assert_eq!([l2(&comptant), l2(&a_terme)], [Ok(118), Ok(118)]);
+    let achat = [e(1, "BQ", 2, &[("6011", 100), ("4452", 18), ("521", -118)])];
+    assert_eq!(montant(&smt(&achat).resultat, 5), Ok(118));
 }
