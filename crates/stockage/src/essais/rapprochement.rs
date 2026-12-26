@@ -212,7 +212,13 @@ fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
     ] {
         assert!(e.dossier.conn.execute(sql, []).is_err(), "{sql}");
     }
+    let vus = e.dossier.pointages(&e.admin, &banque).unwrap();
+    assert_eq!(vus.len(), 1);
+    assert_eq!(vus[0].0, chrono::Local::now().date_naive());
+    assert!(!vus[0].1.is_empty());
+    assert!(vus[0].1.iter().all(|x| x.pointage == Some(pointage)));
     e.dossier.depointer(&e.admin, pointage).unwrap();
+    assert!(e.dossier.pointages(&e.admin, &banque).unwrap().is_empty());
     e.dossier.annuler_releve(&e.admin, importe).unwrap();
 
     assert_eq!(e.dossier.ecritures_apres(&e.admin, 0, 100).unwrap(), avant);

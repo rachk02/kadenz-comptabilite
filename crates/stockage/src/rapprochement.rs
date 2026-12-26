@@ -734,6 +734,35 @@ impl Dossier {
         )
     }
 
+    /// Les pointages en place d'un compte, le plus récent d'abord : le jour du
+    /// pointage et les lignes qu'il réunit.
+    pub fn pointages(
+        &self,
+        acteur: &Utilisateur,
+        compte: &NumeroCompte,
+    ) -> Resultat<Vec<(NaiveDate, Vec<Element>)>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let mut groupes: BTreeMap<i64, Vec<Element>> = BTreeMap::new();
+        for e in elements(&self.conn, compte)? {
+            if let Some(pointage) = e.pointage {
+                groupes.entry(pointage).or_default().push(e);
+            }
+        }
+        groupes
+            .into_iter()
+            .rev()
+            .map(|(id, lignes)| {
+                let cree: String = self.conn.query_row(
+                    "SELECT cree_le FROM pointage WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                // « AAAA-MM-JJTHH:MM:SS » : le jour suffit.
+                Ok((date(cree.get(..10).unwrap_or(&cree))?, lignes))
+            })
+            .collect()
+    }
+
     /// État de rapprochement à une date ; toujours recalculé.
     pub fn etat_rapprochement(
         &self,

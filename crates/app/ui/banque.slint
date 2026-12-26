@@ -43,6 +43,9 @@ export global BanqueApi {
     // Le dernier geste de cette séance qui peut être repris.
     in property <bool> pointage-a-annuler;
     in property <bool> releve-a-retirer;
+    // Les lignes déjà pointées : il y en a, et la liste les montre.
+    in property <bool> pointages-a-voir;
+    in property <bool> voir-pointees;
 
     // Import. La lecture est devinée ; les rangs montrent ce qui a été compris.
     in property <string> fichier;
@@ -82,6 +85,7 @@ export global BanqueApi {
     callback decocher();
     callback pointer();
     callback depointer(int);
+    callback basculer-pointees();
     callback annuler-pointage();
     callback retirer-releve();
     callback parcourir();
@@ -284,10 +288,21 @@ export component PageBanque inherits Rectangle {
                     Montre { nom: @tr("Dernier mouvement de la banque"); valeur: BanqueApi.dernier-mouvement; }
                 }
                 if BanqueApi.anomalie != "": MessageErreur { text: BanqueApi.anomalie; wrap: word-wrap; }
-                Libelle {
-                    text: BanqueApi.lignes.length == 0 ? @tr("Rien en suspens : les livres et le relevé concordent.")
-                        : BanqueApi.selection != "" ? BanqueApi.selection
-                        : @tr("Cochez les lignes des livres et du relevé qui se répondent (flèches et espace).");
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Libelle {
+                        vertical-alignment: center;
+                        text: BanqueApi.voir-pointees ? @tr("Lignes pointées, le pointage le plus récent d'abord.")
+                            : BanqueApi.lignes.length == 0 ? @tr("Rien en suspens : les livres et le relevé concordent.")
+                            : BanqueApi.selection != "" ? BanqueApi.selection
+                            : @tr("Cochez les lignes des livres et du relevé qui se répondent (flèches et espace).");
+                    }
+                    if BanqueApi.voir-pointees || (BanqueApi.lignes.length == 0 && BanqueApi.pointages-a-voir): Bouton {
+                        text: BanqueApi.voir-pointees ? @tr("Revenir au rapprochement") : @tr("Voir les lignes pointées");
+                        enabled: !BanqueApi.occupe;
+                        clicked => { BanqueApi.basculer-pointees(); }
+                    }
                 }
                 ListeSuivi {
                     vertical-stretch: 1;
