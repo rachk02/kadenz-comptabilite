@@ -1,6 +1,6 @@
 # Plan du manuel et de la documentation des traitements (jalon J14)
 
-État du logiciel décrit : branche main, commit d0a7a15. L'écran du Système minimal de trésorerie et le changement sur la date du poste ne sont pas fusionnés : une place leur est réservée.
+État du logiciel décrit : branche main, commit COMMIT.
 
 ## 1. Livrables
 
@@ -28,7 +28,8 @@ L'aide dans l'application, troisième partie de J14, n'est pas dans ce lot.
 | 11 | États financiers et notes | ui/etats.slint, app/src/etats |
 | 12 | Paramètres, utilisateurs, rôles | ui/reglages.slint, stockage/src/droits.rs |
 | 13 | Sauvegarder et restaurer | ui/restauration.slint, stockage/src/sauvegarde.rs |
-| 14 | Emplacements réservés | Système minimal de trésorerie, date du poste |
+| 3.2, 5.3, 12.1 | Plan de comptes, Corriger, journal d'audit | ui/plan-comptes.slint, app/src/livres.rs, app/src/audit.rs |
+| 11.3 | Système minimal de trésorerie (non atteignable par les écrans) | ui/etats-smt.slint, app/src/etats/smt.rs |
 
 ## 3. Données fictives des captures
 
@@ -98,12 +99,16 @@ Taux de TVA d'essai : libellé « Taux d'essai », taux 7, comptes 4432 et 4452.
 | 25 | Paramètres | Entreprise |
 | 26 | Paramètres | Utilisateurs |
 | 27 | Paramètres | Sauvegardes et restauration |
-| 28 | Place réservée | Système minimal de trésorerie |
-| 29 | Place réservée | confirmation de clôture et date du poste |
+| 28 | Plan de comptes | liste par classe |
+| 29 | Plan de comptes | ajout d'un sous-compte |
+| 30 | Paramètres, Journal d'audit | filtré, sans sauvegarde ni restauration |
+| 31 | Journaux, fiche | confirmation de « Corriger » |
+| 32 | Journaux, fiche | écriture corrigée et ses liens |
+| 33 | Banque | compte en sommeil, onglet Importer un relevé |
 
 ## 5. Reste après ce texte
 
 1. Produire les captures, sous verrou de compilation.
 2. Rejouer chaque geste du manuel dans l'application (critère d'acceptation de J14).
-3. Compléter les deux places réservées après leur fusion.
+3. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
 4. Faire relire la documentation des traitements par un comptable.

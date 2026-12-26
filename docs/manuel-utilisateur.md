@@ -13,7 +13,7 @@ Chaque personne se connecte avec son compte et son rôle :
 | Rôle | Ce qu'il permet |
 | --- | --- |
 | « Administrateur » | Tous les droits, utilisateurs compris |
-| « Comptable » | Tout, sauf la gestion des utilisateurs |
+| « Comptable » | Tout, sauf la gestion des utilisateurs et la lecture du journal d'audit |
 | « Saisie » | Consulter et saisir, sans exporter ni valider |
 | « Consultation » | Consulter et exporter |
 
@@ -55,7 +55,7 @@ Sur l'écran « Connexion », saisissez « Identifiant » et « Mot de passe »,
 
 Le menu est à gauche : « Tableau de bord », puis les groupes « Saisie », « Livres », « Suivi » et « Fin de période », et les « Paramètres ». **Ctrl+B** replie ou déplie ce menu. Vous pouvez aussi le placer en haut de la fenêtre (chapitre 12).
 
-La page « Plan de comptes » figure dans le menu mais elle est encore vide dans cette version. Un sous-compte de client ou de fournisseur se crée depuis la fiche du tiers (chapitre 8).
+Le plan de comptes se consulte et se complète dans la page « Plan de comptes » (chapitre 3.2).
 
 Si le bandeau « Les sauvegardes ne sont pas réglées : aucune ne se fait. » apparaît, choisissez « Régler ».
 
@@ -69,6 +69,21 @@ Le « Tableau de bord » ne compte que les écritures validées de l'exercice et
 - « Dernière sauvegarde » et sa date.
 
 **\[Capture 05 : Tableau de bord après les écritures d'essai\]**
+
+### 3.2 Le plan de comptes
+
+La page « Plan de comptes » montre les comptes rangés par classe. « Rechercher : numéro ou libellé » filtre la liste. Les flèches **Haut** et **Bas** parcourent la liste, **Gauche** et **Droite** replient ou déplient ; **Échap** efface la recherche ou ferme la fiche. La fiche d'un compte dit s'il vient du plan officiel SYSCOHADA ou s'il a été ajouté par l'entreprise, et s'il est actif ou en sommeil.
+
+Modifier le plan demande le rôle « Administrateur » ou « Comptable » ; les autres lisent « Lecture seule : votre rôle ne permet pas de modifier le plan. »
+
+- **Ajouter un sous-compte** : « Nouveau sous-compte », saisissez « Numéro » et « Libellé », puis « Enregistrer ». Le numéro prolonge celui d'un compte existant qui n'a pas d'écriture. Les comptes 131 et 139, qui reçoivent le résultat à la clôture, et un compte qui porte un relevé de banque ne se subdivisent pas.
+- **Mettre en sommeil** : « Mettre en sommeil », puis confirmez. Le compte n'est plus proposé à la saisie ; il reste dans les livres et les états. Un solde à reporter bloquera la clôture de l'exercice. Un compte qui a des sous-comptes actifs ne s'endort qu'après eux. Au Lettrage et à la Banque, il reste proposé, marqué « en sommeil ».
+- **Réveiller** : « Réveiller » sur la fiche. Un sous-compte dont le compte parent dort se réveille après lui.
+- **Supprimer** : seulement un sous-compte ajouté par l'entreprise, sans écriture, sans sous-compte, rattaché à aucun tiers et utilisé nulle part ailleurs. Un compte du plan officiel ne se supprime pas : il peut être mis en sommeil.
+
+**\[Capture 28 : Plan de comptes\]**
+
+**\[Capture 29 : Ajout d'un sous-compte\]**
 
 ## 4. Saisir une écriture
 
@@ -131,9 +146,27 @@ Une pièce refusée reste au brouillard avec la raison sur sa ligne ; les autres
 
 Si la date de la pièce tombe dans un mois déjà clôturé, l'écriture est enregistrée au premier jour de la période encore ouverte ; la date de la pièce est conservée à part.
 
-### 5.3 Une erreur découverte après la validation
+### 5.3 Corriger une erreur découverte après la validation
 
-L'article 20 de l'Acte uniforme prévoit qu'une erreur de l'exercice en cours se corrige par une inscription en négatif, suivie de l'écriture exacte. **Cette version ne propose pas encore de commande à l'écran pour passer cette inscription en négatif.** La saisie n'accepte pas les montants négatifs. Vérifiez chaque pièce avant de la valider et, en cas d'erreur, demandez à votre comptable ce qu'il faut faire avant d'écrire quoi que ce soit. Certains messages du logiciel disent « corrigez-la en négatif » : la même limite s'applique.
+L'article 20 de l'Acte uniforme prévoit qu'une erreur de l'exercice en cours se corrige par une inscription en négatif, suivie de l'écriture exacte. La commande « Corriger » le fait. Elle demande le droit de valider (« Administrateur » ou « Comptable »).
+
+1. Dans « Livres », « Journaux », ouvrez la fiche de l'écriture et choisissez « Corriger ».
+2. Lisez la confirmation, puis confirmez. Elle annonce la date d'enregistrement de l'inscription en négatif ; la date de valeur ne change pas. Les lettrages et pointages de l'écriture seront défaits.
+3. L'inscription en négatif est validée aussitôt, et l'écriture exacte attend au brouillard, avec les mêmes lignes et les mêmes pièces jointes. Rectifiez l'erreur et validez-la.
+
+La fiche montre ensuite les liens : « Corrigée en négatif par », « Annule en négatif », « Écriture exacte », « Écriture exacte qui remplace ».
+
+« Corriger » ne répond pas, et dit pourquoi, pour une écriture déjà corrigée, pour une inscription en négatif (« Une correction ne se corrige pas. »), pour les à-nouveaux reportés par la clôture et pour une écriture d'un exercice antérieur : passez alors une écriture d'ajustement au compte report à nouveau, avec votre comptable.
+
+Si vous supprimez du brouillard l'écriture exacte, la confirmation prévient que l'écriture restera annulée sans remplaçante, et la fiche de l'écriture d'origine l'indique.
+
+**TVA déjà liquidée.** Si la correction tombe dans un mois dont la liquidation de TVA est passée, la confirmation le dit : « la liquidation est à revoir, le logiciel ne la recalcule pas. » Limite : une liquidation saisie à la main en cours de mois n'est pas signalée.
+
+La saisie ordinaire n'accepte pas les montants négatifs.
+
+**\[Capture 31 : Confirmation de « Corriger »\]**
+
+**\[Capture 32 : Fiche d'une écriture corrigée\]**
 
 ## 6. Importer le journal de Kadenz
 
@@ -155,7 +188,7 @@ Les trois pages du groupe « Livres » montrent les écritures validées. En hau
 
 ### 7.1 Journaux
 
-Onglet « Écritures » : toutes les écritures, filtrables par journal. « Libellé, pièce, montant, compte » lance une recherche (**Ctrl+F**). Un clic sur une ligne ouvre le détail de l'écriture et ses « Pièces jointes » (« Ouvrir »). Onglet « Centralisation » : les totaux par mois et par journal. La centralisation n'a pas d'export.
+Onglet « Écritures » : toutes les écritures, filtrables par journal. « Libellé, pièce, montant, compte » lance une recherche (**Ctrl+F**). Un clic sur une ligne ouvre la fiche de l'écriture, avec ses « Pièces jointes » (« Ouvrir ») et le bouton « Corriger » (chapitre 5.3). Onglet « Centralisation » : les totaux par mois et par journal. La centralisation n'a pas d'export.
 
 **\[Capture 12 : Journaux, janvier 2025\]**
 
@@ -185,7 +218,7 @@ Dans « Suivi », « Tiers », « Nouveau tiers » crée une fiche.
 
 1. « Nom », puis le type : « Client », « Fournisseur » ou « Les deux ».
 2. « Adresse », « Téléphone », « Localisation », « IFU », « RCCM », « Régime d'imposition ».
-3. « Comptes rattachés (41 pour un client, 40 pour un fournisseur) » : « Rattacher un compte : numéro ou nom », ou « Ou créer un sous-compte : son numéro » puis « Créer le compte » (ce dernier demande le rôle Administrateur ou Comptable). « Détacher » enlève un compte.
+3. « Comptes rattachés (41 pour un client, 40 pour un fournisseur) » : « Rattacher un compte : numéro ou nom », ou « Ou créer un sous-compte : son numéro » puis « Créer le compte » (ce dernier demande le rôle Administrateur ou Comptable ; la page « Plan de comptes » le permet aussi). « Détacher » enlève un compte.
 4. « Enregistrer ».
 
 L'onglet « Écritures » montre les écritures des comptes rattachés. Une fiche ne se supprime pas : décochez « Fiche active » pour la désactiver ; « Fiches désactivées » les réaffiche. Cherchez avec « Rechercher : nom, téléphone, localisation, IFU ».
@@ -212,6 +245,8 @@ Onglet « Balance âgée » : « Clients » ou « Fournisseurs », « Arrêtée 
 
 « Suivi », « Banque ». Choisissez le « Compte de trésorerie » (classe 5).
 
+Si le compte choisi est en sommeil, l'onglet « Importer un relevé » affiche « Ce compte est en sommeil. » et, pour les rôles qui le peuvent, le bouton « Réveiller ». L'import reste possible.
+
 **Importer le relevé** (onglet « Importer un relevé ») :
 
 1. « Parcourir » : un relevé CSV ou Excel.
@@ -222,6 +257,8 @@ Onglet « Balance âgée » : « Clients » ou « Fournisseurs », « Arrêtée 
 Le solde d'ouverture et les mouvements doivent donner le solde de clôture, et le relevé doit suivre le précédent. Un même relevé ne s'importe pas deux fois. « Retirer le dernier relevé » est possible tant qu'il n'est pas pointé.
 
 **Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. « Dépointer » ou « Annuler le dernier pointage » reviennent en arrière. L'écran montre le « Solde des livres (FCFA) », le « Solde de la banque (FCFA) » et l'« Écart inexpliqué (FCFA) ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
+
+**\[Capture 33 : Compte en sommeil à la Banque\]**
 
 **\[Capture 18 : Aperçu du relevé d'essai\]**
 
@@ -254,7 +291,9 @@ Après la clôture, plus aucune écriture ne s'enregistre dans ce mois. Le derni
 
 En haut, un message rappelle la date limite de la clôture informatique prévue à l'article 22 (au moins une fois par trimestre, au plus tard à la fin du trimestre suivant). Le texte ne précisant pas comment compter ce trimestre, le logiciel montre la date la plus proche et donne les deux lectures au survol. Ce message n'empêche rien.
 
-Si la date de votre ordinateur dépasse de plus de 31 jours la dernière opération enregistrée, la confirmation le signale et votre accord est noté.
+**La date de l'ordinateur.** La clôture compare la date du poste aux dates du journal d'audit. Si un trou de plus de 31 jours apparaît, la confirmation ajoute un bloc « Écart de plus de 31 jours » : « Opération avant l'écart », puis « Date du poste » ou « Opération après l'écart », et « Vérifiez la date du poste ». Le bouton devient « Clôturer malgré l'écart » et la confirmation est inscrite au journal d'audit. Vérifiez la date de votre ordinateur avant de confirmer. La connexion, les sauvegardes et les éditions ne comptent pas comme des opérations.
+
+Limite : une date avancée par étapes de 31 jours au plus ne provoque aucun avertissement.
 
 **\[Capture 21 : Clôture, onglet Périodes\]**
 
@@ -277,9 +316,12 @@ L'onglet « Exercice » montre les contrôles, chacun « Conforme », « Bloque 
 - « Comptes de la classe 9 » ;
 - « Les virements internes et comptes de liaison sont soldés » (signalé, sans bloquer ; choix du logiciel) ;
 - « Le résultat antérieur est affecté » ;
-- « La chaîne des écritures est intacte » : le logiciel relit les écritures validées.
+- « La chaîne des écritures est intacte » : le logiciel relit les écritures validées ;
+- pour un dossier au Système minimal de trésorerie, « Les écritures de trésorerie sont ventilées », avec le bouton « Voir les écritures à ventiler » (chapitre 11.3).
 
-La clôture enregistre les à-nouveaux au premier jour de l'exercice suivant, dans le journal AN, et ferme le dernier mois. Les soldes de la classe 9 ne sont pas reportés. Le résultat reste au compte 131 ou 139 : **son affectation se saisit**, comme une écriture, sur les indications de votre comptable. Le logiciel ne la propose pas à l'écran.
+La clôture enregistre les à-nouveaux au premier jour de l'exercice suivant, dans le journal AN, et ferme le dernier mois. Les soldes de la classe 9 ne sont pas reportés. Le résultat reste au compte 131 ou 139 : **son affectation se saisit**, comme une écriture, sur les indications de votre comptable.
+
+Pour une entreprise individuelle, cochez d'abord « Entreprise individuelle » (« Paramètres », « Entreprise », « Résultat de l'exercice » : « Proposer de virer le résultat au compte 103, capital personnel. Rien n'est écrit sans validation. »). La page « Clôture » propose alors « Mettre l'affectation au brouillard » quand un résultat reste à affecter à l'ouverture de l'exercice ; relisez l'écriture, puis validez-la.
 
 Si un exercice a été clos sans à-nouveaux, « Reporter les à-nouveaux » les enregistre.
 
@@ -293,6 +335,7 @@ Si un exercice a été clos sans à-nouveaux, « Reporter les à-nouveaux » les
 - **Comptes signalés** : les comptes sans poste ou mal placés sont montrés avec leur montant. Le logiciel ne les range pas d'office.
 - Certains rattachements sont des choix du logiciel, non cités par le texte officiel ; ils sont écrits sous l'état concerné.
 - Les montants qui ne peuvent pas être calculés sont « À saisir » ou « Non calculé ».
+- Règles de rattachement, à confirmer par votre comptable : les charges hors activités ordinaires (compte 83) entrent dans la capacité d'autofinancement globale ; le compte 4794 est une dette financière ; les comptes 4751 et 4752 sont tenus hors des variations de l'exploitation ; au bilan, les clients créditeurs et les fournisseurs débiteurs ne sont plus compensés avec les autres et vont à un poste de l'autre côté (choix du logiciel : DI et BH).
 
 Avant d'établir vos états officiels, renseignez le RCCM et l'IFU dans les Paramètres.
 
@@ -308,9 +351,15 @@ La liste donne chaque note et son état : « Saisie », « Sans objet » ou « N
 
 « Exporter » propose PDF ou Excel pour l'état affiché. Chaque édition reçoit un numéro et une date. Une saisie non enregistrée n'est pas dans le fichier : le logiciel le signale.
 
+### 11.3 Système minimal de trésorerie
+
+Le logiciel contient les écrans de ce système, mais **la création d'un dossier ne le propose pas** : un dossier neuf est toujours au « Système normal ». Aucun geste de cette version n'y mène, et ce chapitre ne peut pas être rejoué.
+
+Pour un dossier qui est dans ce système, « États financiers » a les onglets « Bilan », « Compte de résultat », « Journal de trésorerie » et « Notes ». La ventilation classe par rubrique une écriture que ses comptes ne suffisent pas à classer : on saisit un montant par rubrique, puis « Enregistrer » ; « Retirer la ventilation » revient au classement par les seuls comptes. Une ventilation ne se modifie plus après la clôture de l'exercice. Le résultat reste « Non calculé » tant que deux éléments de sa formule officielle ne sont pas élucidés ; l'avis d'un comptable est attendu.
+
 ## 12. Paramètres
 
-Les « Paramètres » comprennent « Entreprise », « Codes des journaux », « Utilisateurs », « Sauvegardes », « Navigation et affichage » et « À propos ». « Quitter les paramètres » revient à la page précédente.
+Les « Paramètres » comprennent « Entreprise », « Codes des journaux », « Utilisateurs », « Sauvegardes », « Journal d'audit » (administrateur seulement), « Navigation et affichage » et « À propos ». « Quitter les paramètres » revient à la page précédente.
 
 - **Entreprise** : nom, forme juridique, adresse, RCCM, IFU, puis « Enregistrer ». Une valeur vide s'affiche « Non renseigné ». Pays, monnaie, système et exercice sont en lecture seule.
 - **Codes des journaux** : « Code » et « Libellé du journal », puis « Enregistrer le journal » ; « Créer les journaux par défaut » ajoute ceux qui manquent. Les rôles « Administrateur » et « Comptable » le peuvent, même si l'écran ne nomme que l'administrateur.
@@ -322,6 +371,12 @@ Les « Paramètres » comprennent « Entreprise », « Codes des journaux », «
 **\[Capture 25 : Paramètres, Entreprise\]**
 
 **\[Capture 26 : Paramètres, Utilisateurs\]**
+
+### 12.1 Le journal d'audit
+
+« Paramètres », « Journal d'audit », visible par le seul « Administrateur ». « Qui a fait quoi et quand, du plus récent au plus ancien. Rien ne s'y modifie ni ne s'y efface. » Les colonnes sont « Date et heure », « Utilisateur », « Action » et « Sur quoi ». Filtrez par « Utilisateur », par « Action » et par dates « Du » et « Au » (jj/mm/aaaa) ; « Effacer les filtres » les retire. La liste va par pages de 100 lignes : « Plus récentes », « Plus anciennes ». L'écran est en lecture seule : il n'exporte rien et ne lance aucune vérification.
+
+**\[Capture 30 : Journal d'audit\]**
 
 ## 13. Sauvegarder et restaurer
 
@@ -345,16 +400,3 @@ La sauvegarde est vérifiée avant de remplacer quoi que ce soit. L'ancien dossi
 
 **\[Capture 27 : Paramètres, Sauvegardes et restauration\]**
 
-## 14. Emplacements réservés
-
-### Système minimal de trésorerie
-
-Les écrans de ce système ne sont pas encore dans la version décrite. Ce chapitre sera écrit à leur arrivée.
-
-**\[Capture 28 : réservée au Système minimal de trésorerie\]**
-
-### Date du poste et clôture
-
-Un changement sur l'avertissement de date à la clôture est en préparation. Les paragraphes du chapitre 10.1 seront revus à son arrivée.
-
-**\[Capture 29 : réservée à la confirmation de clôture et à la date du poste\]**

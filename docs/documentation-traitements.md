@@ -1,6 +1,6 @@
 # Documentation des traitements et chemin de révision
 
-Ce document répond à l'article 22, 6°, de l'Acte uniforme relatif au droit comptable et à l'information financière : permettre de reconstituer le chemin de révision et donner accès à la documentation des analyses, de la programmation et des procédures des traitements. Il décrit le logiciel Kadenz Comptabilité tel qu'il est dans la branche principale au commit d0a7a15. Il ne vaut ni attestation de conformité ni avis d'un expert.
+Ce document répond à l'article 22, 6°, de l'Acte uniforme relatif au droit comptable et à l'information financière : permettre de reconstituer le chemin de révision et donner accès à la documentation des analyses, de la programmation et des procédures des traitements. Il décrit le logiciel Kadenz Comptabilité tel qu'il est dans la branche principale au commit COMMIT. Il ne vaut ni attestation de conformité ni avis d'un expert.
 
 Texte cité : Acte uniforme publié au Journal officiel de l'OHADA du 15 février 2017, articles 19, 20, 22 et 24 (fichiers dans docs/sources).
 
@@ -42,7 +42,7 @@ Ces traitements ne changent aucune écriture. Un lettrage, un pointage ou un rel
 - **Mois** : toujours le plus ancien mois ouvert, terminé, sans brouillard daté jusqu'à sa fin. La période close ne se rouvre pas.
 - **Exercice** : contrôles listés à l'écran (exercices antérieurs, mois précédents, brouillards, exercice suivant, bilan d'ouverture égal au bilan de clôture précédent au sens de l'article 34, résultat antérieur affecté, intégrité des écritures). Puis, en une transaction : à-nouveaux au premier jour de l'exercice suivant (journal AN, référence « AN- » et le code de l'exercice, classe 9 exclue) et fermeture du dernier mois.
 - Le résultat reste au compte 131 ou 139 jusqu'à une écriture d'affectation saisie par l'utilisateur.
-- **Date du poste** : si elle dépasse de plus de 31 jours la dernière opération du journal d'audit, la confirmation le signale et l'accord est consigné. Ce point est en cours de changement et sera revu (place réservée).
+- **Date du poste** : avant une clôture, le logiciel remonte les dates du journal d'audit jusqu'à la dernière confirmation, en ignorant connexions, mots de passe, sauvegardes et éditions. S'il trouve un trou de plus de 31 jours entre deux dates successives, la confirmation montre la dernière date sûre et la date qui suit le trou ; l'accord inscrit au journal d'audit tous les écarts, avec le mois ou l'exercice clos. Les enregistrements de brouillards comptent parmi ces dates. Limite acceptée : une date avancée par étapes de 31 jours au plus n'est pas signalée.
 
 ### 2.6 États et éditions
 
@@ -52,18 +52,26 @@ Chaque fichier édité (journal, grand-livre, balance en PDF, Excel ou CSV ; ét
 
 ### 2.7 Système minimal de trésorerie
 
-Place réservée : l'écran n'est pas fusionné dans la version décrite.
+Les états du système minimal de trésorerie (bilan, compte de résultat, journal de trésorerie, notes) et la ventilation des écritures par rubrique sont programmés ; une ventilation est inscrite au journal d'audit et ne se modifie plus après la clôture de l'exercice. La création d'un dossier fixe le Système normal : aucune commande à l'écran ne permet d'ouvrir un dossier dans ce système. La correspondance entre comptes et lignes est un choix du logiciel, et le résultat reste non calculé tant que deux éléments de sa formule ne sont pas élucidés.
+
+### 2.8 Correction en négatif
+
+« Corriger », sur la fiche d'une écriture validée, passe en une transaction l'inscription en négatif (validée) et le brouillard de l'écriture exacte (article 20). Il demande le droit de valider, défait les lettrages et pointages de l'écriture et laisse au journal d'audit la trace de la correction. Refus : écriture déjà corrigée, correction d'une correction, à-nouveaux reportés par la clôture, exercice antérieur. Le brouillard exact peut être supprimé : l'écriture reste alors annulée sans remplaçante, ce que la confirmation annonce et la fiche affiche. Un rôle qui saisit sans valider peut aussi le modifier ou le supprimer. Une correction dans un mois de TVA déjà liquidé est permise avec un avertissement, sans recalcul ; une liquidation saisie à la main en cours de mois n'est pas reconnue.
+
+### 2.9 Plan de comptes
+
+Sous-comptes, mise en sommeil, réveil et suppression d'un sous-compte jamais utilisé, avec le droit de paramétrer ; chaque geste est au journal d'audit. Les comptes 131 et 139, un compte à relevé de banque et un compte mouvementé ne se subdivisent pas.
 
 ## 3. Article 22, point par point
 
 | Point | Exigence (résumé) | Traitement | Limites à connaître |
 | --- | --- | --- | --- |
 | 1° | Origine, contenu et imputation à l'entrée ; restitution sur papier ou en clair | Champs obligatoires « Origine », « Libellé », comptes ; écrans et fichiers PDF, Excel, CSV | Aucune relevée |
-| 2° | Irréversibilité ; validation de chaque donnée, au plus tard chaque mois | Validation, verrous, empreintes enchaînées | La validation au moins mensuelle n'est ni imposée ni rappelée comme telle. La correction en négatif de l'article 20 n'a pas de commande à l'écran. Les saisies des états ne sont pas scellées (section 2.6) |
+| 2° | Irréversibilité ; validation de chaque donnée, au plus tard chaque mois | Validation, verrous, empreintes enchaînées | La validation au moins mensuelle n'est ni imposée ni rappelée comme telle. La correction en négatif de l'article 20 se fait par « Corriger » (section 2.8). Les saisies des états ne sont pas scellées (section 2.6) |
 | 3° | Pas d'insertion intercalaire ; clôture informatique au moins trimestrielle, au plus tard à la fin du trimestre suivant | Rang et numéros continus, périodes closes, rappel de la date limite | Le rappel n'oblige à rien. Deux lectures du délai sont montrées, la plus proche est retenue |
 | 4° | Ordre des dates de valeur ; opération d'une période close reportée au premier jour ouvert, avec sa date de valeur | Date d'enregistrement et date de valeur conservées ; journaux classés par date d'enregistrement, puis date de valeur, puis rang | Une opération reportée se classe au premier jour de la période ouverte, sa date de valeur étant indiquée à côté |
 | 5° | Durabilité et conservation | Base chiffrée, écriture forcée sur le disque, sauvegardes chiffrées et vérifiées à la restauration | La conservation de dix ans (article 24) dépend de l'entreprise : le logiciel ne garde que les 10 dernières sauvegardes automatiques et n'archive pas à long terme |
-| 6° | Chemin de révision et accès à la documentation | Présent document, sections 4 et 5 | Pas d'écran pour lire le journal d'audit ni pour lancer une vérification à la demande ; les fichiers joints ne s'ouvrent que depuis « Journaux » |
+| 6° | Chemin de révision et accès à la documentation | Présent document, sections 4 et 5 | Le journal d'audit se lit dans les Paramètres, par l'administrateur, sans export ; pas de commande pour lancer une vérification complète à la demande ; les fichiers joints ne s'ouvrent que depuis « Journaux » |
 | 7° | États périodiques numérotés et datés | Numéro et date d'édition sur les fichiers édités | Les écrans ne sont pas numérotés ; la TVA et la balance âgée n'ont pas d'édition. Des états d'un exercice clos peuvent différer d'une édition à l'autre (section 2.6) |
 | Dernier alinéa | Pièce justificative pour chaque enregistrement ; données d'un autre système appuyées d'une pièce probante | Référence de pièce obligatoire, fichiers joints ; fichier Kadenz conservé | Joindre un fichier n'est pas obligatoire. Le fichier importé ne se rouvre pas depuis l'écran |
 
@@ -87,12 +95,12 @@ L'empreinte d'une édition porte sur tout son contenu, numéro et date d'éditio
 
 ## 5. Journal d'audit et droits
 
-Le journal d'audit est en ajout seul. Chaque ligne porte la date et l'heure du poste, l'identifiant de l'utilisateur, l'objet, l'action, et selon le cas l'état avant et après. Sont consignés : connexions et comptes utilisateurs, dossier et paramètres, journaux, fiches des tiers, brouillons et validations, pièces jointes, imports, modèles, lettrages, relevés et pointages, clôtures et exercices, éditions, sauvegardes et restaurations (avec le compte Windows), confirmation de la date du poste.
+Le journal d'audit est en ajout seul, lu à l'écran par l'administrateur seul (« Paramètres », « Journal d'audit » : filtres par utilisateur, action et dates, pages de 100 lignes, aucun export). Chaque ligne porte la date et l'heure du poste, l'identifiant de l'utilisateur, l'objet, l'action, et selon le cas l'état avant et après. Sont consignés : connexions et comptes utilisateurs, dossier et paramètres, journaux, fiches des tiers, brouillons et validations, pièces jointes, imports, modèles, lettrages, relevés et pointages, clôtures et exercices, éditions, sauvegardes et restaurations (avec le compte Windows), confirmation de la date du poste.
 
 | Rôle | Droits |
 | --- | --- |
-| Administrateur | consulter, saisir, valider, clôturer, paramétrer, exporter, sauvegarder, gérer les utilisateurs ; seul à restaurer depuis un dossier ouvert |
-| Comptable | les mêmes, sauf gérer les utilisateurs et restaurer |
+| Administrateur | consulter, saisir, valider, clôturer, paramétrer, exporter, sauvegarder, gérer les utilisateurs, consulter le journal d'audit ; seul à restaurer depuis un dossier ouvert |
+| Comptable | les mêmes, sauf gérer les utilisateurs, consulter le journal d'audit et restaurer |
 | Saisie | consulter, saisir |
 | Consultation | consulter, exporter |
 
@@ -113,7 +121,7 @@ La vérification complète existe dans le code et dans les essais automatiques ;
 - Qui détient la clé du dossier et maîtrise la base peut retirer les verrous et réécrire les données. Une réécriture complète, avec empreintes et journal d'audit recalculés, ne serait pas détectée de l'intérieur. Seule une comparaison avec des éléments conservés hors du poste, par exemple des éditions imprimées, la révèle.
 
 - La date est celle du poste.
-- Les commandes d'inscription en négatif, d'extourne et de proposition d'affectation du résultat existent dans le code, sans écran.
+- L'extourne existe dans le code, sans commande à l'écran. La proposition d'affectation du résultat n'est offerte qu'à une entreprise individuelle (« Mettre l'affectation au brouillard »).
 - Le plan de comptes et les états sont à confirmer par un comptable.
 
 ## 8. Tester les traitements
