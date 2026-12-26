@@ -3,9 +3,13 @@
 //! en capital, est clos et reporté : les flux de 2025 ont un exercice d'avant. Montants, noms et dates sont fixes et inventés :
 //! aucun tarif, aucun taux officiel (le 7 % est le « Taux d'essai » du manuel).
 //! Le choix des comptes ne dit pas comment enregistrer une opération réelle.
+//! La dotation suppose les ordinateurs amortis sur 5 ans au prorata (11 mois
+//! de 2025 sur 1 200 000, soit 220 000) : choix fictif lui aussi.
+//! La date de clôture de 2024 est fixe ; le logiciel date lui-même, à l'heure
+//! du poste, l'audit, l'import du relevé, le lettrage et le pointage.
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::lettrage::{IdLigne, LigneTiers};
@@ -51,28 +55,61 @@ const ACHATS: [i64; 6] = [
 /// La facture de mars n'est jamais réglée ; celle de décembre pas encore.
 const IMPAYES: [u32; 2] = [3, 12];
 
-/// Vrai si `chemin` est `base` ou dessous, casse ignorée (Windows).
-fn sous(chemin: &Path, base: &Path) -> bool {
-    let net = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
-    net(chemin).starts_with(net(base))
+/// Refuse tout préfixe autre qu'une lettre de lecteur : un partage réseau ou un
+/// chemin de périphérique peut désigner les données sous un autre nom.
+fn lecteur_local(chemin: &Path) -> bool {
+    match chemin.components().next() {
+        Some(Component::Prefix(p)) => {
+            matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => true,
+    }
 }
 
-/// La racine absolue où écrire : nouvelle, et hors des données réelles.
-fn racine_neuve(cible: &Path) -> Fait<PathBuf> {
+/// Forme comparable d'un chemin absolu, sans rien créer (principe de
+/// `forme_reelle` dans l'application) : le plus long début existant est
+/// canonisé (jonctions, noms courts, préfixe `\\?\`), la casse est ignorée.
+/// Refusé s'il mène hors d'un lecteur local.
+fn forme_reelle(chemin: &Path) -> Fait<PathBuf> {
+    let reel = chemin
+        .ancestors()
+        .find_map(|a| Some((a, a.canonicalize().ok()?)))
+        .map(|(a, c)| c.join(chemin.strip_prefix(a).unwrap_or(Path::new(""))))
+        .unwrap_or_else(|| chemin.to_path_buf());
+    if !lecteur_local(chemin) || !lecteur_local(&reel) {
+        return Err(
+            "Seul un lecteur local est accepté (ni partage réseau ni périphérique).".into(),
+        );
+    }
+    Ok(PathBuf::from(reel.to_string_lossy().to_lowercase()))
+}
+
+/// Les données des applications de ce poste.
+fn interdits_du_poste() -> Vec<PathBuf> {
+    let variable = |nom| std::env::var_os(nom).map(PathBuf::from);
+    [
+        variable("APPDATA"),
+        variable("LOCALAPPDATA").map(|p| p.join("Kadenz")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// La racine absolue où écrire : nouvelle, et hors des bases `interdits`.
+fn racine_neuve(cible: &Path, interdits: &[PathBuf]) -> Fait<PathBuf> {
     let racine = std::path::absolute(cible)?;
-    if racine.components().any(|c| c.as_os_str() == "..") {
+    if racine.components().any(|c| c == Component::ParentDir) {
         return Err("Le chemin ne doit pas contenir « .. ».".into());
+    }
+    let reelle = forme_reelle(&racine)?;
+    for base in interdits {
+        if reelle.starts_with(forme_reelle(base)?) {
+            return Err("Jamais dans les données des applications du poste (%APPDATA%).".into());
+        }
     }
     if racine.exists() {
         return Err(format!("Le dossier existe déjà : {}", racine.display()).into());
-    }
-    let variable = |nom| std::env::var_os(nom).map(PathBuf::from);
-    let interdits = [
-        variable("APPDATA"),
-        variable("LOCALAPPDATA").map(|p| p.join("Kadenz")),
-    ];
-    if interdits.iter().flatten().any(|base| sous(&racine, base)) {
-        return Err("Jamais dans les données des applications du poste (%APPDATA%).".into());
     }
     Ok(racine)
 }
@@ -80,7 +117,7 @@ fn racine_neuve(cible: &Path) -> Fait<PathBuf> {
 /// Crée la racine des données (celle que désigne `COMPTA_DONNEES`) et le
 /// dossier de démonstration ; refuse un chemin qui existe.
 pub fn creer_dans(cible: &Path) -> Fait<PathBuf> {
-    let racine = racine_neuve(cible)?;
+    let racine = racine_neuve(cible, &interdits_du_poste())?;
     ecrire_dossier(&racine)?;
     Ok(racine)
 }
@@ -358,7 +395,7 @@ fn ecrire_dossier(racine: &Path) -> Fait<(Dossier, Utilisateur)> {
     let exercice = CodeExercice::nouveau("2025")?;
     dossier.creer_exercice(&u, &exercice, jour(1, 1)?, jour(12, 31)?)?;
     // La clôture reporte elle-même les à-nouveaux sur 2025.
-    dossier.cloturer_exercice(&u, &code, chrono::Local::now().date_naive(), &suivi)?;
+    dossier.cloturer_exercice(&u, &code, jour(1, 15)?, &suivi)?;
     dossier.valider(&u, &annee()?, &suivi)?;
     // Lignes du tableau des flux que le logiciel ne calcule pas, sous la clé
     // que lit l'écran des états : seule l'acquisition des ordinateurs.
@@ -536,11 +573,40 @@ mod essais {
         assert!(flux.anomalies.is_empty(), "{:?}", flux.anomalies);
         assert_eq!(flux.ecart, Some(Montant::ZERO));
         let banque = NumeroCompte::nouveau(BANQUE).unwrap();
+        // Pointé jusqu'en septembre : rien en suspens à cette date.
+        let septembre = jour(9, 30).unwrap();
+        let etat = dossier.etat_rapprochement(&u, &banque, septembre).unwrap();
+        assert!(etat.anomalie.is_none(), "{:?}", etat.anomalie);
+        assert_eq!(etat.ecart, Montant::ZERO);
+        assert!(etat.banque_en_suspens.is_empty());
+        assert!(etat.livres_en_suspens.is_empty());
+        assert_eq!(etat.solde_banque, etat.solde_livres);
+        // Au 30 novembre : octobre et novembre à pointer, et les frais, seuls
+        // absents des livres.
         let etat = dossier
             .etat_rapprochement(&u, &banque, jour(11, 30).unwrap())
             .unwrap();
         assert!(etat.anomalie.is_none(), "{:?}", etat.anomalie);
-
+        assert_eq!(etat.ecart, Montant::ZERO);
+        let (banque_libre, livres_libres) = (&etat.banque_en_suspens, &etat.livres_en_suspens);
+        assert!(!livres_libres.is_empty());
+        assert_eq!(banque_libre.len(), livres_libres.len() + 1);
+        assert!(
+            banque_libre
+                .iter()
+                .chain(livres_libres)
+                .all(|e| e.date > septembre)
+        );
+        let frais: Vec<_> = banque_libre
+            .iter()
+            .filter(|e| e.reference == "FRAIS-11")
+            .map(|e| e.montant)
+            .collect();
+        assert_eq!(frais, [Montant::new(-5_000)]);
+        assert_eq!(
+            etat.solde_banque.unites() - etat.solde_livres.unites(),
+            -5_000
+        );
         let agee = dossier
             .balance_agee(&u, "41", jour(12, 31).unwrap(), &[30, 60, 90])
             .unwrap();
@@ -564,5 +630,49 @@ mod essais {
         );
         drop(dossier);
         std::fs::remove_dir_all(&racine).unwrap();
+    }
+
+    /// La garde seule : rien n'est écrit sous les bases interdites, qui sont
+    /// ici de faux dossiers temporaires.
+    #[test]
+    fn les_donnees_interdites_sont_refusees_sous_tous_leurs_noms() {
+        let essai = std::env::temp_dir().join(format!("voltania garde é {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&essai);
+        let base = essai.join("Donnees Interdites");
+        std::fs::create_dir_all(&base).unwrap();
+        let interdits = [base.clone()];
+        let refuse = |cible: &Path, motif: &str| match racine_neuve(cible, &interdits) {
+            Ok(p) => panic!("accepté : {}", p.display()),
+            Err(e) => assert!(e.to_string().contains(motif), "{e}"),
+        };
+        let donnees = "données des applications";
+
+        assert!(racine_neuve(&essai.join("ailleurs"), &interdits).is_ok());
+        refuse(&base, donnees);
+        refuse(&base.join("demo"), donnees);
+        refuse(&essai.join("ailleurs/../Donnees Interdites/demo"), donnees);
+        #[cfg(windows)]
+        {
+            let majuscules = base.to_string_lossy().to_uppercase();
+            refuse(&Path::new(&majuscules).join("demo"), donnees);
+            refuse(&base.canonicalize().unwrap().join("demo"), donnees);
+            let jonction = essai.join("jonction");
+            let fait = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&jonction, &base])
+                .output()
+                .unwrap();
+            assert!(fait.status.success(), "{fait:?}");
+            refuse(&jonction.join("demo"), donnees);
+            // La jonction se retire avant le reste, sans toucher à sa cible.
+            std::fs::remove_dir(&jonction).unwrap();
+            refuse(Path::new(r"\\localhost\C$\demo"), "lecteur local");
+            refuse(Path::new(r"\\?\UNC\localhost\C$\demo"), "lecteur local");
+        }
+        let poste = interdits_du_poste();
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            assert!(poste.contains(&PathBuf::from(appdata)));
+        }
+        std::fs::remove_dir_all(&essai).unwrap();
     }
 }
