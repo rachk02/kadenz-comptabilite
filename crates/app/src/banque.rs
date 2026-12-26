@@ -3,7 +3,7 @@
 //! Base et fichier passent par le fil de travail ; un résultat périmé est jeté.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -309,28 +309,78 @@ type Rapproche = Result<EtatRapprochement, String>;
 
 /// L'état, et à côté le relevé retirable : il reste quand aucun relevé ne
 /// couvre la date d'arrêté.
-type Lu = (Option<i64>, Rapproche, Vec<(NaiveDate, Vec<Element>)>);
+struct Lu {
+    retirable: Option<i64>,
+    rapproche: Rapproche,
+    a_voir: bool,
+    /// Lues seulement pour être montrées.
+    pointees: Option<Vec<(NaiveDate, Vec<Element>)>>,
+    /// Les pointages qui touchent un exercice clos.
+    clos: Clos,
+}
+
+type Clos = BTreeMap<i64, BTreeSet<String>>;
+
+/// La confirmation d'un dépointage ; elle nomme les exercices clos touchés.
+fn question(geste: &str, clos: Option<&BTreeSet<String>>) -> String {
+    let codes: Vec<&str> = clos.into_iter().flatten().map(String::as_str).collect();
+    let touche = match codes[..] {
+        [] => String::new(),
+        [un] => format!("Il touche l'exercice {un}, clos. "),
+        _ => format!("Il touche les exercices clos {}. ", codes.join(" et ")),
+    };
+    format!("{geste} {touche}Ses lignes redeviennent en suspens.")
+}
 
 fn lire_etat(
     d: &mut Dossier,
     u: &Utilisateur,
     c: &NumeroCompte,
     arrete: NaiveDate,
+    voir: bool,
 ) -> Resultat<Lu> {
     let retirable = d.releve_retirable(u, c)?;
     let rapproche = d
         .etat_rapprochement(u, c, arrete)
         .map_err(|e| e.to_string());
-    Ok((retirable, rapproche, d.pointages(u, c)?))
+    let a_voir = d.a_des_pointages(u, c)?;
+    let pointees = (voir && a_voir).then(|| d.pointages(u, c)).transpose()?;
+    let clos = if a_voir {
+        d.pointages_en_exercice_clos(u, c)?
+    } else {
+        Clos::new()
+    };
+    Ok(Lu {
+        retirable,
+        rapproche,
+        a_voir,
+        pointees,
+        clos,
+    })
 }
 
-fn recevoir_etat(f: &FenetrePrincipale, (retirable, lu, pointages): Lu) {
+fn recevoir_etat(f: &FenetrePrincipale, lu: Lu) {
+    let Lu {
+        retirable,
+        rapproche,
+        a_voir,
+        pointees,
+        clos,
+    } = lu;
     let a = api(f);
     a.set_lu(true);
     etat(|e| e.dernier_releve = retirable);
     a.set_releve_a_retirer(retirable.is_some());
-    a.set_pointage_a_annuler(etat(|e| e.dernier_pointage.is_some()));
-    let r = match lu {
+    let dernier = etat(|e| e.dernier_pointage);
+    a.set_pointage_a_annuler(dernier.is_some());
+    a.set_question_dernier(
+        question(
+            "Annuler le dernier pointage ?",
+            dernier.and_then(|p| clos.get(&p)),
+        )
+        .into(),
+    );
+    let r = match rapproche {
         Ok(r) => r,
         Err(e) => {
             // Le plus souvent : aucun relevé à cette date. Un état vide.
@@ -358,18 +408,26 @@ fn recevoir_etat(f: &FenetrePrincipale, (retirable, lu, pointages): Lu) {
             .map_or_else(String::new, |m| m.to_string())
             .into(),
     );
-    a.set_pointages_a_voir(!pointages.is_empty());
+    a.set_pointages_a_voir(a_voir);
     // Le dernier pointage défait, la liste revient aux lignes en suspens.
-    let voir = etat(|e| {
-        e.voir_pointees &= !pointages.is_empty();
-        e.voir_pointees
-    });
-    a.set_voir_pointees(voir);
-    let (elements, mut montrees) = if voir {
-        lignes_pointees(pointages)
-    } else {
-        lignes_en_suspens(r.livres_en_suspens, r.banque_en_suspens)
+    etat(|e| e.voir_pointees &= a_voir);
+    a.set_voir_pointees(pointees.is_some());
+    let (elements, mut montrees) = match pointees {
+        Some(pointees) => lignes_pointees(pointees),
+        None => lignes_en_suspens(r.livres_en_suspens, r.banque_en_suspens),
     };
+    a.set_questions(textes(
+        elements
+            .iter()
+            .map(|x| {
+                x.as_ref()
+                    .and_then(|x| x.pointage)
+                    .map_or_else(String::new, |p| {
+                        question("Défaire ce pointage ?", clos.get(&p))
+                    })
+            })
+            .collect::<Vec<_>>(),
+    ));
     etat(|e| {
         for (x, ligne) in elements.iter().zip(&mut montrees) {
             ligne.choisie = x.as_ref().is_some_and(|x| e.choisis.contains(&x.id));
@@ -400,13 +458,14 @@ fn actualiser(f: &FenetrePrincipale) {
     };
     dire(f, "", false);
     api(f).set_lu(false);
+    let voir = etat(|e| e.voir_pointees);
     let tour = etat(|e| {
         e.tour = e.tour.wrapping_add(1);
         e.tour
     });
     travailler(
         envoi(),
-        move |d, u| lire_etat(d, u, &compte, arrete),
+        move |d, u| lire_etat(d, u, &compte, arrete, voir),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
@@ -447,11 +506,12 @@ fn ecrire<T: Send + 'static>(
         )
     });
     let suivi = compte.clone();
+    let voir = etat(|e| e.voir_pointees);
     travailler(
         envoi(),
         move |d, u| {
             let rendu = geste(d, u, &compte)?;
-            Ok((rendu, lire_etat(d, u, &compte, arrete)?))
+            Ok((rendu, lire_etat(d, u, &compte, arrete, voir)?))
         },
         move |f, r| {
             api(f).set_occupe(false);
@@ -1103,6 +1163,21 @@ mod essais {
         assert!(montrees[1].defaisable && !montrees[1].cochable);
         // « Dépointer » retrouve le pointage par le rang de la ligne.
         assert_eq!(elements[1].as_ref().and_then(|e| e.pointage), Some(7));
+    }
+
+    #[test]
+    fn la_confirmation_nomme_l_exercice_clos() {
+        let clos = |codes: &[&str]| codes.iter().map(|c| c.to_string()).collect();
+        assert_eq!(
+            question("Défaire ce pointage ?", None),
+            "Défaire ce pointage ? Ses lignes redeviennent en suspens."
+        );
+        assert_eq!(
+            question("Défaire ce pointage ?", Some(&clos(&["2027"]))),
+            "Défaire ce pointage ? Il touche l'exercice 2027, clos. \
+             Ses lignes redeviennent en suspens."
+        );
+        assert!(question("?", Some(&clos(&["2026", "2027"]))).contains("2026 et 2027"));
     }
 
     #[test]

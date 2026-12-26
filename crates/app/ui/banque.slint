@@ -46,6 +46,9 @@ export global BanqueApi {
     // Les lignes déjà pointées : il y en a, et la liste les montre.
     in property <bool> pointages-a-voir;
     in property <bool> voir-pointees;
+    // Confirmations du dépointage, par ligne et pour le dernier pointage.
+    in property <[string]> questions;
+    in property <string> question-dernier;
 
     // Import. La lecture est devinée ; les rangs montrent ce qui a été compris.
     in property <string> fichier;
@@ -174,7 +177,7 @@ export component PageBanque inherits Rectangle {
                 text: @tr("Annuler le dernier pointage");
                 enabled: !BanqueApi.occupe;
                 clicked => {
-                    root.confirmer(3, @tr("Annuler le dernier pointage ? Ses lignes redeviennent en suspens."), @tr("Dépointer"), true);
+                    root.confirmer(3, BanqueApi.question-dernier, @tr("Dépointer"), true);
                 }
             }
             if BanqueApi.vue == 0: Bouton {
@@ -290,15 +293,15 @@ export component PageBanque inherits Rectangle {
                 if BanqueApi.anomalie != "": MessageErreur { text: BanqueApi.anomalie; wrap: word-wrap; }
                 HorizontalLayout {
                     spacing: 12px;
-                    alignment: start;
+                    // Le texte prend la place restante et passe à la ligne au besoin.
                     Libelle {
-                        vertical-alignment: center;
+                        horizontal-stretch: 1;
                         text: BanqueApi.voir-pointees ? @tr("Lignes pointées, le pointage le plus récent d'abord.")
                             : BanqueApi.lignes.length == 0 ? @tr("Rien en suspens : les livres et le relevé concordent.")
                             : BanqueApi.selection != "" ? BanqueApi.selection
                             : @tr("Cochez les lignes des livres et du relevé qui se répondent (flèches et espace).");
                     }
-                    if BanqueApi.voir-pointees || (BanqueApi.lignes.length == 0 && BanqueApi.pointages-a-voir): Bouton {
+                    if BanqueApi.voir-pointees || BanqueApi.pointages-a-voir: Bouton {
                         text: BanqueApi.voir-pointees ? @tr("Revenir au rapprochement") : @tr("Voir les lignes pointées");
                         enabled: !BanqueApi.occupe;
                         clicked => { BanqueApi.basculer-pointees(); }
@@ -317,7 +320,7 @@ export component PageBanque inherits Rectangle {
                     decocher => { BanqueApi.decocher(); }
                     defaire(r) => {
                         root.rang = r;
-                        root.confirmer(2, @tr("Défaire ce pointage ? Ses lignes redeviennent en suspens."), @tr("Dépointer"), true);
+                        root.confirmer(2, BanqueApi.questions[r], @tr("Dépointer"), true);
                     }
                 }
             }

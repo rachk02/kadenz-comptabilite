@@ -212,13 +212,47 @@ fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
     ] {
         assert!(e.dossier.conn.execute(sql, []).is_err(), "{sql}");
     }
+    // Des lignes restent en suspens : le pointage est quand même à voir.
+    assert!(e.dossier.a_des_pointages(&e.admin, &banque).unwrap());
     let vus = e.dossier.pointages(&e.admin, &banque).unwrap();
     assert_eq!(vus.len(), 1);
     assert_eq!(vus[0].0, chrono::Local::now().date_naive());
     assert!(!vus[0].1.is_empty());
     assert!(vus[0].1.iter().all(|x| x.pointage == Some(pointage)));
+    let touches = |e: &Essai| {
+        e.dossier
+            .pointages_en_exercice_clos(&e.admin, &banque)
+            .unwrap()
+    };
+    assert!(touches(&e).is_empty());
+    let apres = NaiveDate::from_ymd_opt(2031, 1, 15).unwrap();
+    for _ in 0..11 {
+        e.dossier.clore_periode(&e.admin, apres).unwrap();
+    }
+    e.dossier.clore_exercice(&e.admin, apres).unwrap();
+    let codes: Vec<_> = touches(&e).remove(&pointage).unwrap().into_iter().collect();
+    assert_eq!(codes, ["2027"]);
+    // Exercice clos : défaire reste permis et s'inscrit, pointer aussi.
+    let annulations = |e: &Essai| -> i64 {
+        e.dossier
+            .conn
+            .query_row(
+                "SELECT count(*) FROM audit
+                 WHERE entite = 'pointage' AND action = 'annulation'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let avant_annulation = annulations(&e);
+    let ids: Vec<IdElement> = vus[0].1.iter().map(|x| x.id).collect();
+    e.dossier.depointer(&e.admin, pointage).unwrap();
+    assert_eq!(annulations(&e), avant_annulation + 1);
+    let pointage = e.dossier.pointer(&e.admin, &banque, &ids).unwrap();
+    assert!(touches(&e).contains_key(&pointage));
     e.dossier.depointer(&e.admin, pointage).unwrap();
     assert!(e.dossier.pointages(&e.admin, &banque).unwrap().is_empty());
+    assert!(!e.dossier.a_des_pointages(&e.admin, &banque).unwrap());
     e.dossier.annuler_releve(&e.admin, importe).unwrap();
 
     assert_eq!(e.dossier.ecritures_apres(&e.admin, 0, 100).unwrap(), avant);

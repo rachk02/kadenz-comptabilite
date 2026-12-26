@@ -16,12 +16,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
 use crate::audit::{journaliser, maintenant};
+use crate::cloture::clos;
 use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::{Dossier, ecrire};
 use crate::droits::Droit;
 use crate::erreur::{Resultat, refus};
 use crate::import::empreinte_fichier;
-use crate::structure::{date, iso};
+use crate::structure::{calendrier, date, iso};
 
 /// Code du journal des à-nouveaux : convention du logiciel. Passé le premier
 /// exercice du dossier, ses écritures reportent un détail déjà là : les compter
@@ -732,6 +733,49 @@ impl Dossier {
             pointage,
             "Pointage introuvable ou déjà annulé.",
         )
+    }
+
+    /// Un compte a-t-il un pointage en place ? Sans lire ses lignes.
+    pub fn a_des_pointages(&self, acteur: &Utilisateur, compte: &NumeroCompte) -> Resultat<bool> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pointage WHERE compte = ?1 AND annule_le IS NULL)",
+            [compte.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Les pointages en place qui touchent un exercice clos, et les codes de
+    /// ces exercices. Les défaire reste permis : l'écran les nomme avant.
+    pub fn pointages_en_exercice_clos(
+        &self,
+        acteur: &Utilisateur,
+        compte: &NumeroCompte,
+    ) -> Resultat<BTreeMap<i64, BTreeSet<String>>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let calendrier = calendrier(&self.conn)?;
+        let mut requete = self.conn.prepare(
+            "SELECT p.id, CASE e.cote
+                 WHEN 1 THEN (SELECT date_enregistrement FROM ecriture WHERE rang = e.piece)
+                 ELSE (SELECT date FROM releve_ligne WHERE releve = e.piece AND ordre = e.ordre)
+             END
+             FROM pointage p JOIN pointage_element e ON e.pointage = p.id
+             WHERE p.compte = ?1 AND p.annule_le IS NULL AND e.actif = 1",
+        )?;
+        let mut curseur = requete.query([compte.as_str()])?;
+        let mut touches = BTreeMap::<i64, BTreeSet<String>>::new();
+        while let Some(r) = curseur.next()? {
+            let jour = date(&r.get::<_, String>(1)?)?;
+            if let Some(x) = calendrier.exercices().iter().find(|x| x.contient(jour))
+                && clos(x)
+            {
+                touches
+                    .entry(r.get(0)?)
+                    .or_default()
+                    .insert(x.code().as_str().to_string());
+            }
+        }
+        Ok(touches)
     }
 
     /// Les pointages en place d'un compte, le plus récent d'abord : le jour du
