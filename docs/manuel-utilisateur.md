@@ -13,7 +13,7 @@ Chaque personne se connecte avec son compte et son rôle :
 | Rôle | Ce qu'il permet |
 | --- | --- |
 | « Administrateur » | Tous les droits, utilisateurs compris |
-| « Comptable » | Tout, sauf la gestion des utilisateurs et la lecture du journal d'audit |
+| « Comptable » | Tout, sauf la gestion des utilisateurs, la lecture du journal d'audit et la restauration d'une sauvegarde |
 | « Saisie » | Consulter et saisir, sans exporter ni valider |
 | « Consultation » | Consulter et exporter |
 
@@ -156,7 +156,7 @@ L'article 20 de l'Acte uniforme prévoit qu'une erreur de l'exercice en cours se
 
 La fiche montre ensuite les liens : « Corrigée en négatif par », « Annule en négatif », « Écriture exacte », « Écriture exacte qui remplace ».
 
-« Corriger » ne répond pas, et dit pourquoi, pour une écriture déjà corrigée, pour une inscription en négatif (« Une correction ne se corrige pas. »), pour les à-nouveaux reportés par la clôture et pour une écriture d'un exercice antérieur : passez alors une écriture d'ajustement au compte report à nouveau, avec votre comptable.
+« Corriger » ne répond pas, et dit pourquoi, pour une écriture déjà corrigée, pour une inscription en négatif (« Une correction ne se corrige pas. »), pour les à-nouveaux reportés par la clôture et pour une écriture d'un exercice antérieur. Pour une erreur significative commise au cours d'un exercice antérieur, l'article 20 de l'Acte uniforme demande un ajustement du compte report à nouveau ; toute correction, sur l'exercice en cours, d'une erreur commise sur un exercice antérieur fait aussi l'objet d'une information dans les Notes annexes. Voyez-le avec votre comptable.
 
 Si vous supprimez du brouillard l'écriture exacte, la confirmation prévient que l'écriture restera annulée sans remplaçante, et la fiche de l'écriture d'origine l'indique.
 
@@ -382,7 +382,7 @@ Les « Paramètres » comprennent « Entreprise », « Codes des journaux », «
 
 ### 13.1 Sauvegarder
 
-Le logiciel sauvegarde le dossier à la fermeture et au changement de dossier, dès qu'un compte s'est connecté, et garde les 10 dernières sauvegardes automatiques. « Sauvegarder maintenant », puis « Sauvegarder », en fait une à la demande ; celles-là ne sont pas retirées automatiquement. Les sauvegardes sont des fichiers « .kcs », protégés par le mot de passe des sauvegardes.
+Le logiciel sauvegarde le dossier à la fermeture et au changement de dossier, dès qu'un compte s'est connecté, et garde les 10 dernières sauvegardes automatiques. « Sauvegarder maintenant », puis « Sauvegarder », en fait une à la demande ; celles-là ne sont pas retirées automatiquement. La sauvegarde à la demande est réservée aux rôles « Administrateur » et « Comptable ». Les sauvegardes sont des fichiers « .kcs », protégés par le mot de passe des sauvegardes.
 
 Dans « Paramètres », « Sauvegardes », « Modifier » change le dossier et le mot de passe (rôles « Administrateur » et « Comptable »).
 
