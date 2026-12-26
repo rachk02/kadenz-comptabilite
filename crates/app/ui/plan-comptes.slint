@@ -316,7 +316,7 @@ export component PagePlanComptes inherits Rectangle {
                         valeur <=> PlanApi.nouveau-numero;
                         modifie => { PlanApi.modifiee = true; }
                         valide => { PlanApi.enregistrer(); }
-                        init => { self.saisir(); }
+                        init => { self.completer(); }
                     }
                     Champ {
                         libelle: @tr("Libellé");
