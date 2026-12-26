@@ -22,6 +22,7 @@ mod suivi;
 mod tableau_de_bord;
 mod tiers;
 mod tva;
+mod ventilations;
 
 #[cfg(test)]
 mod essais;
@@ -48,6 +49,7 @@ pub use suivi::Suivi;
 pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
 pub use tiers::{FicheTiers, SoldeTiers, Tiers, TypeTiers};
 pub use tva::TvaDossier;
+pub use ventilations::VentilationsSmt;
 
 /// Point de coupure des essais : arrête le processus net à l'étape nommée par
 /// `COMPTA_COUPURE`, une fois armé. N'existe pas hors des essais.

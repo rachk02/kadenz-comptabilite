@@ -262,7 +262,7 @@ fn base_du_schema_2_avec_ecritures() {
         .execute_batch(
             "DROP TABLE tiers_compte; DROP TABLE tiers;
              DROP TABLE pointage_element; DROP TABLE pointage; DROP TABLE releve_ligne;
-             DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
+             DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage; DROP TABLE ventilation_smt; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
              PRAGMA user_version = 2;",
         )
         .unwrap();

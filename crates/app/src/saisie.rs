@@ -514,7 +514,6 @@ fn commencee(f: &FenetrePrincipale) -> bool {
 /// Avant de quitter la pièce : commencée, elle reste au brouillard, jamais de
 /// perte muette.
 pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
-    let a = api(f);
     // Pièce en cours de validation : son contenu est déjà parti.
     if etat(|e| e.en_lot.is_some() && e.en_lot == e.repris) {
         return Ok(None);

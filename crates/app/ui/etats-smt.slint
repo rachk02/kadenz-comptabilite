@@ -1,0 +1,661 @@
+// États du Système minimal de trésorerie : bilan, compte de résultat, journal de
+// trésorerie et notes, dans la page des états financiers.
+import { ScrollView } from "std-widgets.slint";
+import { ColonneEtat, LigneEtatUi, Tableau } from "tableau-etat.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+import { Affichage, Bouton, ChampLigne, Confirmation, FicheLaterale, MessageErreur, Section, Theme, ZoneTexte } from "composants.slint";
+
+export struct MouvementUi {
+    entete: string,
+    libelle: string,
+    montant: string,
+}
+
+// Une ligne d'une liste repliée. `genre` : 1 écriture à ventiler ou ventilée,
+// 2 compte.
+export struct ElementSmtUi {
+    titre: string,
+    detail: string,
+    montant: string,
+    genre: int,
+}
+
+export struct ListeSmtUi {
+    nom: string,
+    elements: [ElementSmtUi],
+}
+
+export struct ChampVentilationUi {
+    libelle: string,
+    texte: string,
+}
+
+export struct TotalSmtUi {
+    libelle: string,
+    montant: string,
+    precedent: string,
+}
+
+export struct NoteSmtUi {
+    titre: string,
+    textes: [string],
+    totaux: [TotalSmtUi],
+    // Ce que dit la colonne de droite des totaux.
+    entete-precedent: string,
+}
+
+export global SmtApi {
+    in property <[LigneEtatUi]> bilan-lignes;
+    in property <[LigneEtatUi]> resultat-lignes;
+    in property <[LigneEtatUi]> journal-lignes;
+    // Sous chaque état : motifs, mentions et choix du logiciel.
+    in property <[string]> bilan-messages;
+    in property <[string]> resultat-messages;
+    in property <[string]> journal-messages;
+    in property <[ListeSmtUi]> listes;
+    // Liste ouverte sous le titre : 0 aucune, sinon son rang plus un.
+    in-out property <int> volet;
+
+    in property <[string]> comptes;
+    in-out property <int> compte;
+    in property <[string]> mois;
+    in-out property <int> mois-choisi: -1;
+
+    in property <[NoteSmtUi]> notes;
+    in-out property <int> note-choisie;
+    in property <NoteSmtUi> note;
+    in-out property <string> note-texte;
+    in property <bool> note-modifiee;
+    in property <string> message;
+
+    // Fiche : 0 fermée, 1 comptes d'une ligne, 2 écritures d'un compte, 3 ventilation.
+    in-out property <int> fiche;
+    in property <string> fiche-titre;
+    in property <[string]> fiche-infos;
+    in property <[ElementSmtUi]> fiche-comptes;
+    in property <[MouvementUi]> fiche-mouvements;
+    in property <[ChampVentilationUi]> champs;
+    in property <string> fiche-erreur;
+    in property <bool> ventilee;
+    in property <string> lecture-seule;
+    // Exercice de l'écriture clos : la phrase qui le dit, sinon vide.
+    in property <string> ventilation-close;
+    // Augmente à chaque ouverture d'une ventilation : la fiche remonte en haut.
+    in property <int> fiche-ouverture;
+
+    // Réglage des Paramètres : le résultat se vire au compte 103.
+    in property <bool> individuelle;
+    in property <string> individuelle-erreur;
+    callback lire-individuelle();
+    callback regler-individuelle(bool);
+
+    callback ouvrir(int, int);
+    callback ouvrir-element(int, int);
+    callback ouvrir-compte(int);
+    callback choisir-journal();
+    callback champ(int, string);
+    callback ventiler();
+    callback retirer();
+    callback choisir-note(int);
+    callback modifier-note(string);
+    callback enregistrer-note();
+}
+
+component Texte inherits Text {
+    horizontal-alignment: Theme.debut;
+    color: Theme.texte;
+    wrap: word-wrap;
+}
+
+component Secondaire inherits Texte {
+    color: Theme.texte-secondaire;
+}
+
+component Element inherits Rectangle {
+    in property <ElementSmtUi> element;
+    callback ouvrir();
+
+    height: corps.preferred-height;
+    border-radius: Theme.rayon;
+    background: zone.has-hover ? Theme.fond-lateral : transparent;
+    animate background { duration: Affichage.duree / 2; }
+    accessible-role: button;
+    accessible-label: root.element.titre;
+    accessible-action-default => {
+        root.ouvrir();
+    }
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.ouvrir();
+        }
+    }
+
+    corps := HorizontalLayout {
+        padding: 6px;
+        padding-right: 14px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            Texte {
+                text: root.element.titre;
+            }
+
+            if root.element.detail != "": Secondaire {
+                text: root.element.detail;
+                font-size: Theme.taille-petite;
+            }
+        }
+
+        Text {
+            horizontal-alignment: Theme.fin;
+            vertical-alignment: center;
+            color: Theme.texte;
+            font-weight: 500;
+            text: root.element.montant;
+        }
+    }
+}
+
+// Listes repliées, pour laisser la hauteur au tableau.
+component Volet inherits VerticalLayout {
+    vertical-stretch: 0;
+    spacing: 6px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        for l[i] in SmtApi.listes: Bouton {
+            text: l.nom;
+            icone: SmtApi.volet == i + 1 ? @image-url("icones/actions/fermer.svg") : @image-url("icones/actions/bas.svg");
+            clicked => {
+                SmtApi.volet = SmtApi.volet == i + 1 ? 0 : i + 1;
+            }
+        }
+    }
+
+    for l[i] in SmtApi.listes: Rectangle {
+        height: SmtApi.volet == i + 1 ? min(corps.preferred-height, 200px) : 0px;
+        visible: SmtApi.volet == i + 1;
+        clip: true;
+
+        Flickable {
+            content-height: corps.preferred-height;
+
+            corps := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+
+                for e[j] in l.elements: Element {
+                    element: e;
+                    ouvrir => {
+                        SmtApi.ouvrir-element(i, j);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Etat inherits VerticalLayout {
+    in property <int> rang;
+    in property <[ColonneEtat]> colonnes;
+    in property <[LigneEtatUi]> lignes;
+    in property <[string]> messages;
+
+    horizontal-stretch: 1;
+    spacing: 6px;
+
+    if SmtApi.listes.length > 0: Volet { }
+
+    Tableau {
+        colonnes: root.colonnes;
+        lignes: root.lignes;
+        choisie: -1;
+        ouvrir(ligne) => {
+            SmtApi.ouvrir(root.rang, ligne);
+        }
+    }
+
+    // Les explications défilent sous le tableau sans lui prendre sa hauteur.
+    ScrollView {
+        height: min(sous.preferred-height, 96px);
+
+        sous := VerticalLayout {
+            padding-right: 14px;
+            alignment: start;
+
+            for m in root.messages: Secondaire {
+                text: m;
+                font-size: Theme.taille-petite;
+            }
+        }
+    }
+}
+
+component Fiche inherits FicheLaterale {
+    ouverte: SmtApi.fiche != 0;
+    titre: SmtApi.fiche-titre;
+    fermer => {
+        SmtApi.fiche = 0;
+    }
+
+    // « Retirer » attend la réponse de la fenêtre de confirmation.
+    property <bool> demande;
+    property <int> reponses: Confirmation.reponses;
+    changed reponses => {
+        if (root.demande && Confirmation.accepte) {
+            SmtApi.retirer();
+        }
+        root.demande = false;
+    }
+
+    // Un refus pousse les boutons vers le bas : on les montre avec lui.
+    // Suivi sur la fin du contenu : la hauteur du message n'est connue qu'alors.
+    property <length> fin-du-contenu: repere.y;
+    changed fin-du-contenu => {
+        if (SmtApi.fiche-erreur != "") {
+            defile.content-y = min(0px, defile.visible-height - repere.y - 8px);
+        }
+    }
+
+    property <int> ouverture: SmtApi.fiche-ouverture;
+    changed ouverture => {
+        defile.content-y = 0;
+    }
+
+    // Le défilement suit le focus. Slint ne donne pas le focus à une case
+    // entièrement hors de la vue : les voisines du focus restent visibles.
+    function suivre(sommet: length, taille: length) {
+        let haut = sommet - 72px;
+        let hauteur = taille + 144px;
+        if (haut + defile.content-y < 0) {
+            defile.content-y = -haut;
+        }
+        if (haut + hauteur + defile.content-y > defile.visible-height) {
+            defile.content-y = defile.visible-height - haut - hauteur;
+        }
+        // Près de la fin : tout le bas, message d'erreur et boutons compris.
+        if (repere.y - sommet - taille < 150px) {
+            defile.content-y = min(0px, defile.visible-height - repere.y - 8px);
+        }
+    }
+
+    // Une barre de défilement : la fiche de ventilation dépasse une petite fenêtre.
+    // La hauteur du contenu est donnée : les textes renvoyés à la ligne comptent.
+    defile := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: max(repere.y + 8px, self.visible-height);
+
+        corps := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: defile.visible-width;
+            // Haute assez : la fin du contenu donne la hauteur à faire défiler.
+            height: 4000px;
+            padding-right: 14px;
+            alignment: start;
+            spacing: 6px;
+
+            for info in SmtApi.fiche-infos: Secondaire {
+                text: info;
+            }
+
+            if SmtApi.fiche == 1: VerticalLayout {
+                for c[i] in SmtApi.fiche-comptes: Element {
+                    element: c;
+                    ouvrir => {
+                        SmtApi.ouvrir-compte(i);
+                    }
+                }
+            }
+
+            if SmtApi.fiche == 2: VerticalLayout {
+                spacing: 6px;
+
+                for m in SmtApi.fiche-mouvements: VerticalLayout {
+                    spacing: 2px;
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.bordure;
+                    }
+
+                    Secondaire {
+                        text: m.entete;
+                    }
+
+                    Texte {
+                        text: m.libelle;
+                    }
+
+                    Texte {
+                        horizontal-alignment: Theme.fin;
+                        text: m.montant;
+                    }
+                }
+            }
+
+            if SmtApi.fiche == 3: VerticalLayout {
+                spacing: 8px;
+
+                for c[i] in SmtApi.champs: VerticalLayout {
+                    spacing: 2px;
+
+                    Texte {
+                        text: c.libelle;
+                    }
+
+                    ChampLigne {
+                        text: c.texte;
+                        read-only: SmtApi.lecture-seule != "" || SmtApi.ventilation-close != "";
+                        horizontal-alignment: right;
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                // Avec le libellé au-dessus.
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 36px,
+                                    self.height + 36px);
+                            }
+                        }
+                        edited(t) => {
+                            SmtApi.champ(i, t);
+                        }
+                    }
+                }
+
+                if SmtApi.fiche-erreur != "": MessageErreur {
+                    text: SmtApi.fiche-erreur;
+                }
+
+                if SmtApi.ventilation-close != "": Secondaire {
+                    text: SmtApi.ventilation-close;
+                }
+
+                if SmtApi.lecture-seule != "" && SmtApi.ventilation-close == "": Secondaire {
+                    text: SmtApi.lecture-seule;
+                }
+
+                if SmtApi.ventilation-close == "": HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+
+                    Bouton {
+                        text: @tr("Enregistrer");
+                        enabled: SmtApi.lecture-seule == "";
+                        clicked => {
+                            SmtApi.ventiler();
+                        }
+                        changed a-le-focus => {
+                            if (self.a-le-focus) {
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 4px,
+                                    self.height + 8px);
+                            }
+                        }
+                    }
+
+                    if SmtApi.ventilee: Bouton {
+                        text: @tr("Retirer");
+                        enabled: SmtApi.lecture-seule == "";
+                        clicked => {
+                            root.demande = true;
+                            Confirmation.demander(@tr("Retirer la ventilation ? L'écriture sera de nouveau classée d'après ses seuls comptes."),
+                                @tr("Retirer"), true);
+                            Confirmation.prudent = true;
+                        }
+                        changed a-le-focus => {
+                            if (self.a-le-focus) {
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 4px,
+                                    self.height + 8px);
+                            }
+                        }
+                    }
+                }
+            }
+
+            repere := Rectangle {
+                height: 0px;
+            }
+        }
+    }
+}
+
+component Notes inherits HorizontalLayout {
+    spacing: 16px;
+
+    VerticalLayout {
+        width: 260px;
+
+        ScrollView {
+            VerticalLayout {
+                alignment: start;
+                padding-right: 14px;
+
+                for n[i] in SmtApi.notes: Rectangle {
+                    height: max(52px, titre.preferred-height + 12px);
+                    border-radius: Theme.rayon;
+                    background: i == SmtApi.note-choisie ? Theme.accent-survol : zone.has-hover ? Theme.fond-lateral : transparent;
+                    animate background { duration: Affichage.duree / 2; }
+                    accessible-role: button;
+                    accessible-label: n.titre;
+                    accessible-action-default => {
+                        SmtApi.choisir-note(i);
+                    }
+
+                    zone := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            SmtApi.choisir-note(i);
+                        }
+                    }
+
+                    titre := Texte {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        vertical-alignment: center;
+                        text: n.titre;
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 8px;
+
+        Section {
+            text: SmtApi.note.titre;
+            wrap: word-wrap;
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-right: 14px;
+                alignment: start;
+                spacing: 6px;
+
+                for t in SmtApi.note.textes: Secondaire {
+                    text: t;
+                }
+
+                if SmtApi.note.totaux.length > 0: HorizontalLayout {
+                    spacing: 12px;
+
+                    Secondaire {
+                        horizontal-stretch: 1;
+                        text: @tr("Totaux donnés par les comptes");
+                    }
+
+                    Secondaire {
+                        width: 140px;
+                        horizontal-alignment: Theme.fin;
+                        text: @tr("Exercice");
+                    }
+
+                    Secondaire {
+                        width: 140px;
+                        horizontal-alignment: Theme.fin;
+                        text: SmtApi.note.entete-precedent;
+                    }
+                }
+
+                for t in SmtApi.note.totaux: HorizontalLayout {
+                    spacing: 12px;
+
+                    Texte {
+                        horizontal-stretch: 1;
+                        text: t.libelle;
+                    }
+
+                    Texte {
+                        width: 140px;
+                        horizontal-alignment: Theme.fin;
+                        text: t.montant;
+                    }
+
+                    Texte {
+                        width: 140px;
+                        horizontal-alignment: Theme.fin;
+                        text: t.precedent;
+                    }
+                }
+            }
+        }
+
+        ZoneTexte {
+            height: 96px;
+            text <=> SmtApi.note-texte;
+            read-only: SmtApi.lecture-seule != "";
+            edited(t) => {
+                SmtApi.modifier-note(t);
+            }
+        }
+
+        if SmtApi.message != "": MessageErreur {
+            text: SmtApi.message;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Secondaire {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: SmtApi.lecture-seule != "" ? SmtApi.lecture-seule : SmtApi.note-modifiee ? @tr("Modifications non enregistrées.") : "";
+            }
+
+            Bouton {
+                text: @tr("Enregistrer");
+                enabled: SmtApi.note-modifiee && SmtApi.lecture-seule == "";
+                clicked => {
+                    SmtApi.enregistrer-note();
+                }
+            }
+        }
+    }
+}
+
+export component CorpsSmt inherits VerticalLayout {
+    in property <int> onglet;
+    in property <string> code;
+    in property <string> precedent;
+
+    property <string> avant: root.precedent != "" ? root.precedent : @tr("N-1");
+    // Peu de place, et moins encore avec la fiche : des colonnes s'effacent.
+    property <bool> etroit: self.width < 900px;
+    property <bool> serre: SmtApi.fiche != 0 && self.width < 1100px;
+
+    spacing: 6px;
+
+    if root.onglet == 3: Notes {
+        vertical-stretch: 1;
+    }
+
+    if root.onglet == 2: HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        ListeDeroulante {
+            width: 320px;
+            model: SmtApi.comptes;
+            current-index <=> SmtApi.compte;
+            selected => {
+                SmtApi.choisir-journal();
+            }
+        }
+
+        ListeDeroulante {
+            width: 180px;
+            model: SmtApi.mois;
+            current-index <=> SmtApi.mois-choisi;
+            selected => {
+                SmtApi.choisir-journal();
+            }
+        }
+    }
+
+    if root.onglet != 3: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 8px;
+
+        if root.onglet == 0: Etat {
+            rang: 0;
+            colonnes: root.serre ? [
+                { titre: @tr("Libellé"), champ: 0, largeur: 0, nombre: false },
+                { titre: root.code, champ: 2, largeur: 110, nombre: true },
+            ] : [
+                { titre: @tr("Libellé"), champ: 0, largeur: 0, nombre: false },
+                { titre: @tr("Note"), champ: 1, largeur: 52, nombre: false },
+                { titre: root.code, champ: 2, largeur: 130, nombre: true },
+                { titre: root.avant, champ: 3, largeur: 130, nombre: true },
+            ];
+            lignes: SmtApi.bilan-lignes;
+            messages: SmtApi.bilan-messages;
+        }
+
+        if root.onglet == 1: Etat {
+            rang: 1;
+            colonnes: root.serre ? [
+                { titre: @tr("Rubriques"), champ: 0, largeur: 0, nombre: false },
+                { titre: root.code, champ: 2, largeur: 110, nombre: true },
+            ] : [
+                { titre: @tr("Rubriques"), champ: 0, largeur: 0, nombre: false },
+                { titre: @tr("Note"), champ: 1, largeur: 52, nombre: false },
+                { titre: root.code, champ: 2, largeur: 130, nombre: true },
+                { titre: root.avant, champ: 3, largeur: 130, nombre: true },
+            ];
+            lignes: SmtApi.resultat-lignes;
+            messages: SmtApi.resultat-messages;
+        }
+
+        if root.onglet == 2: Etat {
+            rang: 2;
+            colonnes: root.serre ? [
+                { titre: @tr("Date"), champ: 0, largeur: 88, nombre: false },
+                { titre: @tr("Libellés"), champ: 1, largeur: 0, nombre: false },
+                { titre: @tr("Recettes"), champ: 2, largeur: 80, nombre: true },
+                { titre: @tr("Dépenses"), champ: 3, largeur: 80, nombre: true },
+            ] : [
+                { titre: @tr("Date"), champ: 0, largeur: 92, nombre: false },
+                { titre: @tr("Libellés"), champ: 1, largeur: 0, nombre: false },
+                { titre: @tr("Recettes"), champ: 2, largeur: root.etroit ? 82 : 100, nombre: true },
+                { titre: @tr("Dépenses"), champ: 3, largeur: root.etroit ? 82 : 100, nombre: true },
+                { titre: @tr("Solde"), champ: 4, largeur: root.etroit ? 90 : 108, nombre: true },
+                { titre: @tr("Ventilation"), champ: 5, largeur: root.etroit ? 124 : 220, nombre: false },
+            ];
+            lignes: SmtApi.journal-lignes;
+            messages: SmtApi.journal-messages;
+        }
+
+        Fiche {
+            largeur: root.etroit ? 300px : 340px;
+        }
+    }
+}

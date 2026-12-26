@@ -50,6 +50,9 @@ pub enum Nature {
     ASolder,
     /// Vérification de la chaîne des écritures.
     Chaine,
+    /// Système minimal : écritures sans ventilation. Relevé par l'application,
+    /// jamais bloquant.
+    AVentiler,
 }
 
 /// Un point relevé avant clôture. Bloquant : la clôture sera refusée.
@@ -177,7 +180,7 @@ fn voisins<'a>(
     ))
 }
 
-fn clos(exercice: &Exercice) -> bool {
+pub(crate) fn clos(exercice: &Exercice) -> bool {
     exercice.periodes().iter().all(|p| p.close)
 }
 
@@ -301,15 +304,22 @@ fn porteurs(
 /// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
 /// elle touche le 13 sans toucher aux classes 6 à 8.
 fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
+    let calendrier = calendrier(conn)?;
     let mut requete = conn.prepare("SELECT contenu FROM brouillon")?;
     let mut lignes = requete.query([])?;
     while let Some(r) = lignes.next()? {
         let Ok(b) = serde_json::from_str::<Brouillard>(&r.get::<_, String>(0)?) else {
             continue;
         };
-        let ailleurs = b
-            .date_valeur
-            .is_some_and(|d| d < exercice.debut() || d > exercice.fin());
+        // Daté d'un exercice déjà clos, il s'enregistrera dans celui-ci.
+        let ailleurs = b.date_valeur.is_some_and(|d| {
+            d > exercice.fin()
+                || (d < exercice.debut()
+                    && calendrier
+                        .exercices()
+                        .iter()
+                        .any(|x| x.contient(d) && !clos(x)))
+        });
         let gestion = b
             .lignes
             .iter()
@@ -700,7 +710,7 @@ impl Dossier {
             exiger(tx, acteur, Droit::Cloturer)?;
             // Avant les à-nouveaux, qui s'inscrivent eux aussi à l'audit.
             if let Some(confirme) = confirmation {
-                confirmer_horloge(tx, auteur, aujourd_hui, confirme)?;
+                confirmer_horloge(tx, auteur, aujourd_hui, confirme, Some(code))?;
             }
             // Toute la chaîne, dans la transaction : les à-nouveaux en sortent.
             reprendre(tx, suivi)?;

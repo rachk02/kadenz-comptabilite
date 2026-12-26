@@ -175,7 +175,7 @@ fn corriger_une_ecriture_au_pilote() {
         .replace("@CORRIGER", &place("P_CORRIGER", "885 319"));
     std::fs::write(pilote.join("ordres.txt"), ordres).unwrap();
 
-    let mut enfant = Command::new(env!("CARGO_BIN_EXE_compta-app"))
+    let mut enfant = Command::new(place("COMPTA_EXE", env!("CARGO_BIN_EXE_compta-app")))
         .env("COMPTA_DONNEES", &donnees)
         .env("COMPTA_ESSAI_PILOTE", &pilote)
         .env_remove("COMPTA_ESSAI_PAGE")

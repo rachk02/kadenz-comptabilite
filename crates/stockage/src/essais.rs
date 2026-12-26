@@ -1244,6 +1244,7 @@ mod relecture_tva_b;
 mod robustesse;
 mod tiers;
 mod tva;
+mod ventilations;
 
 /// « Corriger » comme l'écran : avec le plan qui vient d'être montré.
 fn corriger_vu(e: &mut Essai, qui: &Utilisateur, cible: &RefEcriture) -> Resultat<Reprise> {
