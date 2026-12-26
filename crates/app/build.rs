@@ -2,7 +2,7 @@
 //!
 //! Polices : ABC Diatype est sous licence commerciale, aucun de ses fichiers
 //! n'est dans le dépôt. Ils sont pris à la compilation dans le dossier donné par
-//! `KADENZ_POLICES`, sinon dans la copie de Kadenz de ce PC ; absents (CI),
+//! `KADENZ_POLICES`, sinon dans une copie voisine de Kadenz ; absents (CI),
 //! l'interface est compilée avec Inter (licence OFL, ui/polices).
 
 use std::path::{Path, PathBuf};
@@ -12,7 +12,12 @@ mod produit {
     include!("src/produit.rs");
 }
 
-const DOSSIER_PAR_DEFAUT: &str = r"C:\Users\rachk\dev\kadenz-interface\crates\app\ui\polices";
+/// La copie de Kadenz voisine du dépôt : à côté de lui, ou dans le dossier `dev`
+/// à côté de son dossier parent. Chemins relatifs au crate.
+const DOSSIERS_VOISINS: [&str; 2] = [
+    "../../../kadenz-interface/crates/app/ui/polices",
+    "../../../../dev/kadenz-interface/crates/app/ui/polices",
+];
 const DIATYPE: [&str; 3] = [
     "ABCDiatype-Regular.otf",
     "ABCDiatype-Medium.otf",
@@ -25,7 +30,10 @@ fn preparer_polices(sortie: &Path) {
     println!("cargo:rerun-if-env-changed=KADENZ_POLICES");
     let dossier = std::env::var_os("KADENZ_POLICES")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DOSSIER_PAR_DEFAUT));
+        .unwrap_or_else(|| {
+            let [a_cote, dans_dev] = DOSSIERS_VOISINS.map(PathBuf::from);
+            if a_cote.is_dir() { a_cote } else { dans_dev }
+        });
     for nom in DIATYPE {
         let chemin = dossier.join(nom);
         // Un chemin absent déclencherait une recompilation à chaque fois.
