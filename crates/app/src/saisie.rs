@@ -19,7 +19,10 @@ use chrono::NaiveDate;
 use compta_domaine::{
     Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, RefEcriture, Sens,
 };
-use compta_stockage::{Dossier, Droit, Modele, PieceJointe, Resultat, Suivi, Utilisateur};
+use compta_stockage::{
+    Dossier, Droit, JOURNAL_A_NOUVEAUX, Modele, PieceJointe, PlanCorrection, Resultat, Suivi,
+    Utilisateur,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Ordre, Retour, Travail};
@@ -192,7 +195,8 @@ struct Etat {
     averti: Vec<PathBuf>,
     /// Modèle dont le nouveau nom est demandé.
     renomme: Option<i64>,
-    /// À dire une fois la page relue (retour d'une correction).
+    /// Retour d'une correction : redit à chaque retour sur la page, jusqu'à la
+    /// pièce suivante.
     annonce: Option<String>,
 }
 
@@ -353,6 +357,7 @@ fn piece_neuve(f: &FenetrePrincipale) {
         e.tour = e.tour.wrapping_add(1);
         e.jointes.clear();
         e.a_joindre.clear();
+        e.annonce = None;
     });
     let a = api(f);
     a.set_reference("".into());
@@ -496,6 +501,14 @@ pub(crate) fn empechement(f: &FenetrePrincipale) -> Option<String> {
     })
 }
 
+/// Une pièce est dans la grille : la remplacer perdrait ce qui y est.
+fn commencee(f: &FenetrePrincipale) -> bool {
+    let a = api(f);
+    etat(|e| e.repris.is_some() || !e.lignes.is_empty() || !e.a_joindre.is_empty())
+        || !a.get_reference().trim().is_empty()
+        || !a.get_libelle().trim().is_empty()
+}
+
 /// Avant de quitter la pièce : commencée, elle reste au brouillard, jamais de
 /// perte muette.
 pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
@@ -505,11 +518,7 @@ pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
         return Ok(None);
     }
     poser_ligne(f)?;
-    let commencee = etat(|e| e.repris.is_some() || !e.lignes.is_empty())
-        || !a.get_reference().trim().is_empty()
-        || !a.get_libelle().trim().is_empty()
-        || etat(|e| !e.a_joindre.is_empty());
-    if !commencee {
+    if !commencee(f) {
         return Ok(None);
     }
     let brouillard = piece(f, "")?;
@@ -1044,7 +1053,7 @@ fn ouvrir(f: &FenetrePrincipale) {
         a.set_date(ecrire_date(chrono::Local::now().date_naive()).into());
     }
     a.set_nommer(0);
-    dire(f, "", false);
+    dire(f, &etat(|e| e.annonce.clone()).unwrap_or_default(), false);
     travailler(referentiels, |f, r| match r {
         Ok(lus) => {
             recevoir(f, lus);
@@ -1057,9 +1066,6 @@ fn ouvrir(f: &FenetrePrincipale) {
                 REFERENCE
             };
             activer(f, champ);
-            if let Some(annonce) = etat(|e| e.annonce.take()) {
-                dire(f, &annonce, false);
-            }
             if etat(|e| e.journaux.is_empty()) {
                 dire(
                     f,
@@ -1442,7 +1448,8 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
 pub(crate) fn corriger(
     f: &FenetrePrincipale,
     cible: RefEcriture,
-    suite: impl FnOnce(&FenetrePrincipale, Option<String>) + Send + 'static,
+    confirme: PlanCorrection,
+    suite: impl FnOnce(&FenetrePrincipale, Option<String>) + 'static + Send,
 ) {
     match garder(f) {
         Err(e) => {
@@ -1455,7 +1462,7 @@ pub(crate) fn corriger(
     let ouverture = etat(|e| e.ouverture);
     travailler(
         move |d, u| {
-            let reprise = d.corriger_et_reprendre(u, &cible)?;
+            let reprise = d.corriger_et_reprendre(u, &cible, &confirme)?;
             // La correction est passée : une liste illisible ne la fait pas
             // passer pour refusée.
             let lus = referentiels(d, u).ok();
@@ -1469,21 +1476,39 @@ pub(crate) fn corriger(
                 if etat(|e| e.ouverture != ouverture) {
                     return;
                 }
-                let annonce = format!(
-                    "{} n° {} annulée en négatif par le n° {}. Rectifiez l'écriture exacte, puis validez-la : elle attend au brouillard.",
+                let annulee = format!(
+                    "{} n° {} annulée en négatif par le n° {}.",
                     cible.journal,
                     cible.numero,
                     reprise.correction.numero()
                 );
-                // Une pièce revenue dans la grille garde sa place.
-                if etat(|e| e.repris.is_some() || !e.lignes.is_empty()) {
-                    return bilan(f, &annonce, false);
+                let ouverture_an = if cible.journal.as_str() == JOURNAL_A_NOUVEAUX {
+                    " Si le report des à-nouveaux doit la remplacer, supprimez-la du brouillard."
+                } else {
+                    ""
+                };
+                // Une pièce commencée entre-temps garde sa place.
+                let occupee = commencee(f)
+                    || !api(f).get_compte().is_empty()
+                    || !api(f).get_debit().is_empty()
+                    || !api(f).get_credit().is_empty();
+                let annonce = if occupee {
+                    format!("{annulee} L'écriture exacte attend au brouillard.{ouverture_an}")
+                } else {
+                    format!(
+                        "{annulee} Rectifiez l'écriture exacte, puis validez-la : elle attend au brouillard.{ouverture_an}"
+                    )
+                };
+                if occupee {
+                    bilan(f, &annonce, false);
+                } else {
+                    if let Some(lus) = lus {
+                        recevoir(f, lus);
+                    }
+                    charger(f, Some(reprise.brouillon), reprise.saisie);
                 }
-                if let Some(lus) = lus {
-                    recevoir(f, lus);
-                }
+                dire(f, &annonce, false);
                 etat(|e| e.annonce = Some(annonce));
-                charger(f, Some(reprise.brouillon), reprise.saisie);
             }
         },
     );
@@ -1746,6 +1771,23 @@ mod relecture_seconde {
         ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
         }
+    }
+
+    /// Ce qui se tape pendant qu'une correction passe n'est pas écrasé.
+    #[test]
+    fn une_saisie_commencee_se_reconnait() {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(P(w))).unwrap();
+        let f = FenetrePrincipale::new().unwrap();
+        assert!(!commencee(&f));
+        api(&f).set_libelle("é".into());
+        assert!(commencee(&f));
+        api(&f).set_libelle("".into());
+        api(&f).set_reference("F-1".into());
+        assert!(commencee(&f));
+        api(&f).set_reference("".into());
+        etat(|e| e.a_joindre.push("Reçu.pdf".into()));
+        assert!(commencee(&f));
     }
 
     /// Averti une fois, le logiciel doit encore dire les fichiers choisis après.

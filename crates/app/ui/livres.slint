@@ -99,6 +99,8 @@ export global LivresApi {
     in property <string> fiche-raison;
     in property <string> fiche-question;
     in-out property <bool> correction-en-cours;
+    // La question posée fige ce qui sera corrigé.
+    callback preparer-correction();
     callback corriger();
     callback ouvrir-piece(int);
 
@@ -527,6 +529,7 @@ component Fiche inherits FicheLaterale {
             attente: LivresApi.correction-en-cours;
             clicked => {
                 root.demande = true;
+                LivresApi.preparer-correction();
                 Confirmation.demander(LivresApi.fiche-question, @tr("Corriger"), false);
                 Confirmation.prudent = true;
             }

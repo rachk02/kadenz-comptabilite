@@ -308,6 +308,27 @@ fn extourne_apres_cloture_une_seule_fois() {
     assert_eq!(inverse.lignes()[0].sens, Sens::Credit);
     assert_eq!(inverse.lignes()[0].montant.unites(), 300);
     assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    // Extourne corrigée : son écriture exacte, en attente puis validée, tient
+    // sa place. Supprimée, l'extourne se refait.
+    let corriger = |e: &mut Essai, c: &RefEcriture| {
+        let plan = e.dossier.plan_de_correction(&e.admin, c).unwrap().unwrap();
+        e.dossier.corriger_et_reprendre(&e.admin, c, &plan).unwrap()
+    };
+    let reprise = corriger(&mut e, &inverse.reference());
+    let refus = extourner(&mut e).unwrap_err().to_string();
+    assert!(refus.contains("attend au brouillard"), "{refus}");
+    let (_, exacte) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let exacte = exacte.unwrap().reference();
+    assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    let reprise = corriger(&mut e, &exacte);
+    e.dossier
+        .supprimer_brouillon(&e.admin, reprise.brouillon)
+        .unwrap();
+    extourner(&mut e).unwrap();
     e.verifier();
 }
 

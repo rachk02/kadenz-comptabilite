@@ -48,10 +48,124 @@ pub struct Reprise {
     pub saisie: Brouillard,
 }
 
-/// Mention d'origine de l'écriture exacte : c'est elle qui la relie à
-/// l'écriture corrigée. Courte : le champ Origine de la saisie la montre entière.
+/// Mention d'origine de l'écriture exacte, pour la lire : le lien avec
+/// l'écriture corrigée vient de l'audit. Courte : le champ Origine de la saisie
+/// la montre entière.
 fn origine_exacte(cible: &RefEcriture) -> String {
     format!("Rectifie {} n° {}", cible.journal, cible.numero)
+}
+
+const REPORT_ANTERIEUR: &str = "À-nouveaux reportés par la clôture : une erreur d'un exercice \
+     antérieur s'ajuste au compte report à nouveau (article 20).";
+
+const PLAN_CHANGE: &str = "La situation de l'écriture a changé depuis la question : \
+     relisez la fiche et confirmez de nouveau.";
+
+fn report_de_cloture(conn: &Connection, rang: u64) -> Resultat<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM audit
+             WHERE entite = 'ecriture' AND entite_id = ?1 AND action = ?2)",
+        params![rang.to_string(), MARQUE_REPORT],
+        |r| r.get(0),
+    )?)
+}
+
+fn entier(conn: &Connection, sql: &str, valeur: &dyn rusqlite::ToSql) -> Resultat<Option<i64>> {
+    Ok(conn.query_row(sql, [valeur], |r| r.get(0)).optional()?)
+}
+
+/// Brouillard de l'écriture exacte que « Corriger » a préparé pour ce rang.
+fn brouillon_prepare(conn: &Connection, rang: i64) -> Resultat<Option<i64>> {
+    entier(
+        conn,
+        "SELECT json_extract(apres, '$.brouillon') FROM audit
+         WHERE entite = 'ecriture' AND entite_id = ?1 AND action = 'correction'",
+        &rang.to_string(),
+    )
+}
+
+/// Rang de l'écriture née de la validation de ce brouillard.
+fn rang_du_brouillon(conn: &Connection, brouillon: i64) -> Resultat<Option<i64>> {
+    entier(
+        conn,
+        "SELECT json_extract(apres, '$.rang') FROM audit
+         WHERE entite = 'brouillon' AND entite_id = ?1 AND action = 'validation'",
+        &brouillon.to_string(),
+    )
+}
+
+/// Pour une écriture exacte : le rang de l'écriture corrigée qu'elle remplace.
+fn rang_remplace(conn: &Connection, rang: i64) -> Resultat<Option<i64>> {
+    let Some(brouillon) = entier(
+        conn,
+        "SELECT CAST(entite_id AS INTEGER) FROM audit
+         WHERE entite = 'brouillon' AND action = 'validation'
+             AND json_extract(apres, '$.rang') = ?1",
+        &rang,
+    )?
+    else {
+        return Ok(None);
+    };
+    entier(
+        conn,
+        "SELECT CAST(entite_id AS INTEGER) FROM audit
+         WHERE entite = 'ecriture' AND action = 'correction'
+             AND json_extract(apres, '$.brouillon') = ?1",
+        &brouillon,
+    )
+}
+
+fn reference_du_rang(conn: &Connection, rang: i64) -> Resultat<Option<RefEcriture>> {
+    let lue: Option<(String, String, i64)> = conn
+        .query_row(
+            "SELECT exercice, journal, numero FROM ecriture WHERE rang = ?1",
+            [rang],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    lue.map(|(exercice, journal, numero)| {
+        Ok(RefEcriture {
+            exercice: CodeExercice::nouveau(&exercice)?,
+            journal: CodeJournal::nouveau(&journal)?,
+            numero: numero as u64,
+        })
+    })
+    .transpose()
+}
+
+/// Ce qui tient la place d'une écriture corrigée.
+pub(crate) enum Remplacante {
+    Aucune,
+    /// L'écriture exacte attend au brouillard.
+    Brouillard,
+    /// L'écriture exacte est validée et n'a pas été annulée à son tour.
+    Ecriture,
+}
+
+/// Suit la chaîne des corrections depuis ce rang. Un brouillard supprimé, ou
+/// une écriture exacte annulée sans reprise, ne laissent rien.
+pub(crate) fn remplacante(conn: &Connection, mut rang: i64) -> Resultat<Remplacante> {
+    while let Some(brouillon) = brouillon_prepare(conn, rang)? {
+        if entier(conn, "SELECT id FROM brouillon WHERE id = ?1", &brouillon)?.is_some() {
+            return Ok(Remplacante::Brouillard);
+        }
+        let Some(exacte) = rang_du_brouillon(conn, brouillon)? else {
+            break;
+        };
+        let corrigee = entier(
+            conn,
+            "SELECT 1 FROM ecriture x
+             JOIN ecriture c ON c.exercice = x.exercice AND c.journal = x.journal
+             JOIN ligne l ON l.ecriture = c.rang AND l.corrige_numero = x.numero
+             WHERE x.rang = ?1 LIMIT 1",
+            &exacte,
+        )?;
+        if corrigee.is_none() {
+            return Ok(Remplacante::Ecriture);
+        }
+        rang = exacte;
+    }
+    Ok(Remplacante::Aucune)
 }
 
 /// Règles de « Corriger » (article 20, page 23 du PDF) et liens existants.
@@ -62,29 +176,17 @@ fn planifier(
 ) -> Resultat<PlanCorrection> {
     let cible = ecriture.reference();
     let d = ecriture.donnees();
-    let trouver = |sql: &str, valeur: &dyn rusqlite::ToSql| -> Resultat<Option<RefEcriture>> {
-        let lue: Option<(String, i64)> = conn
-            .query_row(sql, params![cible.exercice.as_str(), valeur], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()?;
-        lue.map(|(journal, numero)| {
-            Ok(RefEcriture {
-                exercice: cible.exercice.clone(),
-                journal: CodeJournal::try_from(journal)
-                    .map_err(|_| refus("Code de journal illisible dans la base.", &[]))?,
-                numero: numero as u64,
-            })
-        })
-        .transpose()
-    };
-    let numero = cible.numero as i64;
+    let rang = ecriture.rang() as i64;
     let corrigee_par: Option<RefEcriture> = {
         let lue: Option<i64> = conn
             .query_row(
                 "SELECT e.numero FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
                  WHERE e.exercice = ?1 AND e.journal = ?2 AND l.corrige_numero = ?3 LIMIT 1",
-                params![cible.exercice.as_str(), cible.journal.as_str(), numero],
+                params![
+                    cible.exercice.as_str(),
+                    cible.journal.as_str(),
+                    cible.numero as i64
+                ],
                 |r| r.get(0),
             )
             .optional()?;
@@ -93,45 +195,18 @@ fn planifier(
             ..cible.clone()
         })
     };
-    let exacte = match corrigee_par {
-        Some(_) => trouver(
-            "SELECT journal, numero FROM ecriture
-             WHERE exercice = ?1 AND origine = ?2 ORDER BY rang DESC LIMIT 1",
-            &origine_exacte(&cible),
-        )?,
+    let exacte = match brouillon_prepare(conn, rang)? {
+        Some(brouillon) => match rang_du_brouillon(conn, brouillon)? {
+            Some(rang) => reference_du_rang(conn, rang)?,
+            None => None,
+        },
         None => None,
     };
-    // L'origine ne fait lien que si l'écriture citée a bien été corrigée : le
-    // champ se tape librement.
-    let remplace = match d
-        .origine
-        .strip_prefix("Rectifie ")
-        .and_then(|r| r.split_once(" n° "))
-        .and_then(|(journal, n)| Some((journal, n.parse::<i64>().ok()?)))
-    {
-        Some((journal, n)) => conn
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
-                     WHERE e.exercice = ?1 AND e.journal = ?2 AND l.corrige_numero = ?3)",
-                params![cible.exercice.as_str(), journal, n],
-                |r| r.get::<_, bool>(0),
-            )?
-            .then(|| CodeJournal::nouveau(journal))
-            .transpose()?
-            .map(|journal| RefEcriture {
-                exercice: cible.exercice.clone(),
-                journal,
-                numero: n as u64,
-            }),
+    let remplace = match rang_remplace(conn, rang)? {
+        Some(rang) => reference_du_rang(conn, rang)?,
         None => None,
     };
-    let report: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM audit a JOIN ecriture e
-                 ON a.entite_id = CAST(e.rang AS TEXT)
-             WHERE a.entite = 'ecriture' AND a.action = ?1 AND e.rang = ?2)",
-        params![MARQUE_REPORT, ecriture.rang() as i64],
-        |r| r.get(0),
-    )?;
+    let report = report_de_cloture(conn, ecriture.rang())?;
     let rapprochee: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM lettrage_ligne WHERE actif = 1 AND ecriture = ?1)
              OR EXISTS (SELECT 1 FROM pointage_element
@@ -152,11 +227,7 @@ fn planifier(
             par.journal, par.numero
         ))
     } else if report {
-        Some(
-            "À-nouveaux reportés par la clôture : une erreur d'un exercice antérieur \
-             s'ajuste au compte report à nouveau (article 20)."
-                .into(),
-        )
+        Some(REPORT_ANTERIEUR.into())
     } else {
         match &prevue {
             Ok((exercice, _)) if **exercice != d.exercice => Some(
@@ -565,6 +636,9 @@ impl Dossier {
                     &[&cible.journal, &cible.numero],
                 )
             })?;
+            if report_de_cloture(tx, ecriture.rang())? {
+                return Err(refus("{}", &[&REPORT_ANTERIEUR]));
+            }
             let correction = ecriture.correction(
                 calendrier,
                 date_valeur,
@@ -592,11 +666,13 @@ impl Dossier {
     /// « Corriger » (article 20) : en une transaction, l'inscription en négatif
     /// de l'écriture, puis le brouillard de l'écriture exacte, repris de
     /// l'erronée avec ses pièces jointes. La validation de ce brouillard reste
-    /// à faire par l'utilisateur, une fois l'erreur rectifiée.
+    /// à faire par l'utilisateur, une fois l'erreur rectifiée. `confirme` est le
+    /// plan montré avec la question : s'il n'est plus le même, rien n'est écrit.
     pub fn corriger_et_reprendre(
         &mut self,
         acteur: &Utilisateur,
         cible: &RefEcriture,
+        confirme: &PlanCorrection,
     ) -> Resultat<Reprise> {
         let suivi = Suivi::default();
         self.valider_dans(acteur, &suivi, |tx, auteur, registre, calendrier| {
@@ -606,8 +682,12 @@ impl Dossier {
                     &[&cible.journal, &cible.numero],
                 )
             })?;
-            if let Some(raison) = planifier(tx, &ecriture, calendrier)?.refus {
+            let plan = planifier(tx, &ecriture, calendrier)?;
+            if let Some(raison) = plan.refus {
                 return Err(refus("{}", &[&raison]));
+            }
+            if (plan.date, plan.rapprochee) != (confirme.date, confirme.rapprochee) {
+                return Err(refus("{}", &[&PLAN_CHANGE]));
             }
             let d = ecriture.donnees();
             let correction = ecriture.correction(
@@ -656,6 +736,7 @@ impl Dossier {
                  FROM piece_jointe WHERE ecriture = ?4 ORDER BY id",
                 params![brouillon, maintenant(), auteur, ecriture.rang() as i64],
             )?;
+            crate::pieces::noter_copies(tx, auteur, brouillon)?;
             journaliser(
                 tx,
                 auteur,

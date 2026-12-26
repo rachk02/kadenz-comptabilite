@@ -130,6 +130,42 @@ pub(crate) fn supprimer_du_brouillon(
     Ok(())
 }
 
+fn noter_ajout(
+    conn: &Connection,
+    auteur: &str,
+    id: i64,
+    brouillon: i64,
+    (nom, taille, empreinte): (&str, u64, Empreinte),
+) -> Resultat<()> {
+    journaliser(
+        conn,
+        auteur,
+        ("piece_jointe", &id.to_string(), "ajout"),
+        None,
+        Some(json!({
+            "brouillon": brouillon,
+            "nom": nom,
+            "taille": taille,
+            "empreinte": empreinte.to_string(),
+        })),
+    )
+}
+
+/// Pièces reprises d'une écriture sur un brouillard neuf : chacune notée comme
+/// un ajout.
+pub(crate) fn noter_copies(conn: &Connection, auteur: &str, brouillon: i64) -> Resultat<()> {
+    for p in lister(conn, "brouillon = ?1", brouillon)? {
+        noter_ajout(
+            conn,
+            auteur,
+            p.id,
+            brouillon,
+            (&p.nom, p.taille, p.empreinte),
+        )?;
+    }
+    Ok(())
+}
+
 /// Les pièces du brouillard deviennent celles de l'écriture qui vient d'être
 /// validée ; l'audit garde leur empreinte.
 pub(crate) fn rattacher(
@@ -252,17 +288,12 @@ impl Dossier {
                 ],
             )?;
             let id = tx.last_insert_rowid();
-            journaliser(
+            noter_ajout(
                 tx,
                 &a.identifiant,
-                ("piece_jointe", &id.to_string(), "ajout"),
-                None,
-                Some(json!({
-                    "brouillon": brouillon,
-                    "nom": nom,
-                    "taille": contenu.len(),
-                    "empreinte": Empreinte(empreinte).to_string(),
-                })),
+                id,
+                brouillon,
+                (&nom, contenu.len() as u64, Empreinte(empreinte)),
             )?;
             Ok(id)
         })

@@ -15,7 +15,7 @@ use chrono::{Datelike, NaiveDate};
 use compta_domaine::livres::{Balance, BalanceGenerale, Cumuls, LigneBalance};
 use compta_domaine::{CodeJournal, Erreur, Montant, NumeroCompte, RefEcriture, Sens};
 use compta_stockage::{
-    Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat, Utilisateur,
+    Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, PlanCorrection, Resultat, Utilisateur,
 };
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
@@ -640,6 +640,7 @@ struct FicheEcriture {
     total: String,
     /// Identifiant et nom des pièces jointes.
     pieces: Vec<(i64, String)>,
+    plan: PlanCorrection,
 }
 
 fn fiche(
@@ -704,20 +705,27 @@ fn fiche(
         ));
     }
     let raison = if u.role.autorise(Droit::Valider) {
-        plan.refus.unwrap_or_default()
+        plan.refus.clone().unwrap_or_default()
     } else {
         "Votre rôle ne permet pas de corriger : il faut le droit de valider.".into()
     };
     let question = match plan.date {
         Some(date) => format!(
             "Corriger l'écriture {} n° {} ? Elle reste au journal. Une inscription en \
-             négatif l'annule, datée du {}, puis l'écriture exacte s'ouvre dans la saisie, \
-             reprise à l'identique avec ses pièces jointes : rectifiez l'erreur et validez-la.{}",
+             négatif l'annule, enregistrée le {} (la date de valeur ne change pas), puis \
+             l'écriture exacte s'ouvre dans la saisie, avec les mêmes lignes et pièces \
+             jointes : rectifiez l'erreur et validez-la.{}{}",
             cible.journal,
             cible.numero,
             jour(date),
             if plan.rapprochee {
                 " Ses lettrages et pointages seront défaits."
+            } else {
+                ""
+            },
+            if cible.journal.as_str() == JOURNAL_A_NOUVEAUX {
+                " Si le report des à-nouveaux doit la remplacer, supprimez l'écriture exacte \
+                 du brouillard au lieu de la valider."
             } else {
                 ""
             }
@@ -728,6 +736,7 @@ fn fiche(
         cible: Some(cible.clone()),
         raison,
         question,
+        plan,
         titre: format!("Écriture {} n° {}", cible.journal.as_str(), cible.numero),
         infos,
         lignes,
@@ -884,8 +893,24 @@ struct Ecrans {
     vues: [EtatVue; 5],
     courante: usize,
     fiche_generation: u64,
-    /// Écriture que la fiche montre.
-    fiche_cible: Option<RefEcriture>,
+    /// Ce que la fiche affichée propose de corriger.
+    fiche_prete: Option<Demande>,
+    /// Ce qui a été confirmé : figé à la question, pris une seule fois.
+    correction_demandee: Option<Demande>,
+    /// Refus à redire sur la fiche relue.
+    fiche_refus: String,
+}
+
+#[derive(Clone)]
+struct Demande {
+    generation: u64,
+    cible: RefEcriture,
+    plan: PlanCorrection,
+}
+
+/// La demande confirmée, si la fiche est restée celle de la question.
+fn confirmee(demande: Option<Demande>, generation: u64) -> Option<Demande> {
+    demande.filter(|d| d.generation == generation)
 }
 
 thread_local! {
@@ -1000,6 +1025,9 @@ fn remettre_en_haut(api: &LivresApi<'_>, vue: Vue) {
 
 fn fermer_fiche(e: &mut Ecrans, f: &FenetrePrincipale) {
     e.fiche_generation += 1;
+    e.fiche_prete = None;
+    e.correction_demandee = None;
+    e.fiche_refus.clear();
     f.global::<LivresApi>().set_fiche_ouverte(false);
 }
 
@@ -1148,6 +1176,11 @@ fn ouvrir(e: &mut Ecrans, f: &FenetrePrincipale, n: usize, ligne: i32) {
         return;
     }
     let Some(cible) = rangee.ecriture else { return };
+    e.fiche_refus.clear();
+    lire_fiche(e, cible);
+}
+
+fn lire_fiche(e: &mut Ecrans, cible: RefEcriture) {
     e.fiche_generation += 1;
     let generation = e.fiche_generation;
     let fenetre = e.fenetre.clone();
@@ -1189,8 +1222,14 @@ fn montrer_fiche(
             api.set_fiche_total(fiche.total.into());
             api.set_fiche_raison(fiche.raison.into());
             api.set_fiche_question(fiche.question.into());
-            e.fiche_cible = fiche.cible;
-            api.set_fiche_erreur("".into());
+            let plan = fiche.plan;
+            e.fiche_prete = fiche.cible.map(|cible| Demande {
+                generation,
+                cible,
+                plan,
+            });
+            e.correction_demandee = None;
+            api.set_fiche_erreur(std::mem::take(&mut e.fiche_refus).into());
             api.set_fiche_pieces(ModelRc::new(VecModel::from(
                 fiche
                     .pieces
@@ -1236,7 +1275,6 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_fiche_lignes(ModelRc::default());
     api.set_fiche_pieces(ModelRc::default());
     api.set_correction_en_cours(false);
-    e.fiche_cible = None;
     montrer(e, f);
 }
 
@@ -1326,7 +1364,9 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
         vues: Default::default(),
         courante: 0,
         fiche_generation: 0,
-        fiche_cible: None,
+        fiche_prete: None,
+        correction_demandee: None,
+        fiche_refus: String::new(),
     };
     montrer(&ecrans, f);
     ECRANS.set(Some(ecrans));
@@ -1334,31 +1374,51 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
     api.on_afficher(|vue| avec(|e, f| afficher(e, f, rang(vue))));
     api.on_ouvrir(|vue, ligne| avec(|e, f| ouvrir(e, f, rang(vue), ligne)));
     api.on_fermer_fiche(|| avec(fermer_fiche));
+    api.on_preparer_correction(|| {
+        avec(|e, _| e.correction_demandee = e.fiche_prete.clone());
+    });
     api.on_corriger(|| {
         let mut demande = None;
         avec(|e, f| {
             let api = f.global::<LivresApi>();
-            if !api.get_correction_en_cours()
-                && api.get_fiche_ouverte()
-                && let Some(cible) = e.fiche_cible.clone()
-            {
-                api.set_correction_en_cours(true);
-                api.set_fiche_erreur("".into());
-                demande = Some((f.as_weak(), cible));
+            let prise = e.correction_demandee.take();
+            if api.get_correction_en_cours() || !api.get_fiche_ouverte() || prise.is_none() {
+                return;
             }
+            let Some(d) = confirmee(prise, e.fiche_generation) else {
+                api.set_fiche_erreur(
+                    "La fiche a changé depuis la question : relisez-la et confirmez de nouveau."
+                        .into(),
+                );
+                return;
+            };
+            api.set_correction_en_cours(true);
+            api.set_fiche_erreur("".into());
+            demande = Some((f.as_weak(), d));
         });
         // Hors de l'emprunt : la saisie change de page.
         let Some(f) = demande.as_ref().and_then(|(f, _)| f.upgrade()) else {
             return;
         };
-        let Some((_, cible)) = demande else { return };
-        crate::saisie::corriger(&f, cible, |f, refus| {
+        let Some((_, demande)) = demande else { return };
+        let (generation, cible) = (demande.generation, demande.cible.clone());
+        crate::saisie::corriger(&f, demande.cible, demande.plan, move |f, refus| {
             let api = f.global::<LivresApi>();
             api.set_correction_en_cours(false);
-            match refus {
-                None => avec(fermer_fiche),
-                Some(message) => api.set_fiche_erreur(message.into()),
-            }
+            avec(|e, f| {
+                // Une autre fiche ouverte entre-temps reste telle qu'elle est.
+                let meme = e.fiche_generation == generation;
+                match refus {
+                    None if meme => fermer_fiche(e, f),
+                    None => {}
+                    // Relue : la prochaine question sera à jour.
+                    Some(message) if meme => {
+                        e.fiche_refus = message;
+                        lire_fiche(e, cible);
+                    }
+                    Some(message) => f.global::<LivresApi>().set_erreur(message.into()),
+                }
+            });
         });
     });
     api.on_ouvrir_piece(|id| {
@@ -1382,6 +1442,25 @@ mod essais {
     use super::*;
     use compta_domaine::{Brouillard, Ligne, NumeroCompte};
     use compta_stockage::{Depot, Suivi, demonstration};
+
+    /// La fiche relue entre la question et la réponse annule la confirmation.
+    #[test]
+    fn une_confirmation_ne_vaut_que_pour_sa_fiche() {
+        let demande = || {
+            Some(Demande {
+                generation: 7,
+                cible: RefEcriture {
+                    exercice: compta_domaine::CodeExercice::nouveau("2027").unwrap(),
+                    journal: CodeJournal::nouveau("VT").unwrap(),
+                    numero: 1,
+                },
+                plan: PlanCorrection::default(),
+            })
+        };
+        assert!(confirmee(demande(), 7).is_some());
+        assert!(confirmee(demande(), 8).is_none());
+        assert!(confirmee(None, 7).is_none());
+    }
 
     const MDP: &str = "Mot-de-passe d'essai é1";
 
