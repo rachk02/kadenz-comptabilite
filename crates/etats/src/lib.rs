@@ -217,7 +217,8 @@ impl Tables {
     }
 
     /// Les tables officielles et, à part, les rattachements choisis par le
-    /// logiciel (`etats/choix.csv`), qui ne remplacent aucune règle.
+    /// logiciel (`etats/choix.csv`) : à précision égale, un choix passe avant la
+    /// table officielle, qui reste inchangée.
     pub fn avec_choix() -> Result<Self, ErreurEtat> {
         let mut tables = Self::officielles()?;
         let mut choisies =
