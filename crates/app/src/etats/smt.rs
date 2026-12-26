@@ -776,6 +776,45 @@ pub(super) fn montrer(f: &FenetrePrincipale, c: Contenu) {
     montrer_notes(f);
 }
 
+thread_local! {
+    /// Exercice dont la clôture demande la liste des écritures à ventiler.
+    static DEMANDE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Ouvre le journal de trésorerie sur la liste « À ventiler » de l'exercice.
+pub(crate) fn montrer_a_ventiler(f: &FenetrePrincipale, code: &str) {
+    DEMANDE.with_borrow_mut(|d| *d = Some(code.to_string()));
+    f.global::<EtatsApi>().set_onglet(2);
+    f.set_page(Page::EtatsFinanciers);
+}
+
+/// Sert la demande une fois les états reçus ; vrai s'il faut relire un autre
+/// exercice que celui montré.
+pub(super) fn suivre_demande(f: &FenetrePrincipale) -> bool {
+    let Some(code) = DEMANDE.with_borrow(Clone::clone) else {
+        return false;
+    };
+    let api = f.global::<EtatsApi>();
+    let rang = api.get_exercices().iter().position(|c| c.as_str() == code);
+    if api.get_code() != code.as_str()
+        && let Some(rang) = rang.and_then(|r| i32::try_from(r).ok())
+        && api.get_exercice() != rang
+    {
+        api.set_exercice(rang);
+        return true;
+    }
+    DEMANDE.with_borrow_mut(|d| *d = None);
+    let smt = f.global::<SmtApi>();
+    let liste = smt
+        .get_listes()
+        .iter()
+        .position(|l| l.nom.starts_with("À ventiler ("));
+    if let Some(volet) = liste.and_then(|r| i32::try_from(r + 1).ok()) {
+        smt.set_volet(volet);
+    }
+    false
+}
+
 fn montrer_notes(f: &FenetrePrincipale) {
     let smt = f.global::<SmtApi>();
     let Some(c) = etat(|e| e.contenu.clone()) else {

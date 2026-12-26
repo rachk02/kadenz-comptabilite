@@ -211,6 +211,8 @@ pub(crate) enum Lien {
     Periodes,
     Saisie,
     Journaux,
+    /// Les écritures encore à ventiler, au système minimal de trésorerie.
+    Ventiler,
 }
 
 impl Lien {
@@ -226,6 +228,7 @@ impl Lien {
             Lien::Periodes => "Voir les périodes",
             Lien::Saisie => "Saisir une écriture",
             Lien::Journaux => "Voir les journaux",
+            Lien::Ventiler => "Voir les écritures à ventiler",
         }
     }
 }
@@ -372,7 +375,7 @@ fn points(liste: &[Attendu], releves: &[Controle]) -> Vec<Point> {
             libelle: "Les écritures de trésorerie sont ventilées",
             etat: Etat::ARevoir,
             message: c.message.clone(),
-            lien: Lien::Aucun,
+            lien: Lien::Ventiler,
         });
     }
     if let Some(c) = arrete {
@@ -1039,6 +1042,11 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
             }
             4 => f.set_page(Page::SaisirEcriture),
             5 => f.set_page(Page::Journaux),
+            6 => {
+                if let Some(code) = ecran(|e| e.vue.code_exercice.clone()) {
+                    crate::etats::montrer_a_ventiler(&f, code.as_str());
+                }
+            }
             _ => {}
         }
     });

@@ -10,7 +10,7 @@ mod relecture;
 #[cfg(test)]
 mod relecture_notes;
 mod smt;
-pub(crate) use smt::restant_a_ventiler;
+pub(crate) use smt::{montrer_a_ventiler, restant_a_ventiler};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -390,6 +390,9 @@ fn recevoir(
         Ok(Some(Recu::MinimalTresorerie(c))) => {
             api.set_smt(true);
             smt::montrer(f, *c);
+            if smt::suivre_demande(f) {
+                afficher(e, f);
+            }
         }
         Ok(Some(Recu::Normal(c))) => {
             let c = *c;
