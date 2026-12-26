@@ -897,6 +897,29 @@ pub(super) fn oublier(f: &FenetrePrincipale) {
     smt.set_note_choisie(0);
 }
 
+/// Le libellé d'un champ de la fiche : la ligne du compte de résultat, sauf
+/// les achats (deux champs pour la même ligne) et le hors résultat.
+fn libelle_rubrique(resultat: &[LigneSmt], code: u8) -> String {
+    match code {
+        5 => "Dépenses sur achats de marchandises".into(),
+        MATIERES => "Dépenses sur achats de matières et fournitures".into(),
+        _ => resultat.iter().find(|l| l.ordre == code).map_or_else(
+            || {
+                "Hors résultat (exploitant, emprunt, immobilisation) : entrée positive, sortie \
+                 négative"
+                    .into()
+            },
+            |l| l.libelle.clone(),
+        ),
+    }
+}
+
+/// Mêmes cases aux espaces près : « 100000 » et « 100 000 » disent la même chose.
+fn memes_cases(a: &[String], b: &[String]) -> bool {
+    let nu = |t: &String| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| nu(a) == nu(b))
+}
+
 fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
     let Some(c) = etat(|e| e.contenu.clone()) else {
         return;
@@ -918,6 +941,11 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
     let ferme = c.clos.contains(&cible.exercice);
     let saisie = etat(|e| e.saisies_fiche.get(cible).cloned());
     let reprise = saisie.is_some() && !(ferme && gardees.is_some());
+    // Exercice clos et déjà ventilé : la saisie ne pourra plus s'enregistrer.
+    if saisie.is_some() && !reprise {
+        etat(|e| e.saisies_fiche.remove(cible));
+        avec(|e, f| super::compter(e, f));
+    }
     let champs = saisie
         .filter(|_| reprise)
         .unwrap_or_else(|| initiaux.clone());
@@ -969,23 +997,7 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
             .iter()
             .zip(&champs)
             .map(|(code, texte)| ChampVentilationUi {
-                libelle: match *code {
-                    5 => "Dépenses sur achats de marchandises".into(),
-                    MATIERES => "Dépenses sur achats de matières et fournitures".into(),
-                    _ => c
-                        .smt
-                        .resultat
-                        .iter()
-                        .find(|l| l.ordre == *code)
-                        .map_or_else(
-                            || {
-                                "Hors résultat (exploitant, emprunt, immobilisation) : entrée \
-                             positive, sortie négative"
-                                    .into()
-                            },
-                            |l| l.libelle.as_str().into(),
-                        ),
-                },
+                libelle: libelle_rubrique(&c.smt.resultat, *code).into(),
                 texte: texte.as_str().into(),
             })
             .collect(),
@@ -1106,7 +1118,7 @@ fn champ(f: &FenetrePrincipale, rang: i32, texte: &str) {
         };
         *c = texte.to_string();
         if let Some(cible) = e.ventiler.clone() {
-            if e.champs == e.champs_initiaux {
+            if memes_cases(&e.champs, &e.champs_initiaux) {
                 e.saisies_fiche.remove(&cible);
             } else {
                 e.saisies_fiche.insert(cible, e.champs.clone());

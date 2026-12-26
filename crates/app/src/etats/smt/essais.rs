@@ -142,6 +142,30 @@ fn ligne_resultat(c: &Contenu, ordre: u8) -> String {
 }
 
 #[test]
+fn libelles_total_passif_periode_et_saisie_gardee() {
+    let depot = Depot::temporaire();
+    let (d, u) = dossier_fictif(&depot);
+    let c = lu(&d, &u, 2025);
+    assert_eq!(
+        libelle_rubrique(&c.smt.resultat, 5),
+        "Dépenses sur achats de marchandises"
+    );
+    assert_eq!(
+        libelle_rubrique(&c.smt.resultat, MATIERES),
+        "Dépenses sur achats de matières et fournitures"
+    );
+    let passif = c.bilan_lignes();
+    let total = &passif.last().expect("total").0;
+    assert_eq!(total[2..], ["Non calculé", "Non calculé"]);
+    let (debut, fin) = c.periode_du_journal().expect("un mois");
+    assert!(debut <= fin && (fin - debut).num_days() < 31);
+    assert_eq!(c.livre(2).debut, debut);
+    let cases = |t: &str| vec![t.to_string()];
+    assert!(memes_cases(&cases("100000"), &cases("100\u{202f}000")));
+    assert!(!memes_cases(&cases("5"), &cases("")));
+}
+
+#[test]
 fn de_la_saisie_aux_etats_puis_a_l_affectation() {
     let racine = Racine::neuve("smt complet");
     let (mut d, u) = dossier_fictif(&Depot::new(&racine.0));

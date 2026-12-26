@@ -254,6 +254,14 @@ component Fiche inherits FicheLaterale {
         root.demande = false;
     }
 
+    // Un refus pousse les boutons vers le bas : on les montre avec lui.
+    property <string> erreur: SmtApi.fiche-erreur;
+    changed erreur => {
+        if (self.erreur != "") {
+            defile.content-y = min(0px, defile.visible-height - repere.y - 8px);
+        }
+    }
+
     property <int> ouverture: SmtApi.fiche-ouverture;
     changed ouverture => {
         defile.content-y = 0;
@@ -269,6 +277,10 @@ component Fiche inherits FicheLaterale {
         }
         if (haut + hauteur + defile.content-y > defile.visible-height) {
             defile.content-y = defile.visible-height - haut - hauteur;
+        }
+        // Près de la fin : tout le bas, message d'erreur et boutons compris.
+        if (repere.y - sommet - taille < 150px) {
+            defile.content-y = min(0px, defile.visible-height - repere.y - 8px);
         }
     }
 
