@@ -685,8 +685,11 @@ fn fiche(
             annulee.journal, annulee.numero
         ));
     }
-    if let Some(corrigee) = d.origine.strip_prefix("Rectifie ") {
-        infos.push(format!("Écriture exacte qui remplace {corrigee}"));
+    if let Some(corrigee) = &plan.remplace {
+        infos.push(format!(
+            "Écriture exacte qui remplace {} n° {}",
+            corrigee.journal, corrigee.numero
+        ));
     }
     if let Some(par) = &plan.corrigee_par {
         infos.push(format!(

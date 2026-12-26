@@ -35,6 +35,8 @@ pub struct PlanCorrection {
     pub corrigee_par: Option<RefEcriture>,
     /// L'écriture exacte validée depuis le brouillard de la correction.
     pub exacte: Option<RefEcriture>,
+    /// Pour une écriture exacte : l'écriture corrigée qu'elle remplace.
+    pub remplace: Option<RefEcriture>,
 }
 
 /// Résultat de [`Dossier::corriger_et_reprendre`].
@@ -99,6 +101,30 @@ fn planifier(
         )?,
         None => None,
     };
+    // L'origine ne fait lien que si l'écriture citée a bien été corrigée : le
+    // champ se tape librement.
+    let remplace = match d
+        .origine
+        .strip_prefix("Rectifie ")
+        .and_then(|r| r.split_once(" n° "))
+        .and_then(|(journal, n)| Some((journal, n.parse::<i64>().ok()?)))
+    {
+        Some((journal, n)) => conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
+                     WHERE e.exercice = ?1 AND e.journal = ?2 AND l.corrige_numero = ?3)",
+                params![cible.exercice.as_str(), journal, n],
+                |r| r.get::<_, bool>(0),
+            )?
+            .then(|| CodeJournal::nouveau(journal))
+            .transpose()?
+            .map(|journal| RefEcriture {
+                exercice: cible.exercice.clone(),
+                journal,
+                numero: n as u64,
+            }),
+        None => None,
+    };
     let report: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM audit a JOIN ecriture e
                  ON a.entite_id = CAST(e.rang AS TEXT)
@@ -151,6 +177,7 @@ fn planifier(
         rapprochee,
         corrigee_par,
         exacte,
+        remplace,
     })
 }
 

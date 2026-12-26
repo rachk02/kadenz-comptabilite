@@ -1306,9 +1306,20 @@ fn corriger_inscrit_en_negatif_et_prepare_l_ecriture_exacte() {
         .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
         .unwrap()
         .remove(0);
-    assert_eq!(plan(&e, &cible).exacte, Some(exacte.unwrap().reference()));
-    assert_eq!(e.total_debit(), 700);
-    assert_eq!(e.verifier(), 3);
+    let exacte = exacte.unwrap().reference();
+    assert_eq!(plan(&e, &cible).exacte, Some(exacte.clone()));
+    assert_eq!(plan(&e, &exacte).remplace, Some(cible.clone()));
+    // Une origine tapée à la main ne fait pas de lien sans correction.
+    let mut libre = e.saisie("FAC-9", 10);
+    libre.origine = "Rectifie VT n° 9".into();
+    let libre = e
+        .dossier
+        .valider(&e.admin, &[libre], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(plan(&e, &libre.reference()).remplace, None);
+    assert_eq!(e.total_debit(), 710);
+    assert_eq!(e.verifier(), 4);
 }
 
 /// Période close : au premier jour ouvert. Exercice clos : refusé, sans rien écrire.
