@@ -120,10 +120,11 @@ Fichier d'import journal-essai.csv : une vente VT du 10/02/2025, pièce FA-K01, 
    - Import de Kadenz : correspondances et confirmation d'une pièce répétée.
    - Plan de comptes : recherche et flèches.
    - Livres : mouvements d'un compte depuis la balance ; export Excel et CSV.
-   - Tiers, lettrage, banque : créer un sous-compte depuis la fiche ; « Détacher » ; désactiver une fiche ; « Lettrer » à la main ; balance âgée des fournisseurs ; « Ajuster la lecture » ; « Dépointer » ; « Annuler le dernier pointage » ; « Retirer le dernier relevé ».
+   - Tiers, lettrage, banque : créer un sous-compte depuis la fiche ; « Détacher » ; désactiver une fiche ; « Lettrer » à la main ; balance âgée des fournisseurs ; « Ajuster la lecture » ; « Annuler le dernier pointage ».
    - TVA : détail d'un montant ; « Retirer » un taux ; journaux de liquidation.
    - Clôture : « Voir le brouillard » ; alerte d'écart de la date du poste ; clôture de l'exercice ; affectation du résultat d'une entreprise individuelle ; « Reporter les à-nouveaux ».
    - États : « Répartir » ; « Enregistrer » une note ; export des états.
    - Paramètres : « Enregistrer » la fiche de l'entreprise ; « Créer les journaux par défaut » ; changer un rôle ou un mot de passe, « Désactiver », « Réactiver » ; « Modifier » le dossier des sauvegardes ; thème, menu en haut et animations ; filtres du journal d'audit.
-2. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
-3. Faire relire la documentation des traitements par un comptable.
+2. Refaire toutes les captures après les corrections d'écran, avec Voltania sur une année complète.
+3. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
+4. Faire relire la documentation des traitements par un comptable.
