@@ -467,34 +467,38 @@ fn ouvrir(f: &FenetrePrincipale) {
             .map(String::from),
     ));
     let dossier = etat(|e| e.dossier);
-    travailler(envoi, auteurs, move |f, resultat| {
-        if etat(|e| e.dossier) != dossier {
-            return;
-        }
-        let a = api(f);
-        let liste = match resultat {
-            Ok(liste) => liste,
-            Err(message) => {
-                montrer(f, Err(message));
+    travailler(
+        envoi,
+        |d, u| auteurs(d, u),
+        move |f, resultat| {
+            if etat(|e| e.dossier) != dossier {
                 return;
             }
-        };
-        // Le compte choisi reste choisi si la liste a changé.
-        let choisi = etat(|e| e.filtre.utilisateur.clone());
-        a.set_comptes(textes(
-            std::iter::once("Tous les utilisateurs".to_string())
-                .chain(liste.iter().map(|x| x.1.clone())),
-        ));
-        let rang = choisi
-            .and_then(|c| liste.iter().position(|x| x.0 == c))
-            .map_or(0, |r| r as i32 + 1);
-        etat(|e| {
-            e.auteurs = liste;
-            e.reperes = vec![None];
-        });
-        a.set_compte(rang);
-        charger(f);
-    });
+            let a = api(f);
+            let liste = match resultat {
+                Ok(liste) => liste,
+                Err(message) => {
+                    montrer(f, Err(message));
+                    return;
+                }
+            };
+            // Le compte choisi reste choisi si la liste a changé.
+            let choisi = etat(|e| e.filtre.utilisateur.clone());
+            a.set_comptes(textes(
+                std::iter::once("Tous les utilisateurs".to_string())
+                    .chain(liste.iter().map(|x| x.1.clone())),
+            ));
+            let rang = choisi
+                .and_then(|c| liste.iter().position(|x| x.0 == c))
+                .map_or(0, |r| r as i32 + 1);
+            etat(|e| {
+                e.auteurs = liste;
+                e.reperes = vec![None];
+            });
+            a.set_compte(rang);
+            charger(f);
+        },
+    );
 }
 
 fn oublier(f: &FenetrePrincipale) {
