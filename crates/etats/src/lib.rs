@@ -109,8 +109,6 @@ pub enum Raison {
     /// Compte partagé (`p`) sans clé de répartition dans la source : compté au
     /// sous-total, pas dans un poste.
     NonReparti,
-    /// Charges HAO absentes de la formule imprimée de la CAFG.
-    HorsFormule,
     /// Solde au 13 présent à côté de comptes de gestion : CJ les additionne,
     /// aucune affectation n'est supposée.
     ResultatNonAffecte,
@@ -219,7 +217,8 @@ impl Tables {
     }
 
     /// Les tables officielles et, à part, les rattachements choisis par le
-    /// logiciel (`etats/choix.csv`), qui ne remplacent aucune règle.
+    /// logiciel (`etats/choix.csv`). La table officielle reste inchangée ; seuls
+    /// les choix BH et DI passent avant elle à précision égale.
     pub fn avec_choix() -> Result<Self, ErreurEtat> {
         let mut tables = Self::officielles()?;
         let mut choisies =
@@ -237,6 +236,7 @@ impl Tables {
     }
 
     /// Les comptes mouvementés placés par un choix du logiciel : (compte, poste).
+    /// Les choix qui dépendent du sens du solde se lisent sur le bilan.
     pub fn places_par_choix<'a>(
         &self,
         soldes: impl Iterator<Item = &'a str>,
@@ -245,7 +245,7 @@ impl Tables {
             .filter_map(|compte| {
                 self.choix
                     .iter()
-                    .find(|r| r.comptes.prend(compte, 1).is_some())
+                    .find(|r| !r.comptes.selon_le_sens() && r.comptes.prend(compte, 1).is_some())
                     .map(|r| r.reference.as_str())
                     .or_else(|| self.poste_propose(compte))
                     .map(|r| (compte, r))
@@ -269,7 +269,10 @@ impl Tables {
         }
     }
 
-    pub fn rattacher(&mut self, reponses: BTreeMap<String, bool>) {
+    /// Une réponse gardée sur un 4794 est sans effet : c'est une dette
+    /// financière (scan p. 403).
+    pub fn rattacher(&mut self, mut reponses: BTreeMap<String, bool>) {
+        reponses.retain(|c, _| !c.starts_with("4794"));
         self.exploitation = reponses;
     }
 
@@ -372,6 +375,19 @@ impl Tables {
             return Place::Aucune;
         };
         prises.retain(|(p, ..)| p.precision == precision);
+        // À précision égale, les choix BH et DI des tiers au solde inversé, et
+        // eux seuls, l'emportent sur la table.
+        let inverse = |r: &Regle| {
+            self.choix.iter().any(|c| std::ptr::eq(c, r))
+                && r.comptes.selon_le_sens()
+                && matches!(
+                    (r.etat.as_str(), r.reference.as_str()),
+                    ("bilan-actif", "BH") | ("bilan-passif", "DI")
+                )
+        };
+        if prises.iter().any(|(_, r, _)| inverse(r)) {
+            prises.retain(|(_, r, _)| inverse(r));
+        }
         let statut = prises
             .iter()
             .map(|(_, r, _)| r.statut)
@@ -556,6 +572,24 @@ impl Tables {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn seuls_les_choix_bh_et_di_passent_avant_la_table() {
+        let mut tables = Tables::avec_choix().unwrap();
+        tables.choix.push(Regle {
+            etat: "bilan-actif".into(),
+            reference: "BJ".into(),
+            comptes: Selection::lire("Soldes débiteurs : 41 (sauf 419)").unwrap(),
+            amortissements: Selection::default(),
+            statut: Statut::Deduit,
+        });
+        let etats = ["bilan-actif", "bilan-passif"];
+        assert_eq!(tables.placer(&etats, "4111", 1), Place::Plusieurs);
+        assert_eq!(
+            tables.placer(&etats, "4111", -1),
+            Place::Poste("DI", Colonne::Brut, Statut::Deduit)
+        );
+    }
 
     /// REPONSES.md : changer le signe imprimé de TE, TF, TG ne change rien.
     #[test]

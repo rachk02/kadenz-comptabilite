@@ -18,7 +18,6 @@ pub fn raison(r: Raison) -> &'static str {
         Raison::NonReparti => {
             "compte partagé entre des postes, sans clé de répartition : compté au sous-total"
         }
-        Raison::HorsFormule => "charges HAO absentes de la formule officielle de la CAFG",
         Raison::ResultatNonAffecte => {
             "résultat antérieur non affecté, présent avec des comptes de gestion"
         }
