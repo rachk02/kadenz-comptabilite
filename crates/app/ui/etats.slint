@@ -98,6 +98,7 @@ export global EtatsApi {
     in property <[LigneEtatUi]> bilan-lignes;
     in property <[LigneEtatUi]> resultat-lignes;
     in property <[LigneEtatUi]> flux-lignes;
+    in property <int> flux-rang-fg: -1;
     in property <[string]> bilan-alertes;
     in property <[string]> resultat-alertes;
     in property <[string]> flux-alertes;
@@ -374,6 +375,8 @@ component Etat inherits VerticalLayout {
     in property <[QuestionUi]> questions;
     in property <string> nom-questions;
     in property <int> a-repondre;
+    in property <string> aide;
+    in property <int> aide-rang: -1;
 
     spacing: 6px;
     horizontal-stretch: 1;
@@ -392,6 +395,8 @@ component Etat inherits VerticalLayout {
     Tableau {
         colonnes: root.colonnes;
         lignes: root.lignes;
+        aide: root.aide;
+        aide-rang: root.aide-rang;
         choisie: EtatsApi.fiche-ouverte ? EtatsApi.fiche-rang : -1;
         ouvrir(rang) => {
             EtatsApi.ouvrir(root.onglet, rang);
@@ -1101,6 +1106,8 @@ export component PageEtats inherits FocusScope {
                     { titre: EtatsApi.precedent != "" ? EtatsApi.precedent : @tr("N-1"), champ: 4, largeur: 120, nombre: true },
                 ];
                 lignes: EtatsApi.flux-lignes;
+                aide: @tr("Montant hors taxe quand la TVA est récupérable. Choix du logiciel, avis d'un comptable attendu.");
+                aide-rang: EtatsApi.flux-rang-fg;
                 alertes: EtatsApi.flux-alertes;
                 anomalies: EtatsApi.flux-anomalies;
                 questions: EtatsApi.flux-questions;

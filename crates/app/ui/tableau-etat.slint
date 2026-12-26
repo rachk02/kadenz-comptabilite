@@ -50,6 +50,10 @@ export component Tableau inherits Rectangle {
     in property <[ColonneEtat]> colonnes;
     in property <[LigneEtatUi]> lignes;
     in property <int> choisie;
+    // Une aide sous une ligne ; -1 : aucune.
+    in property <string> aide;
+    in property <int> aide-rang: -1;
+    property <length> hauteur-aide: 34px;
     callback ouvrir(int);
 
     // Libellés officiels longs : jusqu'à trois lignes.
@@ -62,11 +66,14 @@ export component Tableau inherits Rectangle {
             return;
         }
         root.suivie = clamp(rang, 0, root.lignes.length - 1);
-        if (root.suivie * root.hauteur-ligne + liste.content-y < 0) {
-            liste.content-y = -root.suivie * root.hauteur-ligne;
+        let haut = root.suivie * root.hauteur-ligne
+            + (root.aide-rang >= 0 && root.suivie > root.aide-rang ? root.hauteur-aide : 0px);
+        let bas = haut + root.hauteur-ligne + (root.suivie == root.aide-rang ? root.hauteur-aide : 0px);
+        if (haut + liste.content-y < 0) {
+            liste.content-y = -haut;
         }
-        if ((root.suivie + 1) * root.hauteur-ligne + liste.content-y > liste.visible-height) {
-            liste.content-y = liste.visible-height - (root.suivie + 1) * root.hauteur-ligne;
+        if (bas + liste.content-y > liste.visible-height) {
+            liste.content-y = liste.visible-height - bas;
         }
     }
 
@@ -100,7 +107,7 @@ export component Tableau inherits Rectangle {
             vertical-stretch: 1;
 
             for ligne[idx] in root.lignes: Rectangle {
-                height: root.hauteur-ligne;
+                height: root.hauteur-ligne + (idx == root.aide-rang ? root.hauteur-aide : 0px);
 
                 Rectangle {
                     y: parent.height - 1px;
@@ -126,7 +133,21 @@ export component Tableau inherits Rectangle {
                     }
                 }
 
+                if idx == root.aide-rang: Text {
+                    x: 10px;
+                    y: root.hauteur-ligne - 2px;
+                    width: parent.width - 26px;
+                    height: root.hauteur-aide;
+                    text: root.aide;
+                    color: Theme.texte-secondaire;
+                    font-size: Theme.taille-petite;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+
                 HorizontalLayout {
+                    y: 0px;
+                    height: root.hauteur-ligne;
                     for c[i] in root.colonnes: Cellule {
                         colonne: c;
                         texte: c.champ < ligne.cellules.length ? ligne.cellules[c.champ] : "";

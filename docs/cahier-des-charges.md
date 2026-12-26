@@ -11,7 +11,7 @@ Statut : **proposé**. Seule la section 1 est décidée. Le reste est une propos
 
 - **2026-11-12** (décision 3 du cahier de la phase 2 de Kadenz) : la comptabilité est le produit qui suit la gestion commerciale.
 - **2026-11-25** : la comptabilité est un **logiciel à part**, séparé de Kadenz, avec sa propre application, sa licence et ses versions. Cette consigne remplace l'idée de modules de Kadenz activés par clé de licence, et prime sur la section 4.3 du cahier de la phase 2 (« licence et modules » partagés), écrite avant.
-- **2026-12-24** : dépôt privé `rachk02/kadenz-comptabilite`, dossier `C:\Users\rachk\ZedProjects\kadenz-comptabilite`.
+- **2026-12-24** : dépôt `rachk02/kadenz-comptabilite`.
 
 ## 2. Hérité de Kadenz, à confirmer pour ce produit
 

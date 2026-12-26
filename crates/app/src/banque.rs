@@ -3,7 +3,7 @@
 //! Base et fichier passent par le fil de travail ; un résultat périmé est jeté.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -69,6 +69,7 @@ struct Etat {
     /// Rang de la dernière lecture du fichier : les précédentes sont jetées.
     lecture: u64,
     dernier_pointage: Option<i64>,
+    voir_pointees: bool,
     /// Le relevé qui peut se retirer, lu dans le dossier avec l'état.
     dernier_releve: Option<i64>,
     /// Change quand l'état affiché est à relire.
@@ -160,6 +161,7 @@ fn oublier_compte(f: &FenetrePrincipale) {
         e.lecture = e.lecture.wrapping_add(1);
         e.dernier_pointage = None;
         e.dernier_releve = None;
+        e.voir_pointees = false;
     });
     let a = api(f);
     a.set_lu(false);
@@ -170,6 +172,8 @@ fn oublier_compte(f: &FenetrePrincipale) {
     montrer_sommeil(f);
     a.set_pointage_a_annuler(false);
     a.set_releve_a_retirer(false);
+    a.set_pointages_a_voir(false);
+    a.set_voir_pointees(false);
     montrer_selection(f);
 }
 
@@ -262,32 +266,121 @@ fn ligne_ui(e: &Element, choisie: bool) -> LigneSuivi {
     }
 }
 
+/// Les lignes montrées, et pour chacune son élément (aucun pour un intertitre).
+type Montrees = (Vec<Option<Element>>, Vec<LigneSuivi>);
+
+/// Les lignes déjà pointées, groupées par pointage, chacune à défaire.
+fn lignes_pointees(pointages: Vec<(NaiveDate, Vec<Element>)>) -> Montrees {
+    let (mut elements, mut montrees) = Montrees::default();
+    for (jour, lignes) in pointages {
+        elements.push(None);
+        montrees.push(intertitre(&format!("Pointage du {}", ecrire_date(jour))));
+        for e in lignes {
+            montrees.push(LigneSuivi {
+                marque: "".into(),
+                ..ligne_ui(&e, false)
+            });
+            elements.push(Some(e));
+        }
+    }
+    (elements, montrees)
+}
+
+fn lignes_en_suspens(livres: Vec<Element>, banque: Vec<Element>) -> Montrees {
+    let (mut elements, mut montrees) = Montrees::default();
+    for (titre, suspens) in [
+        ("Dans les livres, pas encore au relevé", livres),
+        ("Au relevé, pas encore dans les livres", banque),
+    ] {
+        if suspens.is_empty() {
+            continue;
+        }
+        elements.push(None);
+        montrees.push(intertitre(titre));
+        for e in suspens {
+            montrees.push(ligne_ui(&e, false));
+            elements.push(Some(e));
+        }
+    }
+    (elements, montrees)
+}
+
 type Rapproche = Result<EtatRapprochement, String>;
 
 /// L'état, et à côté le relevé retirable : il reste quand aucun relevé ne
 /// couvre la date d'arrêté.
-type Lu = (Option<i64>, Rapproche);
+struct Lu {
+    retirable: Option<i64>,
+    rapproche: Rapproche,
+    a_voir: bool,
+    /// Lues seulement pour être montrées.
+    pointees: Option<Vec<(NaiveDate, Vec<Element>)>>,
+    /// Les pointages qui touchent un exercice clos.
+    clos: Clos,
+}
+
+type Clos = BTreeMap<i64, BTreeSet<String>>;
+
+/// La confirmation d'un dépointage ; elle nomme les exercices clos touchés.
+fn question(geste: &str, clos: Option<&BTreeSet<String>>) -> String {
+    let codes: Vec<&str> = clos.into_iter().flatten().map(String::as_str).collect();
+    let touche = match codes[..] {
+        [] => String::new(),
+        [un] => format!("Il touche l'exercice {un}, clos. "),
+        _ => format!("Il touche les exercices clos {}. ", codes.join(" et ")),
+    };
+    format!("{geste} {touche}Ses lignes redeviennent en suspens.")
+}
 
 fn lire_etat(
     d: &mut Dossier,
     u: &Utilisateur,
     c: &NumeroCompte,
     arrete: NaiveDate,
+    voir: bool,
 ) -> Resultat<Lu> {
     let retirable = d.releve_retirable(u, c)?;
     let rapproche = d
         .etat_rapprochement(u, c, arrete)
         .map_err(|e| e.to_string());
-    Ok((retirable, rapproche))
+    let a_voir = d.a_des_pointages(u, c)?;
+    let pointees = (voir && a_voir).then(|| d.pointages(u, c)).transpose()?;
+    let clos = if a_voir {
+        d.pointages_en_exercice_clos(u, c)?
+    } else {
+        Clos::new()
+    };
+    Ok(Lu {
+        retirable,
+        rapproche,
+        a_voir,
+        pointees,
+        clos,
+    })
 }
 
-fn recevoir_etat(f: &FenetrePrincipale, (retirable, lu): Lu) {
+fn recevoir_etat(f: &FenetrePrincipale, lu: Lu) {
+    let Lu {
+        retirable,
+        rapproche,
+        a_voir,
+        pointees,
+        clos,
+    } = lu;
     let a = api(f);
     a.set_lu(true);
     etat(|e| e.dernier_releve = retirable);
     a.set_releve_a_retirer(retirable.is_some());
-    a.set_pointage_a_annuler(etat(|e| e.dernier_pointage.is_some()));
-    let r = match lu {
+    let dernier = etat(|e| e.dernier_pointage);
+    a.set_pointage_a_annuler(dernier.is_some());
+    a.set_question_dernier(
+        question(
+            "Annuler le dernier pointage ?",
+            dernier.and_then(|p| clos.get(&p)),
+        )
+        .into(),
+    );
+    let r = match rapproche {
         Ok(r) => r,
         Err(e) => {
             // Le plus souvent : aucun relevé à cette date. Un état vide.
@@ -315,22 +408,26 @@ fn recevoir_etat(f: &FenetrePrincipale, (retirable, lu): Lu) {
             .map_or_else(String::new, |m| m.to_string())
             .into(),
     );
-    let mut elements = Vec::new();
-    let mut montrees = Vec::new();
-    for (titre, suspens) in [
-        ("Dans les livres, pas encore au relevé", r.livres_en_suspens),
-        ("Au relevé, pas encore dans les livres", r.banque_en_suspens),
-    ] {
-        if suspens.is_empty() {
-            continue;
-        }
-        elements.push(None);
-        montrees.push(intertitre(titre));
-        for e in suspens {
-            montrees.push(ligne_ui(&e, false));
-            elements.push(Some(e));
-        }
-    }
+    a.set_pointages_a_voir(a_voir);
+    // Le dernier pointage défait, la liste revient aux lignes en suspens.
+    etat(|e| e.voir_pointees &= a_voir);
+    a.set_voir_pointees(pointees.is_some());
+    let (elements, mut montrees) = match pointees {
+        Some(pointees) => lignes_pointees(pointees),
+        None => lignes_en_suspens(r.livres_en_suspens, r.banque_en_suspens),
+    };
+    a.set_questions(textes(
+        elements
+            .iter()
+            .map(|x| {
+                x.as_ref()
+                    .and_then(|x| x.pointage)
+                    .map_or_else(String::new, |p| {
+                        question("Défaire ce pointage ?", clos.get(&p))
+                    })
+            })
+            .collect::<Vec<_>>(),
+    ));
     etat(|e| {
         for (x, ligne) in elements.iter().zip(&mut montrees) {
             ligne.choisie = x.as_ref().is_some_and(|x| e.choisis.contains(&x.id));
@@ -361,13 +458,14 @@ fn actualiser(f: &FenetrePrincipale) {
     };
     dire(f, "", false);
     api(f).set_lu(false);
+    let voir = etat(|e| e.voir_pointees);
     let tour = etat(|e| {
         e.tour = e.tour.wrapping_add(1);
         e.tour
     });
     travailler(
         envoi(),
-        move |d, u| lire_etat(d, u, &compte, arrete),
+        move |d, u| lire_etat(d, u, &compte, arrete, voir),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
@@ -408,11 +506,12 @@ fn ecrire<T: Send + 'static>(
         )
     });
     let suivi = compte.clone();
+    let voir = etat(|e| e.voir_pointees);
     travailler(
         envoi(),
         move |d, u| {
             let rendu = geste(d, u, &compte)?;
-            Ok((rendu, lire_etat(d, u, &compte, arrete)?))
+            Ok((rendu, lire_etat(d, u, &compte, arrete, voir)?))
         },
         move |f, r| {
             api(f).set_occupe(false);
@@ -905,6 +1004,14 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
     });
     quand!(on_actualiser, |f| { actualiser(&f) });
     quand!(on_reveiller, |f| { reveiller(&f) });
+    quand!(on_basculer_pointees, |f| {
+        etat(|e| {
+            e.voir_pointees = !e.voir_pointees;
+            e.choisis.clear();
+        });
+        api(&f).set_curseur(0);
+        actualiser(&f);
+    });
     quand!(on_basculer, |f, rang| {
         let change = etat(|e| {
             let i = usize::try_from(rang).ok()?;
@@ -1033,6 +1140,44 @@ mod essais {
             };
             assert_eq!(de_json(&en_json(&format)), Choix::de(&format));
         }
+    }
+
+    #[test]
+    fn une_ligne_pointee_se_montre_avec_sa_date_et_se_defait() {
+        let jour = |j| NaiveDate::from_ymd_opt(2027, 3, j).unwrap();
+        let ligne = Element {
+            id: IdElement::Banque {
+                releve: 1,
+                ordre: 1,
+            },
+            date: jour(6),
+            libelle: "Virement reçu (fictif)".into(),
+            reference: "n° 1".into(),
+            montant: Montant::new(1_000),
+            pointage: Some(7),
+        };
+        let (elements, montrees) = lignes_pointees(vec![(jour(9), vec![ligne])]);
+        assert_eq!(montrees[0].titre, "Pointage du 09/03/2027");
+        assert_eq!(montrees[1].date, "06/03/2027");
+        assert_eq!(montrees[1].marque, "");
+        assert!(montrees[1].defaisable && !montrees[1].cochable);
+        // « Dépointer » retrouve le pointage par le rang de la ligne.
+        assert_eq!(elements[1].as_ref().and_then(|e| e.pointage), Some(7));
+    }
+
+    #[test]
+    fn la_confirmation_nomme_l_exercice_clos() {
+        let clos = |codes: &[&str]| codes.iter().map(|c| c.to_string()).collect();
+        assert_eq!(
+            question("Défaire ce pointage ?", None),
+            "Défaire ce pointage ? Ses lignes redeviennent en suspens."
+        );
+        assert_eq!(
+            question("Défaire ce pointage ?", Some(&clos(&["2027"]))),
+            "Défaire ce pointage ? Il touche l'exercice 2027, clos. \
+             Ses lignes redeviennent en suspens."
+        );
+        assert!(question("?", Some(&clos(&["2026", "2027"]))).contains("2026 et 2027"));
     }
 
     #[test]

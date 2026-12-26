@@ -431,6 +431,8 @@ fn montrer(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_bilan_lignes(lignes_ui(&e.lignes[0]));
     api.set_resultat_lignes(lignes_ui(&e.lignes[1]));
     api.set_flux_lignes(lignes_ui(&e.lignes[2]));
+    let fg = e.lignes[2].iter().position(|l| l.reference == "FG");
+    api.set_flux_rang_fg(fg.map_or(-1, |i| i as i32));
     let alertes = |o| textes(c.controles(o));
     api.set_bilan_alertes(alertes(Onglet::Bilan));
     api.set_resultat_alertes(alertes(Onglet::Resultat));
