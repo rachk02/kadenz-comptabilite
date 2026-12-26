@@ -334,7 +334,7 @@ fn montants_edition_comme_l_ecran() {
         (Onglet::Bilan, ["BH", "BI", "DI", "DJ"]),
         (Onglet::Flux, ["FA", "FB", "FC", "ZB"]),
     ] {
-        let p = export::preparer(&d, &u, -1, onglet, jour(2027, 12, 31)).unwrap();
+        let p = export::preparer(&d, &u, -1, onglet, (None, None), jour(2027, 12, 31)).unwrap();
         let rangees: Vec<String> = p
             .livre
             .rangees

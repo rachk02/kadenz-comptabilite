@@ -143,8 +143,8 @@ fn ligne_resultat(c: &Contenu, ordre: u8) -> String {
 
 #[test]
 fn libelles_total_passif_periode_et_saisie_gardee() {
-    let depot = Depot::temporaire();
-    let (d, u) = dossier_fictif(&depot);
+    let racine = Racine::neuve("smt libelles");
+    let (d, u) = dossier_fictif(&Depot::new(&racine.0));
     let c = lu(&d, &u, 2025);
     assert_eq!(
         libelle_rubrique(&c.smt.resultat, 5),

@@ -23,7 +23,7 @@ use super::lecture::{self, Lu, montant};
 use super::{afficher, avec, ecrire, modele, textes};
 use crate::{
     ChampVentilationUi, ElementSmtUi, EtatsApi, FenetrePrincipale, LigneEtatUi, ListeSmtUi,
-    MouvementUi, NoteSmtUi, SmtApi, TotalSmtUi,
+    MouvementUi, NoteSmtUi, Page, SmtApi, TotalSmtUi,
 };
 
 /// Dit sous chaque état : le texte officiel ne rattache aucun compte.
