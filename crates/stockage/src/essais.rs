@@ -1244,3 +1244,113 @@ mod relecture_tva_b;
 mod robustesse;
 mod tiers;
 mod tva;
+
+/// « Corriger » (article 20) : l'inscription en négatif et le brouillard de
+/// l'écriture exacte, liés, une seule fois.
+#[test]
+fn corriger_inscrit_en_negatif_et_prepare_l_ecriture_exacte() {
+    let mut e = Essai::neuf();
+    let mut saisie = e.saisie("FAC-1", 700);
+    saisie.libelle = "Vente à l'Élysée « été » n° 1".into();
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &saisie)
+        .unwrap();
+    e.dossier
+        .joindre_piece(&e.admin, id, "Reçu n°1.pdf", b"piece")
+        .unwrap();
+    let (_, vente) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[id], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let cible = vente.unwrap().reference();
+    let plan =
+        |e: &Essai, c: &RefEcriture| e.dossier.plan_de_correction(&e.admin, c).unwrap().unwrap();
+    let avant = plan(&e, &cible);
+    assert_eq!((avant.refus, avant.date), (None, Some(jour(3, 5))));
+
+    let reprise = e.dossier.corriger_et_reprendre(&e.admin, &cible).unwrap();
+    assert!(reprise.correction.est_correction());
+    assert_eq!(e.total_debit(), 0);
+    assert_eq!(
+        reprise.correction.donnees().libelle,
+        "Correction de VT n° 1 : Vente à l'Élysée « été » n° 1"
+    );
+    assert_eq!(
+        reprise.saisie,
+        e.dossier.brouillon(&e.admin, reprise.brouillon).unwrap()
+    );
+    assert_eq!(
+        e.dossier
+            .pieces_du_brouillon(&e.admin, reprise.brouillon)
+            .unwrap()
+            .len(),
+        1
+    );
+    let apres = plan(&e, &cible);
+    assert_eq!(apres.corrigee_par, Some(reprise.correction.reference()));
+    assert!(apres.exacte.is_none() && apres.refus.unwrap().contains("Déjà corrigée"));
+    assert!(e.dossier.corriger_et_reprendre(&e.admin, &cible).is_err());
+    let negative = reprise.correction.reference();
+    assert!(plan(&e, &negative).refus.is_some());
+    assert!(
+        e.dossier
+            .corriger_et_reprendre(&e.admin, &negative)
+            .is_err()
+    );
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 1);
+
+    let (_, exacte) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(plan(&e, &cible).exacte, Some(exacte.unwrap().reference()));
+    assert_eq!(e.total_debit(), 700);
+    assert_eq!(e.verifier(), 3);
+}
+
+/// Période close : au premier jour ouvert. Exercice clos : refusé, sans rien écrire.
+#[test]
+fn corriger_en_periode_close_puis_en_exercice_clos() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    for _ in 0..3 {
+        e.dossier.clore_periode(&e.admin, jour(12, 31)).unwrap();
+    }
+    let plan = e.dossier.plan_de_correction(&e.admin, &cible).unwrap();
+    assert_eq!(plan.unwrap().date, Some(jour(4, 1)));
+    let reprise = e.dossier.corriger_et_reprendre(&e.admin, &cible).unwrap();
+    let d = reprise.correction.donnees();
+    assert_eq!(
+        (d.date_valeur, d.date_enregistrement),
+        (jour(3, 5), jour(4, 1))
+    );
+}
+
+/// Les droits : la saisie et la consultation ne corrigent pas.
+#[test]
+fn corriger_demande_le_droit_de_valider() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+        e.dossier
+            .creer_utilisateur(
+                &e.admin,
+                &NouvelUtilisateur {
+                    nom_complet: identifiant.into(),
+                    identifiant: identifiant.into(),
+                    mot_de_passe: "Mot-de-passe d'essai é1".into(),
+                    role,
+                },
+            )
+            .unwrap();
+        let qui = e
+            .dossier
+            .connecter(identifiant, "Mot-de-passe d'essai é1")
+            .unwrap();
+        assert!(e.dossier.corriger_et_reprendre(&qui, &cible).is_err());
+    }
+    assert_eq!(e.verifier(), 1);
+}
