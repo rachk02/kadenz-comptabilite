@@ -137,6 +137,8 @@ export component PagePlanComptes inherits Rectangle {
 
     // Échap, resté sans suite dans un champ, ferme la saisie.
     FocusScope {
+        // Il ne reçoit que les touches laissées par ses champs et la liste.
+        focus-on-click: false;
         key-pressed(e) => {
             if (e.text == Key.Escape && PlanApi.nouveau) {
                 root.quitter(1);

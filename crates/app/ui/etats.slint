@@ -958,7 +958,7 @@ export component PageEtats inherits FocusScope {
                 bouton := Bouton {
                     width: parent.width;
                     primary: true;
-                    enabled: EtatsApi.code != "" && !EtatsApi.export-en-cours;
+                    enabled: EtatsApi.code != "" && !EtatsApi.occupe && !EtatsApi.export-en-cours;
                     text: @tr("Exporter");
                     clicked => {
                         menu.show();

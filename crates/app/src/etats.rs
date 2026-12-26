@@ -326,17 +326,20 @@ fn afficher(e: &mut Ecran, f: &FenetrePrincipale) {
     let choix = crate::exercice::choisi();
     api.set_exercice(choix);
     // Autre exercice : rien des anciens chiffres ne reste à l'écran.
-    let autre = if api.get_smt() {
-        !api.get_code().is_empty()
-            && usize::try_from(choix)
-                .ok()
-                .and_then(|r| api.get_exercices().row_data(r))
-                .is_some_and(|c| c != api.get_code())
-    } else {
-        e.contenu
-            .as_ref()
-            .is_some_and(|c| i32::try_from(c.rang).ok() != Some(choix))
-    };
+    // Sans choix (retour à l'exercice par défaut), celui qui est montré n'est
+    // plus forcément le bon.
+    let autre = choix < 0
+        || if api.get_smt() {
+            !api.get_code().is_empty()
+                && usize::try_from(choix)
+                    .ok()
+                    .and_then(|r| api.get_exercices().row_data(r))
+                    .is_some_and(|c| c != api.get_code())
+        } else {
+            e.contenu
+                .as_ref()
+                .is_some_and(|c| i32::try_from(c.rang).ok() != Some(choix))
+        };
     if autre {
         vider(e, f);
     }
@@ -1014,7 +1017,8 @@ fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
 /// Le dialogue, le rendu et l'écriture du fichier se font sur un fil à part.
 fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
     let api = f.global::<EtatsApi>();
-    if api.get_export_en_cours() {
+    // Pendant la lecture, l'écran ne dit pas encore quel exercice partirait.
+    if api.get_export_en_cours() || api.get_occupe() {
         return;
     }
     let rang_onglet = api.get_onglet();

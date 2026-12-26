@@ -1315,7 +1315,8 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
 /// fichier se font sur un fil à part.
 fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, n: usize, format: i32) {
     let api = f.global::<LivresApi>();
-    if api.get_export_en_cours() {
+    // Pendant la lecture, l'écran ne dit pas encore quel exercice partirait.
+    if api.get_export_en_cours() || api.get_occupe() {
         return;
     }
     let choix = choix_courant(&api, VUES[n]);

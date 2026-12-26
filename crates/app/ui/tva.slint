@@ -438,8 +438,11 @@ export component PageTva inherits FocusScope {
     }
     // Un message reçu hors de la page attend d'être vu une fois.
     property <int> onglet: TvaApi.onglet;
+    // Seule une réussite s'efface : un refus reste à lire.
     changed onglet => {
-        TvaApi.message = "";
+        if (!TvaApi.erreur) {
+            TvaApi.message = "";
+        }
     }
     property <string> recu: TvaApi.message;
     changed recu => {
@@ -476,7 +479,9 @@ export component PageTva inherits FocusScope {
                 current-index: TvaApi.exercice;
                 selected => {
                     ExerciceApi.choisir(self.current-index);
-                    TvaApi.message = "";
+                    if (!TvaApi.erreur) {
+                        TvaApi.message = "";
+                    }
                     TvaApi.periode = 0;
                     TvaApi.afficher();
                 }
@@ -487,7 +492,9 @@ export component PageTva inherits FocusScope {
                 model: TvaApi.periodes;
                 current-index <=> TvaApi.periode;
                 selected => {
-                    TvaApi.message = "";
+                    if (!TvaApi.erreur) {
+                        TvaApi.message = "";
+                    }
                     TvaApi.afficher();
                 }
             }

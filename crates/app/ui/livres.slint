@@ -362,7 +362,7 @@ component Entete inherits HorizontalLayout {
         bouton := Bouton {
             width: parent.width;
             primary: true;
-            enabled: root.vue >= 0 && !LivresApi.export-en-cours;
+            enabled: root.vue >= 0 && !LivresApi.occupe && !LivresApi.export-en-cours;
             text: @tr("Exporter");
             clicked => {
                 menu.show();
