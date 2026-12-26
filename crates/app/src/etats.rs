@@ -9,6 +9,8 @@ mod notes;
 mod relecture;
 #[cfg(test)]
 mod relecture_notes;
+mod smt;
+pub(crate) use smt::{montrer_a_ventiler, restant_a_ventiler};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -17,7 +19,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
 use compta_domaine::{CodeExercice, Montant, NumeroCompte, Sens};
-use compta_stockage::{Dossier, Resultat, Utilisateur};
+use compta_stockage::{Dossier, Resultat, Systeme, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Lecteur, Ordre};
@@ -31,6 +33,12 @@ const PANNE: &str = "La lecture s'est arrêtée sur une erreur inattendue.";
 const FERME: &str = "Le dossier n'est plus ouvert.";
 /// Plus grand montant saisi accepté, en valeur absolue.
 const SAISIE_MAX: u64 = 999_999_999_999_999;
+/// Ce que la lecture rend selon le système du dossier.
+enum Recu {
+    Normal(Box<Contenu>),
+    MinimalTresorerie(Box<smt::Contenu>),
+}
+
 const SEUL: &str = "Votre rôle permet de lire, pas de modifier.";
 
 struct Ecran {
@@ -259,6 +267,7 @@ fn compter(e: &Ecran, f: &FenetrePrincipale) {
     let nombre = e.brouillons.len()
         + e.montants.len()
         + e.cases.len()
+        + smt::non_enregistrees()
         + e.parts
             .keys()
             .map(|k| (&k.0, &k.1))
@@ -316,20 +325,30 @@ fn afficher(e: &mut Ecran, f: &FenetrePrincipale) {
     let generation = e.generation;
     let choix = api.get_exercice();
     // Autre exercice : rien des anciens chiffres ne reste à l'écran.
-    if e.contenu
-        .as_ref()
-        .is_some_and(|c| i32::try_from(c.rang).ok() != Some(choix))
-    {
+    let autre = if api.get_smt() {
+        !api.get_code().is_empty()
+            && usize::try_from(choix)
+                .ok()
+                .and_then(|r| api.get_exercices().row_data(r))
+                .is_some_and(|c| c != api.get_code())
+    } else {
+        e.contenu
+            .as_ref()
+            .is_some_and(|c| i32::try_from(c.rang).ok() != Some(choix))
+    };
+    if autre {
         vider(e, f);
     }
     api.set_occupe(true);
     api.set_erreur("".into());
     api.set_export_message("".into());
+    let journal = smt::choix_du_journal(f);
     let fenetre = e.fenetre.clone();
     e.lecteur.lire(Box::new(move |ouvert| {
         let lu = ouvert.map(|(dossier, u)| {
             catch_unwind(AssertUnwindSafe(|| {
-                consulter(dossier, u, choix).map_err(|e| e.to_string())
+                selon_systeme(dossier, u, choix, (journal.0.as_deref(), journal.1))
+                    .map_err(|e| e.to_string())
             }))
             .unwrap_or_else(|_| Err(PANNE.into()))
         });
@@ -340,11 +359,27 @@ fn afficher(e: &mut Ecran, f: &FenetrePrincipale) {
     }));
 }
 
+fn selon_systeme(
+    dossier: &Dossier,
+    u: &Utilisateur,
+    choix: i32,
+    journal: (Option<&str>, Option<usize>),
+) -> lecture::Lu<Option<Recu>> {
+    Ok(
+        if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
+            smt::consulter(dossier, u, choix, journal)?
+                .map(|c| Recu::MinimalTresorerie(Box::new(c)))
+        } else {
+            consulter(dossier, u, choix)?.map(|c| Recu::Normal(Box::new(c)))
+        },
+    )
+}
+
 fn recevoir(
     e: &mut Ecran,
     f: &FenetrePrincipale,
     generation: u64,
-    lu: Result<Option<Contenu>, String>,
+    lu: Result<Option<Recu>, String>,
 ) {
     if e.generation != generation {
         return;
@@ -352,7 +387,16 @@ fn recevoir(
     let api = f.global::<EtatsApi>();
     api.set_occupe(false);
     match lu {
-        Ok(Some(c)) => {
+        Ok(Some(Recu::MinimalTresorerie(c))) => {
+            api.set_smt(true);
+            smt::montrer(f, *c);
+            if smt::suivre_demande(f) {
+                afficher(e, f);
+            }
+        }
+        Ok(Some(Recu::Normal(c))) => {
+            let c = *c;
+            api.set_smt(false);
             e.lignes = [Onglet::Bilan, Onglet::Resultat, Onglet::Flux].map(|o| c.lignes(o));
             api.set_exercices(textes(c.exercices.iter().cloned()));
             api.set_exercice(i32::try_from(c.rang).unwrap_or(0));
@@ -940,6 +984,7 @@ fn vider(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_fiche_resume("".into());
     api.set_fiche_mouvements(ModelRc::default());
     api.set_lecture_seule("".into());
+    smt::vider(f);
 }
 
 /// Dossier refermé : rien de lui ne reste, ni à l'écran ni dans les choix.
@@ -951,6 +996,8 @@ fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
     e.montants.clear();
     e.parts.clear();
     e.cases.clear();
+    smt::oublier(f);
+    api.set_smt(false);
     compter(e, f);
     api.set_exercices(ModelRc::default());
     api.set_exercice(-1);
@@ -967,17 +1014,38 @@ fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, format: i32) {
     if api.get_export_en_cours() {
         return;
     }
-    let onglet = Onglet::depuis(api.get_onglet());
+    let rang_onglet = api.get_onglet();
+    let onglet = Onglet::depuis(rang_onglet);
     let exercice = api.get_exercice();
     let format = export::Format::depuis(format);
-    let nom = export::nom_propose(onglet, &api.get_code(), format);
-    let absents = non_enregistres(onglet);
+    let (nom, absents) = if api.get_smt() {
+        let absents = if onglet == Onglet::Notes {
+            smt::notes_en_attente(&api.get_code())
+        } else {
+            Vec::new()
+        };
+        let absents = if absents.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". Non enregistré, absent du fichier : {}.",
+                absents.join(", ")
+            )
+        };
+        (export::nom_smt(onglet, &api.get_code(), format), absents)
+    } else {
+        (
+            export::nom_propose(onglet, &api.get_code(), format),
+            non_enregistres(onglet),
+        )
+    };
+    let journal = smt::choix_du_journal(f);
     api.set_export_en_cours(true);
     api.set_export_message("".into());
     let (faible, lecteur) = (f.as_weak(), lecteur.clone());
     std::thread::spawn(move || {
         let suite = catch_unwind(AssertUnwindSafe(|| {
-            let prepare = match export::lire(&lecteur, exercice, onglet) {
+            let prepare = match export::lire(&lecteur, exercice, onglet, journal) {
                 Ok(p) => p,
                 Err(message) => return Some(Err(message)),
             };
@@ -1032,6 +1100,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi: Sender<Ordre>) {
             cases: BTreeMap::new(),
         });
     });
+    smt::installer(f);
     let api = f.global::<EtatsApi>();
     api.on_afficher(|| {
         avec(|e, f| {

@@ -17,6 +17,7 @@ use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::Dossier;
 use crate::droits::Droit;
 use crate::ecritures::reprendre;
+use crate::ecritures::{Remplacante, remplacante};
 use crate::erreur::{Erreur, Resultat, refus};
 use crate::rapprochement::{JOURNAL_A_NOUVEAUX, MARQUE_REPORT};
 use crate::structure::{
@@ -49,6 +50,9 @@ pub enum Nature {
     ASolder,
     /// Vérification de la chaîne des écritures.
     Chaine,
+    /// Système minimal : écritures sans ventilation. Relevé par l'application,
+    /// jamais bloquant.
+    AVentiler,
 }
 
 /// Un point relevé avant clôture. Bloquant : la clôture sera refusée.
@@ -176,7 +180,7 @@ fn voisins<'a>(
     ))
 }
 
-fn clos(exercice: &Exercice) -> bool {
+pub(crate) fn clos(exercice: &Exercice) -> bool {
     exercice.periodes().iter().all(|p| p.close)
 }
 
@@ -201,7 +205,7 @@ pub(crate) fn controle_ouverture(
     let remede = if present.is_empty() {
         "reportez d'abord ses à-nouveaux."
     } else {
-        "corrigez en négatif les écritures saisies au journal AN, puis reportez ses à-nouveaux s'ils manquent."
+        "corrigez en négatif les écritures saisies au journal AN (et supprimez du brouillard leurs écritures exactes), puis reportez ses à-nouveaux s'ils manquent."
     };
     Ok(Some(bloque(
         Nature::Ouverture,
@@ -300,15 +304,22 @@ fn porteurs(
 /// Une affectation, proposée ou saisie à la main, attend déjà au brouillard :
 /// elle touche le 13 sans toucher aux classes 6 à 8.
 fn affectation_au_brouillard(conn: &Connection, exercice: &Exercice) -> Resultat<bool> {
+    let calendrier = calendrier(conn)?;
     let mut requete = conn.prepare("SELECT contenu FROM brouillon")?;
     let mut lignes = requete.query([])?;
     while let Some(r) = lignes.next()? {
         let Ok(b) = serde_json::from_str::<Brouillard>(&r.get::<_, String>(0)?) else {
             continue;
         };
-        let ailleurs = b
-            .date_valeur
-            .is_some_and(|d| d < exercice.debut() || d > exercice.fin());
+        // Daté d'un exercice déjà clos, il s'enregistrera dans celui-ci.
+        let ailleurs = b.date_valeur.is_some_and(|d| {
+            d > exercice.fin()
+                || (d < exercice.debut()
+                    && calendrier
+                        .exercices()
+                        .iter()
+                        .any(|x| x.contient(d) && !clos(x)))
+        });
         let gestion = b
             .lignes
             .iter()
@@ -345,9 +356,9 @@ fn controles_report(
             if !report.lignes.is_empty() && !hors_classe_9(deja).is_empty() {
                 // Un exercice déjà clos ne se reclôt pas : le report se refait seul.
                 let remede = if clos(exercice) {
-                    "ces écritures se corrigent en négatif (article 20), ce que le logiciel ne propose pas encore à l'écran : le report reste refusé."
+                    "corrigez-les en négatif (article 20) depuis leur fiche, supprimez du brouillard les écritures exactes, puis reportez les à-nouveaux."
                 } else {
-                    "corrigez-la en négatif puis clôturez, le report la remplace."
+                    "corrigez-la en négatif depuis sa fiche, supprimez du brouillard l'écriture exacte, puis clôturez, le report la remplace."
                 };
                 c.push(bloque(Nature::OuvertureDoublee, format!(
                     "L'exercice {} porte une ouverture au journal {JOURNAL_A_NOUVEAUX} que le report doublerait : {remede}",
@@ -857,7 +868,8 @@ impl Dossier {
                 ));
             };
             // Corrigée en négatif : plus rien à contre-passer. Une extourne
-            // elle-même corrigée se refait.
+            // elle-même corrigée se refait, sauf si une écriture exacte la
+            // remplace.
             let vivante = |e: &str| {
                 format!(
                     "NOT EXISTS (SELECT 1 FROM ecriture c JOIN ligne l ON l.ecriture = c.rang
@@ -892,6 +904,24 @@ impl Dossier {
             )?;
             if deja {
                 return Err(refus("Cette écriture est déjà extournée.", &[]));
+            }
+            let extournes = tx
+                .prepare("SELECT rang FROM ecriture WHERE exercice = ?1 AND origine = ?2")?
+                .query_map([suivant.code().as_str(), origine.as_str()], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<i64>>>()?;
+            for rang in extournes {
+                match remplacante(tx, rang)? {
+                    Remplacante::Aucune => {}
+                    Remplacante::Brouillard => {
+                        return Err(refus(
+                            "Son extourne a été corrigée et l'écriture exacte attend au brouillard : validez-la, ou supprimez-la pour extourner de nouveau.",
+                            &[],
+                        ));
+                    }
+                    Remplacante::Ecriture => {
+                        return Err(refus("Cette écriture est déjà extournée.", &[]));
+                    }
+                }
             }
             let inverse = valider(&[Brouillard {
                 journal: cible.journal.to_string(),

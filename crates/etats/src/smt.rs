@@ -77,6 +77,9 @@ pub struct LigneSmt {
 pub enum Rubrique {
     /// Lignes 2 ou 3 (recettes), 5 à 10 (dépenses).
     Ligne(u8),
+    /// Achats de matières et fournitures : ligne 5 du compte de résultat, colonne
+    /// propre à la note 4 (`Ligne(5)` saisie vaut achats de marchandises).
+    Matieres,
     /// Emprunt, exploitant, immobilisation : hors du compte de résultat.
     /// Montant positif pour une entrée, négatif pour une sortie.
     Hors,
@@ -249,13 +252,16 @@ fn mouvement<'a>(
             autres.push((&l.compte, signe(l.sens, l.montant)?.oppose()?));
         }
     }
-    // Sans trésorerie, ou un virement qui ne change rien à l'ensemble.
-    if total == Montant::ZERO {
+    // Sans trésorerie, ou un virement entre comptes de trésorerie. Un total nul
+    // avec des contreparties est une recette et une dépense compensées : elles ne
+    // s'effacent pas, elles se ventilent.
+    let tresorerie = e.lignes().iter().any(|l| table.tresorerie(&l.compte));
+    if total == Montant::ZERO && (!tresorerie || autres.is_empty()) {
         return Ok(None);
     }
     Ok(Some(Mouvement {
         total,
-        contreparties: (sens.len() == 1).then_some(autres),
+        contreparties: (sens.len() == 1 && total != Montant::ZERO).then_some(autres),
     }))
 }
 
@@ -279,33 +285,57 @@ fn correction(e: &EcritureValidee) -> bool {
 /// Le net des parts égale le mouvement. Une part de sens contraire n'est admise
 /// que sur la ligne de recettes ou de dépenses, et dans la limite des charges et
 /// produits (classes 6 et 7) que l'écriture porte de ce côté : frais, agios,
-/// escomptes. Jamais de recette ni de dépense inventée. Les montants d'une
-/// correction en négatif sont négatifs.
+/// escomptes, avec leur TVA (montants toutes taxes comprises). Jamais de recette
+/// ni de dépense inventée. Les montants d'une correction en négatif sont
+/// négatifs. Total nul (recette et dépense compensées) : voir [`compensee`].
 fn ventilation_valide(
+    table: &Table,
     parts: &[(Rubrique, Montant)],
     total: Montant,
     e: &EcritureValidee,
 ) -> Result<bool, ErreurEtat> {
     let correction = correction(e);
-    let contraire = |m: Montant| m.unites().signum() != total.unites().signum();
-    let mut frais = Montant::ZERO;
+    let nul = total == Montant::ZERO;
+    let contraire = |m: Montant| {
+        if nul {
+            m.unites() < 0
+        } else {
+            m.unites().signum() != total.unites().signum()
+        }
+    };
+    let (mut frais, mut taxes) = (Montant::ZERO, Montant::ZERO);
     for l in e.lignes() {
         let effet = signe(l.sens, l.montant)?.oppose()?;
-        if l.compte.as_str().starts_with(['6', '7']) && contraire(effet) {
+        if !contraire(effet) {
+            continue;
+        }
+        if l.compte.as_str().starts_with(['6', '7']) {
             frais = frais.moins(effet)?;
+        } else if table.prend("TVA", l.compte.as_str()) {
+            taxes = taxes.moins(effet)?;
         }
     }
+    if frais != Montant::ZERO {
+        frais = frais.plus(taxes)?;
+    }
     let (mut somme, mut contre) = (Montant::ZERO, Montant::ZERO);
+    let (mut entrees, mut sorties) = (0u64, 0u64);
     for (rubrique, montant) in parts {
         let effet = match rubrique {
             Rubrique::Ligne(2 | 3) | Rubrique::Hors => *montant,
-            Rubrique::Ligne(5..=10) => montant.oppose()?,
+            Rubrique::Ligne(5..=10) | Rubrique::Matieres => montant.oppose()?,
             Rubrique::Ligne(_) => return Ok(false),
         };
-        if matches!(rubrique, Rubrique::Ligne(_)) && (montant.unites() < 0) != correction {
+        if *rubrique != Rubrique::Hors && (montant.unites() < 0) != correction {
             return Ok(false);
         }
-        if contraire(effet) {
+        // Le côté (recette ou dépense) : une correction reste du même côté.
+        if (effet.unites() > 0) != correction {
+            entrees = entrees.saturating_add(effet.unites().unsigned_abs());
+        } else {
+            sorties = sorties.saturating_add(effet.unites().unsigned_abs());
+        }
+        if !nul && contraire(effet) {
             if *rubrique == Rubrique::Hors {
                 return Ok(false);
             }
@@ -313,7 +343,88 @@ fn ventilation_valide(
         }
         somme = somme.plus(effet)?;
     }
+    if nul {
+        let (entree, sortie) = compensee(table, e);
+        return Ok(!parts.is_empty() && somme == total && entrees <= entree && sorties <= sortie);
+    }
     Ok(somme == total && contre.unites().unsigned_abs() <= frais.unites().unsigned_abs())
+}
+
+/// Plafonds d'une écriture compensée, côté recettes puis dépenses : le plus petit
+/// de ce qui est passé par la trésorerie et de ce que les contreparties portent.
+fn compensee(table: &Table, e: &EcritureValidee) -> (u64, u64) {
+    let mut tresorerie = [0u64; 2];
+    let mut autres = [0u64; 2];
+    for l in e.lignes() {
+        let m = l.montant.unites().unsigned_abs();
+        let debit = l.sens == Sens::Debit;
+        let (cumul, entre) = if table.tresorerie(&l.compte) {
+            (&mut tresorerie, debit)
+        } else {
+            (&mut autres, !debit)
+        };
+        let cote = usize::from(!entre);
+        cumul[cote] = cumul[cote].saturating_add(m);
+    }
+    (tresorerie[0].min(autres[0]), tresorerie[1].min(autres[1]))
+}
+
+/// Ce que l'utilisateur a dit d'une écriture.
+enum Dit {
+    /// Sa ventilation, ou celle qu'elle corrige, en négatif.
+    Parts(Vec<(Rubrique, Montant)>),
+    /// Rien qui vaille : les comptes décident.
+    Rien,
+}
+
+fn dit(
+    table: &Table,
+    e: &EcritureValidee,
+    total: Montant,
+    ventilations: &Ventilations,
+) -> Result<Dit, ErreurEtat> {
+    if let Some(parts) = ventilations.get(&reference(e))
+        && ventilation_valide(table, parts, total, e)?
+    {
+        return Ok(Dit::Parts(parts.clone()));
+    }
+    // Une correction en négatif d'une écriture ventilée annule sa ventilation.
+    let mut cibles = e.lignes().iter().map(|l| l.corrige.as_ref());
+    let premiere = cibles.next().flatten();
+    if let Some(cible) = premiere
+        && cibles.all(|c| c == premiere)
+        && let Some(parts) = ventilations.get(cible)
+    {
+        let inverses = parts
+            .iter()
+            .map(|&(r, m)| Ok((r, m.oppose()?)))
+            .collect::<Result<Vec<_>, ErreurEtat>>()?;
+        if ventilation_valide(table, &inverses, total, e)? {
+            return Ok(Dit::Parts(inverses));
+        }
+    }
+    Ok(Dit::Rien)
+}
+
+/// Entrée (positive) ou sortie (négative) de trésorerie d'une écriture ; `None`
+/// sans mouvement d'ensemble (à-nouveaux, virement, écriture hors trésorerie) :
+/// rien à ventiler.
+pub fn mouvement_tresorerie(e: &EcritureValidee) -> Result<Option<Montant>, ErreurEtat> {
+    if e.donnees().journal.as_str() == A_NOUVEAUX {
+        return Ok(None);
+    }
+    Ok(mouvement(&Table::lire()?, e)?.map(|m| m.total))
+}
+
+/// La règle que [`calculer`] applique avant de retenir une ventilation saisie.
+pub fn ventilation_acceptee(
+    e: &EcritureValidee,
+    parts: &[(Rubrique, Montant)],
+) -> Result<bool, ErreurEtat> {
+    match mouvement_tresorerie(e)? {
+        Some(total) => ventilation_valide(&Table::lire()?, parts, total, e),
+        None => Ok(false),
+    }
 }
 
 /// Le côté des contreparties dit recette ou dépense : une correction en
@@ -387,9 +498,7 @@ fn colonnes_note_4(
     ventilations: &Ventilations,
 ) -> Result<Vec<(u8, Montant)>, ErreurEtat> {
     let note_4 = |n: &str| table.placer("NOTE 4", n, Montant::ZERO);
-    if let Some(parts) = ventilations.get(&reference(e))
-        && ventilation_valide(parts, m.total, e)?
-    {
+    if let Dit::Parts(parts) = dit(table, e, m.total, ventilations)? {
         // Les achats se partagent entre deux colonnes : celle des comptes.
         let achats: BTreeSet<u8> = e
             .lignes()
@@ -397,20 +506,22 @@ fn colonnes_note_4(
             .filter_map(|l| note_4(l.compte.as_str()))
             .filter(|c| matches!(c, 4 | 5))
             .collect();
+        // Les comptes de l'écriture priment ; sinon le champ choisi.
         let achats = match achats.first() {
-            Some(c) if achats.len() == 1 => *c,
-            _ => 9,
+            Some(5) if achats.len() == 1 => 5,
+            _ => 4,
         };
         let recette = (m.total > Montant::ZERO) != correction(e);
         return parts
-            .iter()
-            .map(|&(rubrique, montant)| {
+            .into_iter()
+            .map(|(rubrique, montant)| {
                 Ok(match rubrique {
                     Rubrique::Hors if recette => (HORS_RESULTAT_NOTE_4, montant),
                     Rubrique::Hors => (HORS_RESULTAT_NOTE_4, montant.oppose()?),
                     Rubrique::Ligne(2) => (1, montant),
                     Rubrique::Ligne(3) => (2, montant),
                     Rubrique::Ligne(5) => (achats, montant),
+                    Rubrique::Matieres => (5, montant),
                     Rubrique::Ligne(l @ 6..=8) => (l, montant),
                     Rubrique::Ligne(_) => (9, montant),
                 })
@@ -444,17 +555,18 @@ fn flux(
             continue;
         };
         let cible = reference(e);
-        if let Some(parts) = ventilations.get(&cible)
-            && ventilation_valide(parts, m.total, e)?
-        {
+        if let Dit::Parts(parts) = dit(table, e, m.total, ventilations)? {
             for (rubrique, montant) in parts {
-                match rubrique {
-                    Rubrique::Ligne(n) => {
-                        let case = f.saisies.entry(*n).or_default();
-                        *case = case.plus(*montant)?;
+                let n = match rubrique {
+                    Rubrique::Ligne(n) => n,
+                    Rubrique::Matieres => 5,
+                    Rubrique::Hors => {
+                        f.hors_saisi = f.hors_saisi.plus(montant)?;
+                        continue;
                     }
-                    Rubrique::Hors => f.hors_saisi = f.hors_saisi.plus(*montant)?,
-                }
+                };
+                let case = f.saisies.entry(n).or_default();
+                *case = case.plus(montant)?;
             }
             continue;
         }
@@ -469,9 +581,15 @@ fn flux(
         let places = places(table, &contreparties, recette);
         let mut a_preciser = false;
         for (compte, rubrique, _, montant) in places {
-            match rubrique {
-                Rubrique::Hors => ajouter(&mut f.hors, compte, montant)?,
-                Rubrique::Ligne(ligne) => {
+            // Les comptes ne désignent jamais `Matieres` : c'est un champ saisi.
+            let ligne = match rubrique {
+                Rubrique::Hors => None,
+                Rubrique::Ligne(ligne) => Some(ligne),
+                Rubrique::Matieres => Some(5),
+            };
+            match ligne {
+                None => ajouter(&mut f.hors, compte, montant)?,
+                Some(ligne) => {
                     a_preciser |= table.prend("A PRECISER", compte.as_str());
                     let montant = if recette { montant } else { montant.oppose()? };
                     ajouter(f.rubriques.entry(ligne).or_default(), compte, montant)?;
@@ -750,8 +868,97 @@ pub struct LigneJournal {
     pub recette: Montant,
     pub depense: Montant,
     pub solde: Montant,
-    /// (colonne, montant) ; vide si l'écriture ne se ventile pas seule.
+    /// (colonne, montant) de ce journal.
     pub ventilation: Vec<(u8, Montant)>,
+    pub etat: EtatVentilation,
+}
+
+/// Pourquoi les colonnes d'une ligne du journal sont, ou non, remplies.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum EtatVentilation {
+    /// Les colonnes disent tout (rien pour un virement).
+    #[default]
+    Donnee,
+    AVentiler,
+    /// La ventilation de l'écriture est au journal de ce compte.
+    Ailleurs(NumeroCompte),
+    /// Plusieurs comptes de trésorerie et aucun partage sûr entre leurs journaux.
+    NonRepartie,
+}
+
+/// Part d'une écriture qui revient au journal de `compte`, sans rien inventer
+/// (choix du logiciel) : un seul compte mouvementé dans le sens du total prend
+/// tout ; plusieurs dans le même sens et une seule colonne, chacun son montant ;
+/// total nul avec une entrée et une sortie de même montant que les colonnes, les
+/// recettes à l'une et les dépenses à l'autre.
+fn part_du_compte(
+    table: &Table,
+    e: &EcritureValidee,
+    compte: &NumeroCompte,
+    total: Montant,
+    colonnes: BTreeMap<u8, Montant>,
+) -> Result<(BTreeMap<u8, Montant>, EtatVentilation), ErreurEtat> {
+    let mut nets = Soldes::new();
+    for l in e.lignes().iter().filter(|l| table.tresorerie(&l.compte)) {
+        ajouter(&mut nets, &l.compte, signe(l.sens, l.montant)?)?;
+    }
+    if nets.len() < 2 {
+        return Ok((colonnes, EtatVentilation::Donnee));
+    }
+    let comptes = |positifs: bool| -> Vec<(&NumeroCompte, Montant)> {
+        nets.iter()
+            .filter(|(_, m)| **m != Montant::ZERO && (m.unites() > 0) == positifs)
+            .map(|(c, m)| (c, *m))
+            .collect()
+    };
+    let non_repartie = || Ok((BTreeMap::new(), EtatVentilation::NonRepartie));
+    if total != Montant::ZERO {
+        let meme = comptes(total.unites() > 0);
+        let autres = comptes(total.unites() < 0);
+        if let [(seul, _)] = meme.as_slice() {
+            return Ok(if *seul == compte {
+                (colonnes, EtatVentilation::Donnee)
+            } else {
+                (BTreeMap::new(), EtatVentilation::Ailleurs((*seul).clone()))
+            });
+        }
+        if autres.is_empty()
+            && colonnes.len() == 1
+            && let Some((&colonne, &m)) = colonnes.first_key_value()
+            && m.unites().unsigned_abs() == total.unites().unsigned_abs()
+        {
+            let net = nets.get(compte).copied().unwrap_or_default().unites();
+            let part = Montant::new(m.unites().signum() * net.abs());
+            return Ok((BTreeMap::from([(colonne, part)]), EtatVentilation::Donnee));
+        }
+        return non_repartie();
+    }
+    let (entrants, sortants) = (comptes(true), comptes(false));
+    let ([(entrant, entree)], [(sortant, sortie)]) = (entrants.as_slice(), sortants.as_slice())
+    else {
+        return non_repartie();
+    };
+    // Colonnes 1 et 2 : les recettes ; la colonne hors résultat, selon son signe.
+    let recette = |c: u8, m: Montant| c <= 2 || (c == HORS_RESULTAT_NOTE_4 && m.unites() > 0);
+    let (recettes, depenses): (BTreeMap<_, _>, BTreeMap<_, _>) =
+        colonnes.into_iter().partition(|&(c, m)| recette(c, m));
+    let somme = |v: &BTreeMap<u8, Montant>| {
+        v.values()
+            .map(|m| m.unites().unsigned_abs())
+            .fold(0, u64::saturating_add)
+    };
+    if somme(&recettes) != entree.unites().unsigned_abs()
+        || somme(&depenses) != sortie.unites().unsigned_abs()
+    {
+        return non_repartie();
+    }
+    Ok(if *entrant == compte {
+        (recettes, EtatVentilation::Donnee)
+    } else if *sortant == compte {
+        (depenses, EtatVentilation::Donnee)
+    } else {
+        non_repartie()?
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -759,6 +966,10 @@ pub struct JournalSmt {
     pub report: Montant,
     pub lignes: Vec<LigneJournal>,
     pub solde_a_reporter: Montant,
+}
+
+fn d_ouverture(e: &EcritureValidee) -> bool {
+    e.donnees().journal.as_str() == A_NOUVEAUX
 }
 
 /// Journal de trésorerie d'un compte (« un journal par banque et un journal
@@ -811,14 +1022,17 @@ pub fn journal_tresorerie(
     for (e, recette, depense, net) in choisies {
         solde = solde.plus(net)?;
         let mut ventilation: BTreeMap<u8, Montant> = BTreeMap::new();
-        let seul = e
-            .lignes()
-            .iter()
-            .all(|l| l.compte == *compte || !table.tresorerie(&l.compte));
-        if seul && let Some(m) = mouvement(&table, e)? {
+        let mut etat = EtatVentilation::Donnee;
+        if d_ouverture(e) {
+        } else if let Some(m) = mouvement(&table, e)? {
             for (colonne, montant) in colonnes_note_4(&table, e, &m, ventilations)? {
                 let case = ventilation.entry(colonne).or_default();
                 *case = case.plus(montant)?;
+            }
+            if ventilation.is_empty() {
+                etat = EtatVentilation::AVentiler;
+            } else {
+                (ventilation, etat) = part_du_compte(&table, e, compte, m.total, ventilation)?;
             }
         }
         j.lignes.push(LigneJournal {
@@ -830,6 +1044,7 @@ pub fn journal_tresorerie(
             depense,
             solde,
             ventilation: ventilation.into_iter().collect(),
+            etat,
         });
     }
     j.solde_a_reporter = solde;

@@ -11,6 +11,7 @@ import { BlocRestauration, ReglageChemin } from "restauration.slint";
 import { PageCodesJournaux } from "saisie.slint";
 import { EtatsApi } from "etats.slint";
 import { PageAudit } from "audit.slint";
+import { SmtApi } from "etats-smt.slint";
 import { Pied } from "navigation.slint";
 
 export enum Rubrique {
@@ -372,6 +373,7 @@ component PageEntreprise inherits CorpsReglage {
 
     init => {
         SessionApi.retour = "";
+        SmtApi.lire-individuelle();
     }
 
     titre: @tr("Entreprise");
@@ -429,6 +431,20 @@ component PageEntreprise inherits CorpsReglage {
     }
 
     Retour { }
+
+    if SessionApi.peut-parametrer: Groupe {
+        titre: @tr("Résultat de l'exercice");
+        note: SmtApi.individuelle-erreur;
+
+        ReglageBascule {
+            titre: @tr("Entreprise individuelle");
+            note: @tr("Proposer de virer le résultat au compte 103, capital personnel. Rien n'est écrit sans validation.");
+            checked: SmtApi.individuelle;
+            toggled => {
+                SmtApi.regler-individuelle(self.checked);
+            }
+        }
+    }
 
     Groupe {
         titre: @tr("Dossier");

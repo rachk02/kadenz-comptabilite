@@ -797,6 +797,7 @@ fn oublier(f: &FenetrePrincipale) {
     crate::lettrage::vider(f);
     crate::banque::vider(f);
     f.global::<crate::TiersApi>().invoke_oublier();
+    f.global::<crate::PlanApi>().invoke_oublier();
     let pied = f.global::<Pied>();
     pied.set_utilisateur("".into());
     pied.set_etat_donnees("".into());
@@ -1055,7 +1056,9 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
                 return;
             }
             // Restaurer remplace le dossier : une fiche saisie le retient aussi.
-            if matches!(ordre, Ordre::Restaurer) && crate::tiers::retenir(&f) {
+            if matches!(ordre, Ordre::Restaurer)
+                && (crate::tiers::retenir(&f) || crate::plan_comptes::retenir(&f))
+            {
                 return;
             }
             // En quittant le dossier, une pièce commencée reste au brouillard ;
@@ -1064,7 +1067,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, racine: PathBuf) -> Fil {
                 ordre,
                 Ordre::Deconnecter | Ordre::Lister | Ordre::Choisir(_) | Ordre::Apercu(..)
             ) {
-                if crate::tiers::retenir(&f) {
+                if crate::tiers::retenir(&f) || crate::plan_comptes::retenir(&f) {
                     return;
                 }
                 match crate::saisie::garder(&f) {

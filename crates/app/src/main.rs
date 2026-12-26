@@ -17,6 +17,7 @@ mod import_kadenz;
 mod instance;
 mod lettrage;
 mod livres;
+mod plan_comptes;
 mod produit;
 mod saisie;
 mod session;
@@ -88,6 +89,7 @@ fn main() -> Result<(), slint::PlatformError> {
         tableau_de_bord::installer(&fenetre, fil.envoi());
         tiers::installer(&fenetre, fil.envoi());
         audit::installer(&fenetre, fil.envoi());
+        plan_comptes::installer(&fenetre, fil.envoi());
         // Une ligne illisible retient la fermeture et dit pourquoi.
         let faible = fenetre.as_weak();
         fenetre.window().on_close_requested(move || {
@@ -98,6 +100,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
             if faible.upgrade().is_some_and(|f| import_kadenz::retenir(&f)) {
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            if faible.upgrade().is_some_and(|f| plan_comptes::retenir(&f)) {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
             if faible.upgrade().is_some_and(|f| tiers::retenir(&f)) {

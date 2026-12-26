@@ -121,6 +121,10 @@ impl Selection {
         Some(Selection { sens, elements })
     }
 
+    pub fn selon_le_sens(&self) -> bool {
+        self.sens.is_some()
+    }
+
     pub fn est_vide(&self) -> bool {
         self.elements.is_empty()
     }

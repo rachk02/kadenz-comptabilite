@@ -1,0 +1,352 @@
+// Plan de comptes : arbre par classe, recherche, fiche du compte à droite (volet
+// des Tiers), ajout d'un sous-compte, sommeil et réveil. L'état est dans
+// PlanApi : un ajout commencé se retrouve au retour sur la page.
+import { ListView } from "std-widgets.slint";
+import { Affichage, Bouton, Champ, ChampLigne, Confirmation, FicheLaterale, Section, Theme, Titre } from "composants.slint";
+import { Libelle } from "lettrage.slint";
+import { Page, Pages } from "navigation.slint";
+
+export struct LigneCompteUi {
+    numero: string,
+    libelle: string,
+    // Niveau dans l'arbre : 0 pour une classe.
+    retrait: int,
+    classe: bool,
+    depliable: bool,
+    ouverte: bool,
+    sommeil: bool,
+    ajoute: bool,
+    choisie: bool,
+}
+
+export global PlanApi {
+    in-out property <string> recherche;
+    in property <[LigneCompteUi]> lignes;
+    in property <bool> lu;
+    in property <bool> peut-parametrer;
+    in property <bool> occupe;
+    in property <string> message;
+    in property <bool> erreur;
+
+    // La fiche : un compte choisi, ou un sous-compte en cours de saisie.
+    in property <bool> ouverte;
+    in property <bool> nouveau;
+    in property <string> numero;
+    in property <string> libelle;
+    in property <string> origine;
+    in property <bool> sommeil;
+    in property <bool> officiel;
+    in-out property <string> nouveau-numero;
+    in-out property <string> nouveau-libelle;
+    // La saisie diffère de ce qui était proposé.
+    in-out property <bool> modifiee;
+    // Ctrl+F et Ctrl+N : chaque demande est servie par la page.
+    in-out property <int> demande-recherche;
+    in-out property <int> demande-nouveau;
+
+    callback ouvrir();
+    callback filtrer();
+    // Clic sur une ligne : la choisit, et déplie ou replie une branche.
+    callback choisir(int);
+    // Clavier : -1 ou 1 déplace le choix, -2 replie, 2 déplie.
+    callback deplacer(int);
+    callback creer();
+    callback fermer();
+    callback enregistrer();
+    callback basculer-sommeil();
+    callback supprimer();
+    // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
+    callback oublier();
+}
+
+export component PagePlanComptes inherits Rectangle {
+    // Geste en attente d'une réponse : -1 aucun, 0 nouveau, 1 fermer,
+    // 2 choisir la ligne `rang`, 3 sommeil, 4 suppression.
+    property <int> demande: -1;
+    property <int> rang;
+    property <int> reponses: Confirmation.reponses;
+    property <int> demande-recherche: PlanApi.demande-recherche;
+    property <int> demande-nouveau: PlanApi.demande-nouveau;
+
+    changed reponses => {
+        if (root.demande >= 0 && Confirmation.accepte) {
+            if (root.demande < 3) {
+                PlanApi.modifiee = false;
+            }
+            root.faire(root.demande);
+        }
+        root.demande = -1;
+    }
+    // La saisie fermée, le clavier revient à la liste.
+    property <bool> saisie-ouverte: PlanApi.nouveau;
+    changed saisie-ouverte => {
+        if (!self.saisie-ouverte) {
+            clavier.focus();
+        }
+    }
+    changed demande-recherche => {
+        champ-recherche.focus();
+        champ-recherche.select-all();
+    }
+    changed demande-nouveau => {
+        if (PlanApi.peut-parametrer && !PlanApi.occupe && !PlanApi.nouveau) {
+            root.quitter(0);
+        }
+    }
+
+    function faire(geste: int) {
+        if (geste == 0) { PlanApi.creer(); }
+        if (geste == 1) { PlanApi.fermer(); }
+        if (geste == 2) { PlanApi.choisir(root.rang); }
+        if (geste == 3) { PlanApi.basculer-sommeil(); }
+        if (geste == 4) { PlanApi.supprimer(); }
+    }
+
+    // Un sous-compte commencé ne se perd pas sans le dire.
+    function quitter(geste: int) {
+        if (PlanApi.modifiee) {
+            root.demande = geste;
+            Confirmation.demander(@tr("Abandonner le sous-compte en cours de saisie ?"), @tr("Abandonner"), true);
+        } else {
+            root.faire(geste);
+        }
+    }
+
+    function confirmer-sommeil() {
+        if (PlanApi.sommeil) {
+            PlanApi.basculer-sommeil();
+        } else {
+            root.demande = 3;
+            Confirmation.demander(
+                @tr("Mettre en sommeil le compte {} ? Il ne sera plus proposé à la saisie ; il reste dans les livres et les états. Un solde à reporter bloquera la clôture de l'exercice.", PlanApi.numero),
+                @tr("Mettre en sommeil"), false);
+        }
+    }
+
+    init => {
+        PlanApi.ouvrir();
+    }
+
+    HorizontalLayout {
+        padding: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Titre {
+                    horizontal-stretch: 1;
+                    text: Pages.libelle(Page.plan-comptes);
+                }
+                Bouton {
+                    primary: !PlanApi.nouveau;
+                    text: @tr("Nouveau sous-compte");
+                    enabled: PlanApi.peut-parametrer && !PlanApi.occupe && !PlanApi.nouveau;
+                    clicked => { root.quitter(0); }
+                }
+            }
+            champ-recherche := ChampLigne {
+                placeholder-text: @tr("Rechercher : numéro ou libellé");
+                text <=> PlanApi.recherche;
+                edited => { PlanApi.filtrer(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape && PlanApi.recherche != "") {
+                        PlanApi.recherche = "";
+                        PlanApi.filtrer();
+                        return accept;
+                    }
+                    if (e.text == Key.DownArrow) {
+                        clavier.focus();
+                        PlanApi.deplacer(1);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            if PlanApi.lu && !PlanApi.peut-parametrer: Libelle {
+                text: @tr("Lecture seule : votre rôle ne permet pas de modifier le plan.");
+                wrap: word-wrap;
+            }
+            if !PlanApi.ouverte && PlanApi.message != "": Text {
+                text: PlanApi.message;
+                color: PlanApi.erreur ? Theme.erreur : Theme.texte;
+                horizontal-alignment: Theme.debut;
+                wrap: word-wrap;
+            }
+            if PlanApi.lignes.length == 0: Libelle {
+                text: !PlanApi.lu ? @tr("Lecture du plan...") : @tr("Aucun compte ne correspond.");
+            }
+            clavier := FocusScope {
+                vertical-stretch: 1;
+                key-pressed(e) => {
+                    if (e.text == Key.UpArrow) { PlanApi.deplacer(-1); return accept; }
+                    if (e.text == Key.DownArrow) { PlanApi.deplacer(1); return accept; }
+                    if (e.text == Key.LeftArrow) { PlanApi.deplacer(-2); return accept; }
+                    if (e.text == Key.RightArrow) { PlanApi.deplacer(2); return accept; }
+                    if (e.text == Key.Escape && PlanApi.ouverte) { root.quitter(1); return accept; }
+                    return reject;
+                }
+                liste := ListView {
+                    for l[i] in PlanApi.lignes: Rectangle {
+                        property <bool> choisie: l.choisie;
+                        height: max(34px, contenu.preferred-height);
+                        background: l.choisie ? Theme.accent-survol : zone.has-hover ? Theme.doux : transparent;
+                        changed choisie => {
+                            if (self.choisie) {
+                                if (self.y < -liste.content-y) {
+                                    liste.content-y = -self.y;
+                                } else if (self.y + self.height > liste.visible-height - liste.content-y) {
+                                    liste.content-y = liste.visible-height - self.y - self.height;
+                                }
+                            }
+                        }
+                        zone := TouchArea {
+                            clicked => {
+                                clavier.focus();
+                                root.rang = i;
+                                root.quitter(2);
+                            }
+                        }
+                        contenu := HorizontalLayout {
+                            padding: 6px;
+                            padding-left: 6px + l.retrait * 14px;
+                            spacing: 8px;
+                            Rectangle {
+                                width: 14px;
+                                if l.depliable: Image {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("icones/actions/bas.svg");
+                                    colorize: Theme.texte-secondaire;
+                                    // Le chevron tourne quand la branche se déplie.
+                                    rotation-angle: l.ouverte ? 0deg : -90deg;
+                                    animate rotation-angle { duration: Affichage.duree; easing: ease-out; }
+                                }
+                            }
+                            Text {
+                                text: l.numero;
+                                min-width: 44px;
+                                font-weight: l.classe ? 600 : 400;
+                                color: l.sommeil ? Theme.texte-secondaire : Theme.texte;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: l.libelle;
+                                font-weight: l.classe ? 600 : 400;
+                                color: l.sommeil ? Theme.texte-secondaire : Theme.texte;
+                                horizontal-alignment: Theme.debut;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            if l.sommeil || l.ajoute: Libelle {
+                                text: l.sommeil ? @tr("En sommeil") : @tr("Ajouté");
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FicheLaterale {
+            ouverte: PlanApi.ouverte;
+            largeur: min(380px, root.width * 0.44);
+            titre: PlanApi.nouveau ? @tr("Nouveau sous-compte") : @tr("Compte {}", PlanApi.numero);
+            fermer => { root.quitter(1); }
+
+            // Tout tient en haut du volet : un message ne creuse pas de vide.
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+
+                if PlanApi.message != "": Text {
+                    text: PlanApi.message;
+                    color: PlanApi.erreur ? Theme.erreur : Theme.texte;
+                    horizontal-alignment: Theme.debut;
+                    wrap: word-wrap;
+                }
+
+                if !PlanApi.nouveau: VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Section {
+                        text: PlanApi.libelle;
+                        wrap: word-wrap;
+                        horizontal-alignment: Theme.debut;
+                    }
+                    Libelle { text: PlanApi.origine; wrap: word-wrap; }
+                    Text {
+                        text: PlanApi.sommeil ? @tr("En sommeil : plus proposé à la saisie.") : @tr("Actif.");
+                        horizontal-alignment: Theme.debut;
+                        wrap: word-wrap;
+                    }
+                    if PlanApi.peut-parametrer: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Bouton {
+                            text: PlanApi.sommeil ? @tr("Réveiller") : @tr("Mettre en sommeil");
+                            enabled: !PlanApi.occupe;
+                            clicked => { root.confirmer-sommeil(); }
+                        }
+                        Bouton {
+                            danger: true;
+                            text: @tr("Supprimer");
+                            enabled: !PlanApi.occupe && !PlanApi.officiel;
+                            clicked => {
+                                root.demande = 4;
+                                Confirmation.demander(@tr("Supprimer le sous-compte {} ? Un compte qui a des écritures ne se supprime pas.", PlanApi.numero), @tr("Supprimer"), true);
+                            }
+                        }
+                    }
+                    if PlanApi.peut-parametrer && PlanApi.officiel: Libelle {
+                        text: @tr("Un compte du plan officiel ne se supprime pas : il peut être mis en sommeil.");
+                        wrap: word-wrap;
+                    }
+                }
+
+                if PlanApi.nouveau: VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Libelle {
+                        text: @tr("Le numéro prolonge celui d'un compte existant qui n'a pas d'écriture.");
+                        wrap: word-wrap;
+                    }
+                    Champ {
+                        libelle: @tr("Numéro");
+                        valeur <=> PlanApi.nouveau-numero;
+                        modifie => { PlanApi.modifiee = true; }
+                        valide => { PlanApi.enregistrer(); }
+                        init => { self.completer(); }
+                    }
+                    Champ {
+                        libelle: @tr("Libellé");
+                        valeur <=> PlanApi.nouveau-libelle;
+                        modifie => { PlanApi.modifiee = true; }
+                        valide => { PlanApi.enregistrer(); }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Bouton {
+                            primary: true;
+                            text: @tr("Enregistrer");
+                            enabled: !PlanApi.occupe;
+                            clicked => { PlanApi.enregistrer(); }
+                        }
+                        Bouton {
+                            text: @tr("Annuler");
+                            clicked => { root.quitter(1); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

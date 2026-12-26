@@ -339,6 +339,10 @@ export component ChampLigne inherits Rectangle {
         saisie.select-all();
     }
 
+    public function aller-a-la-fin() {
+        saisie.set-selection-offsets(2147483647, 2147483647);
+    }
+
     public function copy() {
         saisie.copy();
     }
@@ -495,6 +499,12 @@ export component Champ inherits VerticalLayout {
     // Donne le clavier au champ (premier champ d'un écran).
     public function saisir() {
         saisie.focus();
+    }
+
+    // Même chose, curseur après la valeur déjà proposée.
+    public function completer() {
+        saisie.focus();
+        saisie.aller-a-la-fin();
     }
 
     spacing: 4px;

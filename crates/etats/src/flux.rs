@@ -65,11 +65,14 @@ impl Flux {
 }
 
 /// Variation d'une ligne : (postes du bilan, comptes exclus, signe).
-/// Variation d'une ligne : (postes du bilan, comptes exclus, signe).
 /// Les exclusions sont les créances et dettes d'investissement et de
 /// financement (note (1), p. 991) : cessions et acquisitions d'immobilisations,
 /// fonds de dotation et subventions à recevoir, apporteurs, dividendes, titres
-/// non libérés. Le 4582 ne dit pas s'il s'agit d'une subvention
+/// non libérés. Les comptes transitoires 4751 (FD) et 4752 (FE) sont exclus
+/// par le Guide d'application, p. 335 : leur reprise en résultat laisse un écart
+/// sur ZH si le produit ou la charge entre dans la CAFG. 404 et 414 sont exclus
+/// des deux côtés, un solde inversé pouvant les porter en BH ou en DI (note (1),
+/// scan p. 1012). Le 4582 ne dit pas s'il s'agit d'une subvention
 /// d'investissement : exclu et signalé.
 const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
     ("FB", &["BA"], &["485"], true),
@@ -77,13 +80,17 @@ const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
     (
         "FD",
         &["BH", "BI", "BJ"],
-        &["414", "4493", "4494", "4581", "4582", "461", "467"],
+        &[
+            "404", "414", "4493", "4494", "4581", "4582", "461", "467", "4751",
+        ],
         true,
     ),
     (
         "FE",
         &["DH", "DI", "DJ", "DK", "DM", "DN"],
-        &["404", "461", "465", "467", "4726", "481", "482"],
+        &[
+            "404", "414", "461", "465", "467", "4726", "4752", "481", "482",
+        ],
         false,
     ),
 ];
@@ -91,7 +98,7 @@ const VARIATIONS: [(&str, &[&str], &[&str], bool); 4] = [
 /// Comptes d'un autre poste ajoutés à une ligne (p. 991) : (ligne, poste,
 /// compte, à l'actif). Intérêts courus, puis écarts de conversion
 /// d'exploitation, qui neutralisent la réévaluation des créances et des dettes.
-const AJOUTS: [(&str, &str, &str, bool); 9] = [
+const AJOUTS: [(&str, &str, &str, bool); 8] = [
     ("FD", "AS", "276", true),
     ("FE", "DA", "166", false),
     ("FE", "DB", "176", false),
@@ -100,13 +107,15 @@ const AJOUTS: [(&str, &str, &str, bool); 9] = [
     ("FD", "DV", "4791", false),
     ("FE", "BU", "4783", true),
     ("FE", "DV", "4793", false),
-    ("FE", "DV", "4794", false),
 ];
 
-/// Le plan imprime deux fois « dettes d'exploitation » (4793, 4794) ; les 4786,
+/// Le 4794 est une diminution de dettes financières (scan p. 403 ; le plan, p. 246,
+/// imprime à tort « d'exploitation ») : ni ajouté à FE ni demandé. Les 4786,
 /// 4788, 4797 et 4798 ne sont rattachés à aucune activité par la source.
 fn a_trancher(compte: &NumeroCompte) -> bool {
-    let nets = ["4781", "4782", "4783", "4784", "4791", "4792", "4793"];
+    let nets = [
+        "4781", "4782", "4783", "4784", "4791", "4792", "4793", "4794",
+    ];
     commence(compte, &["4582"]) || (commence(compte, &["478", "479"]) && !commence(compte, &nets))
 }
 
@@ -143,7 +152,8 @@ fn ajouter(
 }
 
 /// Capacité d'autofinancement globale : EBE, moins les cessions courantes (654,
-/// 754), plus produits et moins charges encaissables restants.
+/// 754), plus produits et moins charges encaissables restants (scan p. 1010). Les
+/// charges HAO (83) en sont, d'après le Guide d'application, p. 334.
 fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
     let mut parts = BTreeMap::new();
     let mut statut = Statut::Deduit;
@@ -157,8 +167,9 @@ fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
         ("RM", &[]),
         ("RQ", &[]),
         ("RS", &[]),
-        // Dotations HAO à court terme, traitées comme les reprises 849.
-        ("RP", &[]),
+        // Charges HAO, sans les dotations 85. Les 839, à court terme, restent,
+        // comme les reprises 849.
+        ("RP", &["85"]),
     ] {
         let poste = resultat
             .poste(reference)
@@ -168,7 +179,6 @@ fn cafg(resultat: &Etat) -> Result<Case, ErreurEtat> {
             .composants
             .iter()
             .filter(|c| !commence(&c.compte, exclus))
-            .filter(|c| reference != "RP" || commence(&c.compte, &["839"]))
         {
             ajouter(&mut parts, &c.compte, c.montant)?;
         }
@@ -364,22 +374,6 @@ impl Tables {
         }
         let mut anomalies = bilan.anomalies.clone();
         anomalies.extend(resultat.anomalies.iter().cloned());
-        // La formule imprimée (p. 989 et 1043) ne cite pas les charges HAO :
-        // un solde au 83 est signalé, à confirmer par le comptable.
-        for (compte, solde) in e.soldes {
-            if commence(compte, &["83"]) && !commence(compte, &["839"]) && *solde != Montant::ZERO {
-                anomalies.push(Anomalie {
-                    compte: compte.clone(),
-                    solde: *solde,
-                    solde_precedent: e
-                        .precedents
-                        .and_then(|p| p.get(compte))
-                        .copied()
-                        .unwrap_or_default(),
-                    raison: Raison::HorsFormule,
-                });
-            }
-        }
         for (compte, solde, avant) in crate::comptes(e.soldes, e.precedents) {
             if a_trancher(compte) && !self.exploitation.contains_key(compte.as_str()) {
                 anomalies.push(Anomalie {

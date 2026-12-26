@@ -308,6 +308,27 @@ fn extourne_apres_cloture_une_seule_fois() {
     assert_eq!(inverse.lignes()[0].sens, Sens::Credit);
     assert_eq!(inverse.lignes()[0].montant.unites(), 300);
     assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    // Extourne corrigée : son écriture exacte, en attente puis validée, tient
+    // sa place. Supprimée, l'extourne se refait.
+    let corriger = |e: &mut Essai, c: &RefEcriture| {
+        let plan = e.dossier.plan_de_correction(&e.admin, c).unwrap().unwrap();
+        e.dossier.corriger_et_reprendre(&e.admin, c, &plan).unwrap()
+    };
+    let reprise = corriger(&mut e, &inverse.reference());
+    let refus = extourner(&mut e).unwrap_err().to_string();
+    assert!(refus.contains("attend au brouillard"), "{refus}");
+    let (_, exacte) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let exacte = exacte.unwrap().reference();
+    assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    let reprise = corriger(&mut e, &exacte);
+    e.dossier
+        .supprimer_brouillon(&e.admin, reprise.brouillon)
+        .unwrap();
+    extourner(&mut e).unwrap();
     e.verifier();
 }
 
@@ -974,6 +995,71 @@ fn relecture_la_connexion_ne_masque_pas_l_ecart_d_horloge() {
         e.dossier.ecart_horloge(&admin, aujourd).unwrap().is_some(),
         "après la seule connexion, l'écart n'est plus signalé"
     );
+}
+
+/// « Corriger » est refusé sur un exercice clos et sur les à-nouveaux reportés
+/// par la clôture (article 20 : ajustement du report à nouveau).
+#[test]
+fn corriger_refuse_exercice_clos_et_a_nouveaux_reportes() {
+    let mut e = avec_exercices(2028);
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("AN"), "À-nouveaux")
+        .unwrap();
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    let vente_2027 = passer(&mut e, le(2027, 3, 1), &client, &vente, 800).reference();
+    clore_les_mois(&mut e);
+    let report = cloturer(&mut e, 2027)
+        .unwrap()
+        .a_nouveaux
+        .unwrap()
+        .reference();
+    for (cible, attendu) in [
+        (vente_2027, "exercice en cours"),
+        (report, "report à nouveau"),
+    ] {
+        let plan = e.dossier.plan_de_correction(&e.admin, &cible).unwrap();
+        let plan = plan.unwrap();
+        let raison = plan.refus.clone().unwrap();
+        assert!(raison.contains(attendu), "{raison}");
+        let avant = e.verifier();
+        assert!(
+            e.dossier
+                .corriger_et_reprendre(&e.admin, &cible, &plan)
+                .is_err()
+        );
+        assert_eq!(e.verifier(), avant);
+    }
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 0);
+}
+
+/// Relecture SMT 1 : un brouillard d'affectation daté du 31/12 de
+/// l'exercice clos n'est pas vu, la proposition double l'affectation.
+#[test]
+fn relecture_affectation_datee_dans_l_exercice_clos_pas_doublee() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let mut main = proposee(&e, 2028).unwrap();
+    main.date_valeur = Some(le(2027, 12, 31));
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &main)
+        .unwrap();
+    let seconde = proposee(&e, 2028);
+    if let Some(b) = &seconde {
+        let autre = e.dossier.enregistrer_brouillon(&e.admin, None, b).unwrap();
+        e.dossier
+            .valider_brouillons(&e.admin, &[id, autre], &Suivi::default())
+            .unwrap();
+        println!(
+            "soldes 2028 après validation : {:?}",
+            soldes(&e, 2028, None)
+        );
+    }
+    assert!(seconde.is_none(), "affectation proposée une seconde fois");
 }
 
 /// Une ligne du journal d'audit datée de `ecart` jours autour du jour réel.

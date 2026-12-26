@@ -9,7 +9,7 @@ use std::sync::mpsc::Sender;
 use compta_domaine::balance_agee::LigneAgee;
 use compta_domaine::lettrage::{IdLigne, Propositions, solde_exact};
 use compta_domaine::{Montant, NumeroCompte};
-use compta_stockage::{Dossier, Droit, Resultat, SoldeTiers, Utilisateur};
+use compta_stockage::{Compte, Dossier, Droit, Resultat, SoldeTiers, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::saisie::{chercher, date, ecrire_date, ecrire_montant, emballer, etiquette};
@@ -38,22 +38,34 @@ pub(crate) struct Referentiel {
     pub monnaie: String,
 }
 
+/// Les comptes de détail des préfixes. Au lettrage et à la banque, un compte en
+/// sommeil reste proposé, marqué : ses lignes ouvertes restent à traiter.
+fn proposer(tous: Vec<Compte>, prefixes: &[&str], avec_sommeil: bool) -> Vec<(String, String)> {
+    tous.into_iter()
+        .filter(|c| c.detail && (avec_sommeil || !c.ferme))
+        .filter(|c| prefixes.iter().any(|p| c.numero.as_str().starts_with(p)))
+        .map(|c| {
+            let mut libelle = c.libelle;
+            if c.ferme {
+                libelle.push_str(" (en sommeil)");
+            }
+            (c.numero.as_str().to_string(), libelle)
+        })
+        .collect()
+}
+
 pub(crate) fn referentiel(
     d: &mut Dossier,
     u: &Utilisateur,
     prefixes: &[&str],
+    avec_sommeil: bool,
 ) -> Resultat<Referentiel> {
     let tous = d.comptes(u)?;
     let intitules = tous
         .iter()
         .map(|c| (c.numero.as_str().to_string(), c.libelle.clone()))
         .collect();
-    let proposes = tous
-        .into_iter()
-        .filter(|c| c.detail && !c.ferme)
-        .filter(|c| prefixes.iter().any(|p| c.numero.as_str().starts_with(p)))
-        .map(|c| (c.numero.as_str().to_string(), c.libelle))
-        .collect();
+    let proposes = proposer(tous, prefixes, avec_sommeil);
     Ok(Referentiel {
         comptes: (proposes, intitules),
         peut_saisir: u.role.autorise(Droit::Saisir),
@@ -488,7 +500,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     let tour = etat(|e| e.tour);
     travailler(
         envoi(),
-        |d, u| referentiel(d, u, &["40", "41"]),
+        |d, u| referentiel(d, u, &["40", "41"], true),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
@@ -651,6 +663,24 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_compte_en_sommeil_reste_au_lettrage_et_non_au_rattachement() {
+        let compte = |numero: &str, ferme| Compte {
+            numero: NumeroCompte::nouveau(numero).unwrap(),
+            libelle: "Société Œuvre n° 1".into(),
+            officiel: false,
+            ferme,
+            detail: true,
+        };
+        let tous = || vec![compte("41101", true), compte("41102", false)];
+        let lettrage = proposer(tous(), &["41"], true);
+        assert_eq!(lettrage[0].1, "Société Œuvre n° 1 (en sommeil)");
+        assert_eq!(lettrage[1].1, "Société Œuvre n° 1");
+        let tiers = proposer(tous(), &["41"], false);
+        assert_eq!(tiers.len(), 1);
+        assert_eq!(tiers[0].0, "41102");
+    }
 
     #[test]
     fn les_tranches_se_lisent_et_se_nomment() {

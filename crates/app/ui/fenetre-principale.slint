@@ -13,8 +13,9 @@ import { PageBrouillard, PageSaisie, SaisieApi } from "saisie.slint";
 import { LettrageApi, PageLettrage } from "lettrage.slint";
 import { BanqueApi, DouteUi, PageBanque } from "banque.slint";
 
-import { PageVide } from "page-vide.slint";
+import { LigneCompteUi, PlanApi, PagePlanComptes } from "plan-comptes.slint";
 import { EtatsApi, PageEtats } from "etats.slint";
+import { SmtApi } from "etats-smt.slint";
 import { ClotureApi, ControleUi, MoisUi, PageCloture } from "cloture.slint";
 import { DetailTvaUi, JournalTvaUi, PageTva, RangeeTvaUi, TauxTvaUi, TvaApi } from "tva.slint";
 import { CompteImportUi, ImportKadenzApi, JournalImportUi, LigneImportUi, PageImportKadenz, PieceImportUi } from "import-kadenz.slint";
@@ -24,12 +25,13 @@ import { LigneTiersUi, TiersApi, PageTiers } from "tiers.slint";
 export { DouteUi }
 export { LigneFicheUi, LivresApi, PieceFicheUi, RangeeUi }
 export { EtatsApi }
+export { SmtApi }
 export { ClotureApi, ControleUi, MoisUi }
 export { DetailTvaUi, JournalTvaUi, RangeeTvaUi, TauxTvaUi, TvaApi }
 export { CompteImportUi, ImportKadenzApi, JournalImportUi, LigneImportUi, PieceImportUi }
 export { AlerteTdbUi, CarteTdbUi, DetailTdbUi, TableauDeBordApi }
 export { PointTdbUi } from "tendance.slint";
-export { LigneTiersUi, TiersApi }
+export { LigneTiersUi, TiersApi, LigneCompteUi, PlanApi }
 import { AuditApi, LigneAuditUi } from "audit.slint";
 export { LigneAuditUi, AuditApi }
 export { Affichage, Alerte, BanqueApi, BarreFenetreApi, Confirmation, LettrageApi, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
@@ -48,6 +50,8 @@ export component FenetrePrincipale inherits Window {
 
     // Page affichée.
     in-out property <Page> page: Page.tableau-de-bord;
+    // L'infobulle d'un champ ne survit pas à sa page.
+    changed page => { Infobulle.texte = ""; }
 
     // Barre latérale : épinglée (dans la mise en page) ou repliée ; repliée, le
     // panneau flottant s'ouvre au survol du bouton et repart quand le pointeur s'en va.
@@ -92,6 +96,7 @@ export component FenetrePrincipale inherits Window {
             TableauDeBordApi.oublier();
             TiersApi.oublier();
             AuditApi.oublier();
+            PlanApi.oublier();
         }
     }
 
@@ -148,6 +153,14 @@ export component FenetrePrincipale inherits Window {
             if (root.page == Page.journaux && !Confirmation.ouverte && e.modifiers.control && (e.text == "f" || e.text == "F")) {
                 LivresApi.onglet-journaux = 0;
                 LivresApi.demande-recherche += 1;
+                return accept;
+            }
+            if (root.page == Page.plan-comptes && !Confirmation.ouverte && e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                PlanApi.demande-recherche += 1;
+                return accept;
+            }
+            if (root.page == Page.plan-comptes && !Confirmation.ouverte && e.modifiers.control && (e.text == "n" || e.text == "N")) {
+                PlanApi.demande-nouveau += 1;
                 return accept;
             }
             if (root.barre && !Confirmation.ouverte && e.modifiers.control && (e.text == "b" || e.text == "B")) {
@@ -292,11 +305,7 @@ export component FenetrePrincipale inherits Window {
                             if courante == Page.brouillard: PageBrouillard { }
                             if courante == Page.lettrage: PageLettrage { }
                             if courante == Page.banque: PageBanque { }
-                            if courante != Page.parametres && courante != Page.saisir-ecriture && courante != Page.brouillard && courante != Page.journaux && courante != Page.grand-livre && courante != Page.balance && courante != Page.etats-financiers && courante != Page.cloture && courante != Page.tva && courante != Page.import-kadenz && courante != Page.tableau-de-bord && courante != Page.tiers && courante != Page.lettrage && courante != Page.banque: PageVide {
-                                titre: Pages.libelle(courante);
-                                icone: Pages.icone(courante);
-                                onglets: Pages.onglets(courante);
-                            }
+                            if courante == Page.plan-comptes: PagePlanComptes { }
 
                             if courante == Page.etats-financiers: PageEtats { }
                             if courante == Page.cloture: PageCloture { }

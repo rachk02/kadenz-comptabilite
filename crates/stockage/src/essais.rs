@@ -16,8 +16,8 @@ use rusqlite::Connection;
 use crate::chiffrement::{appliquer_cle, chemin_cle, cle};
 use crate::demonstration::{self, nouveau_dossier};
 use crate::{
-    Depot, Dossier, Erreur, Filtre, Genre, NouvelUtilisateur, Pertes, Role, Suivi, Utilisateur,
-    chercher_sauvegardes, liste_sauvegardes,
+    Depot, Dossier, Erreur, Filtre, Genre, NouvelUtilisateur, Pertes, Reprise, Resultat, Role,
+    Suivi, Utilisateur, chercher_sauvegardes, liste_sauvegardes,
 };
 
 const MDP: &str = "mot de passe d'essai é€";
@@ -1245,3 +1245,348 @@ mod relecture_tva_b;
 mod robustesse;
 mod tiers;
 mod tva;
+
+#[test]
+fn le_sommeil_d_un_compte_du_plan() {
+    let mut e = Essai::neuf();
+    let vente = e.vente.clone();
+    let sous = compte(&format!("{}01", vente.as_str()));
+    let libelle = "Œuvres « çà et là » n° 1 à 2 € l'unité";
+    e.dossier.ajouter_compte(&e.admin, &sous, libelle).unwrap();
+
+    // Subdivisé : le sous-compte actif retient le sommeil.
+    let refus = e.dossier.fermer_compte(&e.admin, &vente, true);
+    assert!(
+        refus
+            .unwrap_err()
+            .to_string()
+            .contains("sous-comptes actifs")
+    );
+    e.dossier.fermer_compte(&e.admin, &sous, true).unwrap();
+    e.dossier.fermer_compte(&e.admin, &vente, true).unwrap();
+    let entrees = |e: &Essai| e.dossier.audit(&e.admin, 0, 100).unwrap().len();
+    let avant = entrees(&e);
+    assert!(e.dossier.fermer_compte(&e.admin, &vente, true).is_err());
+    assert_eq!(entrees(&e), avant, "un second envoi ne s'inscrit pas");
+
+    // Ni réveil ni ajout sous un compte en sommeil.
+    for refus in [
+        e.dossier.fermer_compte(&e.admin, &sous, false),
+        e.dossier
+            .ajouter_compte(&e.admin, &compte(&format!("{}02", vente.as_str())), "Autre"),
+    ] {
+        assert!(
+            refus
+                .unwrap_err()
+                .to_string()
+                .contains("réveillez-le d'abord")
+        );
+    }
+    e.dossier.fermer_compte(&e.admin, &vente, false).unwrap();
+    e.dossier.fermer_compte(&e.admin, &sous, false).unwrap();
+    let c = e.dossier.comptes(&e.admin).unwrap();
+    let c = c.iter().find(|c| c.numero == sous).unwrap();
+    assert_eq!(
+        (c.libelle.as_str(), c.ferme, c.detail, c.officiel),
+        (libelle, false, true, false)
+    );
+}
+
+#[test]
+fn le_plan_se_modifie_avec_le_droit_de_parametrer() {
+    let mut e = Essai::neuf();
+    let sous = compte(&format!("{}01", e.vente.as_str()));
+    let creer = |e: &mut Essai, identifiant: &str, role| {
+        let nouveau = NouvelUtilisateur {
+            nom_complet: "Compte d'essai".into(),
+            identifiant: identifiant.into(),
+            mot_de_passe: MDP.into(),
+            role,
+        };
+        e.dossier.creer_utilisateur(&e.admin, &nouveau).unwrap();
+        e.dossier.connecter(identifiant, MDP).unwrap()
+    };
+    for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+        let u = creer(&mut e, identifiant, role);
+        assert!(e.dossier.ajouter_compte(&u, &sous, "Refusé").is_err());
+        assert!(
+            e.dossier
+                .fermer_compte(&u, &e.banque.clone(), true)
+                .is_err()
+        );
+        assert!(!e.dossier.comptes(&u).unwrap().is_empty());
+    }
+    let comptable = creer(&mut e, "comptable", Role::Comptable);
+    e.dossier
+        .ajouter_compte(&comptable, &sous, "Accepté")
+        .unwrap();
+    e.dossier.fermer_compte(&comptable, &sous, true).unwrap();
+    let entree = &e.dossier.audit(&e.admin, 0, 1).unwrap()[0];
+    assert_eq!(
+        (
+            entree.entite.as_str(),
+            entree.action.as_str(),
+            entree.utilisateur.as_str()
+        ),
+        ("compte", "fermeture", "comptable")
+    );
+    assert_eq!(entree.avant.as_ref().unwrap()["ferme"], false);
+    assert_eq!(entree.apres.as_ref().unwrap()["ferme"], true);
+}
+
+#[test]
+fn un_compte_cite_ne_se_supprime_pas() {
+    let mut e = Essai::neuf();
+    let parent = detail(&e.dossier, &e.admin, "443");
+    let sous = compte(&format!("{}01", parent.as_str()));
+    e.dossier
+        .ajouter_compte(&e.admin, &sous, "TVA d'essai « œuvre »")
+        .unwrap();
+    let refuse = |e: &mut Essai, usage: &str| {
+        let refus = e.dossier.supprimer_compte(&e.admin, &sous).unwrap_err();
+        assert!(refus.to_string().contains(usage), "{refus}");
+    };
+
+    let mut saisie = e.saisie("B-1", 100);
+    saisie.lignes[0].compte = sous.clone();
+    let brouillard = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &saisie)
+        .unwrap();
+    refuse(&mut e, "à un brouillard");
+    e.dossier
+        .conn
+        .execute("DELETE FROM brouillon WHERE id = ?1", [brouillard])
+        .unwrap();
+
+    e.dossier
+        .conn
+        .execute_batch(&format!(
+            "INSERT INTO modele_ecriture VALUES (1, 'Essai', 'VT', '', '');
+             INSERT INTO modele_ligne VALUES (1, 1, '{}', 1, 100);",
+            sous.as_str()
+        ))
+        .unwrap();
+    refuse(&mut e, "à un modèle");
+    e.dossier
+        .conn
+        .execute_batch("DELETE FROM modele_ligne; DELETE FROM modele_ecriture;")
+        .unwrap();
+
+    let taux = compta_domaine::tva::TauxTva {
+        libelle: "Normal".into(),
+        centiemes: 1800,
+        comptes: vec![sous.clone()],
+    };
+    e.dossier.regler_taux_tva(&e.admin, &[taux]).unwrap();
+    refuse(&mut e, "à un taux de TVA");
+    e.dossier.regler_taux_tva(&e.admin, &[]).unwrap();
+    e.dossier.supprimer_compte(&e.admin, &sous).unwrap();
+}
+
+#[test]
+fn les_comptes_du_resultat_ne_se_subdivisent_pas() {
+    let mut e = Essai::neuf();
+    for numero in ["1311", "13901"] {
+        let refus = e
+            .dossier
+            .ajouter_compte(&e.admin, &compte(numero), "Résultat d'essai")
+            .unwrap_err();
+        assert!(refus.to_string().contains("résultat"), "{refus}");
+    }
+}
+
+mod ventilations;
+
+/// « Corriger » comme l'écran : avec le plan qui vient d'être montré.
+fn corriger_vu(e: &mut Essai, qui: &Utilisateur, cible: &RefEcriture) -> Resultat<Reprise> {
+    let plan = e.dossier.plan_de_correction(qui, cible)?.unwrap();
+    e.dossier.corriger_et_reprendre(qui, cible, &plan)
+}
+
+/// « Corriger » (article 20) : l'inscription en négatif et le brouillard de
+/// l'écriture exacte, liés, une seule fois.
+#[test]
+fn corriger_inscrit_en_negatif_et_prepare_l_ecriture_exacte() {
+    let mut e = Essai::neuf();
+    let mut saisie = e.saisie("FAC-1", 700);
+    saisie.libelle = "Vente à l'Élysée « été » n° 1".into();
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &saisie)
+        .unwrap();
+    e.dossier
+        .joindre_piece(&e.admin, id, "Reçu n°1.pdf", b"piece")
+        .unwrap();
+    let (_, vente) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[id], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let cible = vente.unwrap().reference();
+    let plan =
+        |e: &Essai, c: &RefEcriture| e.dossier.plan_de_correction(&e.admin, c).unwrap().unwrap();
+    let avant = plan(&e, &cible);
+    assert_eq!((avant.refus, avant.date), (None, Some(jour(3, 5))));
+
+    let admin = e.admin.clone();
+    let reprise = corriger_vu(&mut e, &admin, &cible).unwrap();
+    assert!(reprise.correction.est_correction());
+    assert_eq!(e.total_debit(), 0);
+    assert_eq!(
+        reprise.correction.donnees().libelle,
+        "Correction de VT n° 1 : Vente à l'Élysée « été » n° 1"
+    );
+    assert_eq!(
+        reprise.saisie,
+        e.dossier.brouillon(&e.admin, reprise.brouillon).unwrap()
+    );
+    assert_eq!(
+        e.dossier
+            .pieces_du_brouillon(&e.admin, reprise.brouillon)
+            .unwrap()
+            .len(),
+        1
+    );
+    let apres = plan(&e, &cible);
+    assert_eq!(apres.corrigee_par, Some(reprise.correction.reference()));
+    assert!(apres.exacte.is_none() && apres.refus.unwrap().contains("Déjà corrigée"));
+    assert!(corriger_vu(&mut e, &admin, &cible).is_err());
+    let negative = reprise.correction.reference();
+    assert!(plan(&e, &negative).refus.is_some());
+    assert!(corriger_vu(&mut e, &admin, &negative).is_err());
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 1);
+
+    // Chaque pièce reprise est à l'audit comme un ajout.
+    let ajouts: (i64, i64) = e
+        .dossier
+        .conn
+        .query_row(
+            "SELECT count(*), count(DISTINCT json_extract(apres, '$.empreinte')) FROM audit
+             WHERE entite = 'piece_jointe' AND action = 'ajout'
+                 AND json_extract(apres, '$.nom') = 'Reçu n°1.pdf'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(ajouts, (2, 1));
+    // Le lien ne dépend pas de l'origine, qui se retape.
+    let mut rectifiee = reprise.saisie.clone();
+    rectifiee.origine = "Facture rectifiée".into();
+    e.dossier
+        .enregistrer_brouillon(&e.admin, Some(reprise.brouillon), &rectifiee)
+        .unwrap();
+    let (_, exacte) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let exacte = exacte.unwrap().reference();
+    assert_eq!(plan(&e, &cible).exacte, Some(exacte.clone()));
+    assert_eq!(plan(&e, &exacte).remplace, Some(cible.clone()));
+    // Une origine tapée à la main ne fait aucun lien.
+    let mut libre = e.saisie("FAC-9", 10);
+    libre.origine = "Rectifie VT n° 1".into();
+    let libre = e
+        .dossier
+        .valider(&e.admin, &[libre], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(plan(&e, &libre.reference()).remplace, None);
+    assert_eq!(e.total_debit(), 710);
+    assert_eq!(e.verifier(), 4);
+}
+
+/// Le brouillard de l'écriture exacte se supprime : l'écriture reste annulée,
+/// et son plan le dit.
+#[test]
+fn corriger_puis_supprimer_le_brouillard_laisse_sans_remplacante() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    let admin = e.admin.clone();
+    let reprise = corriger_vu(&mut e, &admin, &cible).unwrap();
+    let sans = |e: &Essai| {
+        e.dossier
+            .plan_de_correction(&e.admin, &cible)
+            .unwrap()
+            .unwrap()
+            .sans_remplacante
+    };
+    assert!(!sans(&e));
+    assert_eq!(
+        e.dossier.brouillons_de_correction(&e.admin).unwrap(),
+        [(reprise.brouillon, cible.clone())]
+    );
+    e.dossier
+        .supprimer_brouillon(&e.admin, reprise.brouillon)
+        .unwrap();
+    assert!(sans(&e));
+    assert!(
+        e.dossier
+            .brouillons_de_correction(&e.admin)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// Période close : au premier jour ouvert. Exercice clos : refusé, sans rien écrire.
+#[test]
+fn corriger_en_periode_close_puis_en_exercice_clos() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    for _ in 0..3 {
+        e.dossier.clore_periode(&e.admin, jour(12, 31)).unwrap();
+    }
+    let plan = e.dossier.plan_de_correction(&e.admin, &cible).unwrap();
+    let vu = plan.unwrap();
+    assert_eq!(vu.date, Some(jour(4, 1)));
+    // Une période close depuis la question : rien n'est écrit.
+    e.dossier.clore_periode(&e.admin, jour(12, 31)).unwrap();
+    let audit = |e: &Essai| -> i64 {
+        e.dossier
+            .conn
+            .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+            .unwrap()
+    };
+    let avant = audit(&e);
+    let refus = e
+        .dossier
+        .corriger_et_reprendre(&e.admin, &cible, &vu)
+        .unwrap_err();
+    assert!(refus.to_string().contains("a changé"), "{refus}");
+    assert_eq!((audit(&e), e.verifier()), (avant, 1));
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 0);
+    let admin = e.admin.clone();
+    let reprise = corriger_vu(&mut e, &admin, &cible).unwrap();
+    let d = reprise.correction.donnees();
+    assert_eq!(
+        (d.date_valeur, d.date_enregistrement),
+        (jour(3, 5), jour(5, 1))
+    );
+}
+
+/// Les droits : la saisie et la consultation ne corrigent pas.
+#[test]
+fn corriger_demande_le_droit_de_valider() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+        e.dossier
+            .creer_utilisateur(
+                &e.admin,
+                &NouvelUtilisateur {
+                    nom_complet: identifiant.into(),
+                    identifiant: identifiant.into(),
+                    mot_de_passe: "Mot-de-passe d'essai é1".into(),
+                    role,
+                },
+            )
+            .unwrap();
+        let qui = e
+            .dossier
+            .connecter(identifiant, "Mot-de-passe d'essai é1")
+            .unwrap();
+        assert!(corriger_vu(&mut e, &qui, &cible).is_err());
+    }
+    assert_eq!(e.verifier(), 1);
+}
