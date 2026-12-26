@@ -255,9 +255,10 @@ component Fiche inherits FicheLaterale {
     }
 
     // Un refus pousse les boutons vers le bas : on les montre avec lui.
-    property <string> erreur: SmtApi.fiche-erreur;
-    changed erreur => {
-        if (self.erreur != "") {
+    // Suivi sur la fin du contenu : la hauteur du message n'est connue qu'alors.
+    property <length> fin-du-contenu: repere.y;
+    changed fin-du-contenu => {
+        if (SmtApi.fiche-erreur != "") {
             defile.content-y = min(0px, defile.visible-height - repere.y - 8px);
         }
     }
