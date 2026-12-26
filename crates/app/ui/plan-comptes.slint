@@ -77,6 +77,13 @@ export component PagePlanComptes inherits Rectangle {
         }
         root.demande = -1;
     }
+    // La saisie fermée, le clavier revient à la liste.
+    property <bool> saisie-ouverte: PlanApi.nouveau;
+    changed saisie-ouverte => {
+        if (!self.saisie-ouverte) {
+            clavier.focus();
+        }
+    }
     changed demande-recherche => {
         champ-recherche.focus();
         champ-recherche.select-all();
