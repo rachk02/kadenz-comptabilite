@@ -78,6 +78,10 @@ Comparaison avec la copie de Kadenz au commit 8afeb41 (chemins sous crates/app, 
 | ZoneTexte, dans ui/composants.slint | ui/composants.slint | TextEdit du style standard remplacé par un TextInput dans un défilement : le cadre de saisie active est marqué sur ses quatre côtés (le champ standard le marque d’un seul côté) ; le curseur reste en vue |
 | Volet des questions « à répartir », ui/etats.slint | ui/imprimer.slint | seule l’animation de hauteur au dépliage suit le choix « Choisies » ; le reste est propre |
 
-Polices des éditions (crates/editions). Comme l’application, les PDF prennent ABC Diatype à la compilation dans la copie de Kadenz du PC (ou dans KADENZ_POLICES), sinon Inter de app/ui/polices ; aucun fichier ABC Diatype n’est dans le dépôt. La police de secours editions/polices/Inter-Regular.ttf, employée quand la police principale n’a pas tous les caractères d’une ligne, ne vient pas de Kadenz : elle est identique octet pour octet à celle de la bibliothèque cosmic-text 0.19.0 (licence OFL, editions/polices/OFL-Inter.txt).
+Polices des éditions (crates/editions). Comme l’application, les PDF prennent ABC Diatype à la compilation dans une copie voisine de Kadenz (ou dans KADENZ_POLICES), sinon Inter de app/ui/polices ; aucun fichier ABC Diatype n’est dans le dépôt. La police de secours editions/polices/Inter-Regular.ttf, employée quand la police principale n’a pas tous les caractères d’une ligne, ne vient pas de Kadenz : elle est identique octet pour octet à celle de la bibliothèque cosmic-text 0.19.0 (licence OFL, editions/polices/OFL-Inter.txt).
 
-Les pages États financiers et Tableau de bord sont encore des pages d’attente.
+Installateur de développement.
+
+| Fichier ici | Fichier d’origine | Ce qui a changé |
+| --- | --- | --- |
+| installateur/KadenzComptabilite.wxs, KadenzComptabiliteSetup.wxs, construire.ps1, theme/compta.thm et compta.wxl | installateur/ : Kadenz.wxs, KadenzSetup.wxs, construire.ps1, theme/kadenz.thm et kadenz.wxl (Kadenz, commit 9617678) | adaptés |
