@@ -12,7 +12,7 @@ use crate::lecture::Filtre;
 use crate::structure::calendrier;
 
 const PARAMETRE_TAUX: &str = "tva.taux";
-const PARAMETRE_LIQUIDATION: &str = "tva.journaux_de_liquidation";
+pub(crate) const PARAMETRE_LIQUIDATION: &str = "tva.journaux_de_liquidation";
 
 /// L'état de TVA et ce qui manque pour s'y fier.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,6 +1,7 @@
 //! Brouillards, validation, correction et relecture des écritures.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, Months, NaiveDate};
+use compta_domaine::tva::NatureTva;
 use compta_domaine::{
     Brouillard, Calendrier, CodeExercice, CodeJournal, DonneesEcriture, EcritureControlee,
     EcritureValidee, Empreinte, Ligne, Montant, NumeroCompte, RefEcriture, Registre, Sens,
@@ -31,6 +32,11 @@ pub struct PlanCorrection {
     pub date: Option<NaiveDate>,
     /// Un lettrage ou un pointage actif serait défait.
     pub rapprochee: bool,
+    /// La correction écrit de la TVA dans un mois dont la liquidation est déjà
+    /// passée : elle est permise, la liquidation est à revoir.
+    pub tva_liquidee: bool,
+    /// Corrigée, et plus aucune écriture exacte n'est attendue ni validée.
+    pub sans_remplacante: bool,
     /// L'inscription en négatif déjà passée.
     pub corrigee_par: Option<RefEcriture>,
     /// L'écriture exacte validée depuis le brouillard de la correction.
@@ -56,7 +62,8 @@ fn origine_exacte(cible: &RefEcriture) -> String {
 }
 
 const REPORT_ANTERIEUR: &str = "À-nouveaux reportés par la clôture : une erreur d'un exercice \
-     antérieur s'ajuste au compte report à nouveau (article 20).";
+     antérieur ne se corrige pas ici, passez une écriture d'ajustement au compte report à \
+     nouveau (article 20).";
 
 const PLAN_CHANGE: &str = "La situation de l'écriture a changé depuis la question : \
      relisez la fiche et confirmez de nouveau.";
@@ -168,6 +175,40 @@ pub(crate) fn remplacante(conn: &Connection, mut rang: i64) -> Resultat<Remplaca
     Ok(Remplacante::Aucune)
 }
 
+/// Une liquidation (journal désigné par l'utilisateur, ligne 443 ou 445, non
+/// annulée) est-elle passée depuis la fin du mois de `date` ? Le logiciel ne
+/// sait pas quel mois une liquidation solde : c'est le repère retenu.
+fn liquidation_passee(conn: &Connection, date: NaiveDate) -> Resultat<bool> {
+    let premier = date.with_day(1).unwrap_or(date);
+    let fin = premier
+        .checked_add_months(Months::new(1))
+        .and_then(|d| d.pred_opt())
+        .unwrap_or(date);
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
+             WHERE e.date_enregistrement >= ?1 AND l.corrige_numero IS NULL
+                 AND (l.compte LIKE '443%' OR l.compte LIKE '445%')
+                 AND e.journal IN (SELECT j.value FROM parametre p, json_each(p.valeur) j
+                                   WHERE p.cle = ?2)
+                 AND NOT EXISTS (SELECT 1 FROM ecriture c JOIN ligne a ON a.ecriture = c.rang
+                                 WHERE c.exercice = e.exercice AND c.journal = e.journal
+                                     AND a.corrige_numero = e.numero))",
+        params![iso(fin), crate::tva::PARAMETRE_LIQUIDATION],
+        |r| r.get(0),
+    )?)
+}
+
+/// La correction de cette écriture touche-t-elle un mois de TVA déjà liquidé ?
+fn tva_liquidee(conn: &Connection, ecriture: &EcritureValidee, date: NaiveDate) -> Resultat<bool> {
+    let tva = ecriture.lignes().iter().any(|l| {
+        matches!(
+            NatureTva::de(&l.compte),
+            Some(NatureTva::Collectee | NatureTva::Deductible)
+        )
+    });
+    Ok(tva && liquidation_passee(conn, date)?)
+}
+
 /// Règles de « Corriger » (article 20, page 23 du PDF) et liens existants.
 fn planifier(
     conn: &Connection,
@@ -239,11 +280,21 @@ fn planifier(
             Err(e) => Some(e.message().to_string()),
         }
     };
+    let date = match raison {
+        None => prevue.ok().map(|(_, date)| date),
+        Some(_) => None,
+    };
+    let tva_liquidee = match date {
+        Some(date) => tva_liquidee(conn, ecriture, date)?,
+        None => false,
+    };
+    let sans_remplacante = corrigee_par.is_some()
+        && brouillon_prepare(conn, rang)?.is_some()
+        && matches!(remplacante(conn, rang)?, Remplacante::Aucune);
     Ok(PlanCorrection {
-        date: match raison {
-            None => prevue.ok().map(|(_, date)| date),
-            Some(_) => None,
-        },
+        date,
+        tva_liquidee,
+        sans_remplacante,
         refus: raison,
         rapprochee,
         corrigee_par,
@@ -663,6 +714,32 @@ impl Dossier {
         planifier(&self.conn, &ecriture, &calendrier(&self.conn)?).map(Some)
     }
 
+    /// Brouillards d'écriture exacte encore en attente, avec l'écriture que
+    /// chacun doit remplacer.
+    pub fn brouillons_de_correction(
+        &self,
+        acteur: &Utilisateur,
+    ) -> Resultat<Vec<(i64, RefEcriture)>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let brutes = self
+            .conn
+            .prepare(
+                "SELECT b.id, e.rang FROM audit a
+                 JOIN brouillon b ON b.id = json_extract(a.apres, '$.brouillon')
+                 JOIN ecriture e ON e.rang = CAST(a.entite_id AS INTEGER)
+                 WHERE a.entite = 'ecriture' AND a.action = 'correction' ORDER BY b.id",
+            )?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut lus = Vec::with_capacity(brutes.len());
+        for (brouillon, rang) in brutes {
+            if let Some(reference) = reference_du_rang(&self.conn, rang)? {
+                lus.push((brouillon, reference));
+            }
+        }
+        Ok(lus)
+    }
+
     /// « Corriger » (article 20) : en une transaction, l'inscription en négatif
     /// de l'écriture, puis le brouillard de l'écriture exacte, repris de
     /// l'erronée avec ses pièces jointes. La validation de ce brouillard reste
@@ -686,7 +763,9 @@ impl Dossier {
             if let Some(raison) = plan.refus {
                 return Err(refus("{}", &[&raison]));
             }
-            if (plan.date, plan.rapprochee) != (confirme.date, confirme.rapprochee) {
+            if (plan.date, plan.rapprochee, plan.tva_liquidee)
+                != (confirme.date, confirme.rapprochee, confirme.tva_liquidee)
+            {
                 return Err(refus("{}", &[&PLAN_CHANGE]));
             }
             let d = ecriture.donnees();

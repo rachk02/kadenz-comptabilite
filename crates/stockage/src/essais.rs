@@ -1344,6 +1344,38 @@ fn corriger_inscrit_en_negatif_et_prepare_l_ecriture_exacte() {
     assert_eq!(e.verifier(), 4);
 }
 
+/// Le brouillard de l'écriture exacte se supprime : l'écriture reste annulée,
+/// et son plan le dit.
+#[test]
+fn corriger_puis_supprimer_le_brouillard_laisse_sans_remplacante() {
+    let mut e = Essai::neuf();
+    let cible = e.valider("FAC-1", 700).reference();
+    let admin = e.admin.clone();
+    let reprise = corriger_vu(&mut e, &admin, &cible).unwrap();
+    let sans = |e: &Essai| {
+        e.dossier
+            .plan_de_correction(&e.admin, &cible)
+            .unwrap()
+            .unwrap()
+            .sans_remplacante
+    };
+    assert!(!sans(&e));
+    assert_eq!(
+        e.dossier.brouillons_de_correction(&e.admin).unwrap(),
+        [(reprise.brouillon, cible.clone())]
+    );
+    e.dossier
+        .supprimer_brouillon(&e.admin, reprise.brouillon)
+        .unwrap();
+    assert!(sans(&e));
+    assert!(
+        e.dossier
+            .brouillons_de_correction(&e.admin)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// Période close : au premier jour ouvert. Exercice clos : refusé, sans rien écrire.
 #[test]
 fn corriger_en_periode_close_puis_en_exercice_clos() {

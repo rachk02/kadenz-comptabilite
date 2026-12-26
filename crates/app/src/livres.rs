@@ -704,6 +704,13 @@ fn fiche(
             exacte.journal, exacte.numero
         ));
     }
+    if plan.sans_remplacante {
+        infos.push(
+            "Annulée sans écriture de remplacement : le brouillard de l'écriture exacte a été \
+             supprimé."
+                .into(),
+        );
+    }
     let raison = if u.role.autorise(Droit::Valider) {
         plan.refus.clone().unwrap_or_default()
     } else {
@@ -714,7 +721,7 @@ fn fiche(
             "Corriger l'écriture {} n° {} ? Elle reste au journal. Une inscription en \
              négatif l'annule, enregistrée le {} (la date de valeur ne change pas), puis \
              l'écriture exacte s'ouvre dans la saisie, avec les mêmes lignes et pièces \
-             jointes : rectifiez l'erreur et validez-la.{}{}",
+             jointes : rectifiez l'erreur et validez-la.{}{}{}",
             cible.journal,
             cible.numero,
             jour(date),
@@ -728,6 +735,11 @@ fn fiche(
                  du brouillard au lieu de la valider."
             } else {
                 ""
+            },
+            if plan.tva_liquidee {
+                avertissement_tva(date)
+            } else {
+                String::new()
             }
         ),
         None => String::new(),
@@ -747,6 +759,21 @@ fn fiche(
             .map(|p| (p.id, p.nom))
             .collect(),
     }))
+}
+
+/// Le mois liquidé est nommé ; rien n'est recalculé.
+fn avertissement_tva(date: NaiveDate) -> String {
+    let mois = crate::cloture::MOIS[date.month0() as usize];
+    let de = if mois.starts_with(['a', 'o']) {
+        "d'"
+    } else {
+        "de "
+    };
+    format!(
+        " La TVA du mois {de}{mois} {} est déjà liquidée : la liquidation est à revoir, \
+         le logiciel ne la recalcule pas.",
+        date.year()
+    )
 }
 
 /// Un guillemet ne reste pas seul en début ou en fin de ligne. À l'affichage
@@ -1442,6 +1469,14 @@ mod essais {
     use super::*;
     use compta_domaine::{Brouillard, Ligne, NumeroCompte};
     use compta_stockage::{Depot, Suivi, demonstration};
+
+    #[test]
+    fn le_mois_de_tva_est_nomme() {
+        let mois = |m| avertissement_tva(NaiveDate::from_ymd_opt(2027, m, 9).unwrap());
+        assert!(mois(3).contains("du mois de mars 2027 est déjà liquidée"));
+        assert!(mois(8).contains("du mois d'août 2027"));
+        assert!(mois(10).contains("du mois d'octobre 2027"));
+    }
 
     /// La fiche relue entre la question et la réponse annule la confirmation.
     #[test]

@@ -19,7 +19,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use crate::session::{Lecteur, Ordre};
 use crate::{ClotureApi, ControleUi, FenetrePrincipale, MoisUi, Page};
 
-const MOIS: [&str; 12] = [
+pub(crate) const MOIS: [&str; 12] = [
     "janvier",
     "février",
     "mars",

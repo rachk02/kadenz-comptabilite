@@ -165,6 +165,8 @@ struct Etat {
     brouillons: Vec<(i64, Brouillard)>,
     total: usize,
     choisies: HashSet<i64>,
+    /// Brouillards d'écriture exacte, et l'écriture que chacun doit remplacer.
+    de_correction: HashMap<i64, RefEcriture>,
     refus: HashMap<i64, String>,
     arret: Arc<AtomicBool>,
     /// Une tranche est demandée.
@@ -1138,6 +1140,27 @@ fn identifiant(rang: i32) -> Option<i64> {
     })
 }
 
+/// Ce que la suppression d'écritures exactes laisse derrière elle.
+fn avertissement_suppression(annulees: &[RefEcriture]) -> String {
+    const NOMMEES: usize = 5;
+    let mut noms: Vec<String> = annulees
+        .iter()
+        .take(NOMMEES)
+        .map(|r| format!("{} n° {}", r.journal, r.numero))
+        .collect();
+    if annulees.len() > NOMMEES {
+        noms.push(format!("{} autres", annulees.len() - NOMMEES));
+    }
+    match annulees.len() {
+        0 => String::new(),
+        1 => format!(" L'écriture {} restera annulée sans remplaçante.", noms[0]),
+        _ => format!(
+            " Les écritures {} resteront annulées sans remplaçante.",
+            noms.join(", ")
+        ),
+    }
+}
+
 /// Redessine les lignes changées et les compteurs.
 fn montrer_brouillard(f: &FenetrePrincipale) {
     let (lignes, total, trouves, choisies, refusees, filtre) = etat(|e| {
@@ -1154,7 +1177,15 @@ fn montrer_brouillard(f: &FenetrePrincipale) {
             e.filtre,
         )
     });
+    let annulees = etat(|e| {
+        let mut ids: Vec<i64> = e.choisies.iter().copied().collect();
+        ids.sort_unstable();
+        ids.iter()
+            .filter_map(|id| e.de_correction.get(id).cloned())
+            .collect::<Vec<_>>()
+    });
     let a = api(f);
+    a.set_avertissement_suppression(avertissement_suppression(&annulees).into());
     a.set_total_brouillards(total as i32);
     a.set_trouves(trouves as i32);
     a.set_choisies(choisies as i32);
@@ -1196,7 +1227,8 @@ fn relire(voulu: usize) {
         move |d, u| {
             let tranche = d.brouillons_cherches(u, &recherche, 0, voulu)?;
             let general = d.brouillons(u, 0, 0)?.total;
-            Ok((tranche, general, referentiels(d, u)?))
+            let de_correction = d.brouillons_de_correction(u)?;
+            Ok((tranche, general, de_correction, referentiels(d, u)?))
         },
         move |f, r| {
             if etat(|e| e.lecture_tour != tour) {
@@ -1204,9 +1236,10 @@ fn relire(voulu: usize) {
             }
             etat(|e| e.lecture = false);
             match r {
-                Ok((tranche, general, lus)) => {
+                Ok((tranche, general, de_correction, lus)) => {
                     recevoir(f, lus);
                     etat(|e| {
+                        e.de_correction = de_correction.into_iter().collect();
                         e.total = tranche.total;
                         e.total_general = general;
                         e.brouillons = tranche.lignes;
@@ -1771,6 +1804,22 @@ mod relecture_seconde {
         ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
         }
+    }
+
+    #[test]
+    fn la_suppression_nomme_les_ecritures_laissees_sans_remplacante() {
+        let r = |numero| RefEcriture {
+            exercice: compta_domaine::CodeExercice::nouveau("2027").unwrap(),
+            journal: CodeJournal::nouveau("VT").unwrap(),
+            numero,
+        };
+        assert_eq!(avertissement_suppression(&[]), "");
+        assert_eq!(
+            avertissement_suppression(&[r(1)]),
+            " L'écriture VT n° 1 restera annulée sans remplaçante."
+        );
+        let sept: Vec<RefEcriture> = (1..=7).map(r).collect();
+        assert!(avertissement_suppression(&sept).contains("VT n° 5, 2 autres resteront"));
     }
 
     /// Ce qui se tape pendant qu'une correction passe n'est pas écrasé.

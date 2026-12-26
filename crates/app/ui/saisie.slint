@@ -96,6 +96,8 @@ export global SaisieApi {
     in property <[LigneBrouillard]> brouillards;
     in property <int> total-brouillards;
     in property <int> choisies;
+    // Vide, ou ce que la suppression des choisies laisse annulé sans remplaçante.
+    in property <string> avertissement-suppression;
     in-out property <int> curseur;
     in property <bool> validation;
     in property <string> avancement;
@@ -997,9 +999,10 @@ export component PageBrouillard inherits Rectangle {
             return;
         }
         root.demande = 2;
-        Confirmation.demander(SaisieApi.choisies == 1
+        Confirmation.demander((SaisieApi.choisies == 1
             ? @tr("Supprimer 1 brouillard ? Il sera perdu, avec ses pièces jointes.")
-            : @tr("Supprimer {} brouillards ? Ils seront perdus, avec leurs pièces jointes.", SaisieApi.choisies),
+            : @tr("Supprimer {} brouillards ? Ils seront perdus, avec leurs pièces jointes.", SaisieApi.choisies))
+            + SaisieApi.avertissement-suppression,
             @tr("Supprimer"), true);
     }
 
