@@ -46,6 +46,8 @@ export component FenetrePrincipale inherits Window {
 
     // Page affichée.
     in-out property <Page> page: Page.tableau-de-bord;
+    // L'infobulle d'un champ ne survit pas à sa page.
+    changed page => { Infobulle.texte = ""; }
 
     // Barre latérale : épinglée (dans la mise en page) ou repliée ; repliée, le
     // panneau flottant s'ouvre au survol du bouton et repart quand le pointeur s'en va.

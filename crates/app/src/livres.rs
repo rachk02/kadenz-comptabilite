@@ -14,7 +14,9 @@ use std::time::Duration;
 use chrono::{Datelike, NaiveDate};
 use compta_domaine::livres::{Balance, BalanceGenerale, Cumuls, LigneBalance};
 use compta_domaine::{CodeJournal, Erreur, Montant, NumeroCompte, RefEcriture, Sens};
-use compta_stockage::{Dossier, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat, Utilisateur};
+use compta_stockage::{
+    Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, LigneLivre, Resultat, Utilisateur,
+};
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::session::Lecteur;
@@ -626,6 +628,11 @@ fn retrouver(
 
 #[derive(Debug, Default)]
 struct FicheEcriture {
+    cible: Option<RefEcriture>,
+    /// Pourquoi « Corriger » ne répond pas ; vide s'il répond.
+    raison: String,
+    /// Question de confirmation de « Corriger ».
+    question: String,
     titre: String,
     infos: Vec<String>,
     /// Compte, libellé, débit, crédit.
@@ -668,7 +675,56 @@ fn fiche(
     if !d.auteur.is_empty() {
         infos.push(format!("Validée par {}", d.auteur));
     }
+    let Some(plan) = dossier.plan_de_correction(u, cible)? else {
+        return Ok(None);
+    };
+    // Les liens entre l'écriture, son inscription en négatif et l'écriture exacte.
+    if let Some(annulee) = ecriture.lignes().first().and_then(|l| l.corrige.as_ref()) {
+        infos.push(format!(
+            "Annule en négatif {} n° {}",
+            annulee.journal, annulee.numero
+        ));
+    }
+    if let Some(corrigee) = d.origine.strip_prefix("Rectifie ") {
+        infos.push(format!("Écriture exacte qui remplace {corrigee}"));
+    }
+    if let Some(par) = &plan.corrigee_par {
+        infos.push(format!(
+            "Corrigée en négatif par {} n° {}",
+            par.journal, par.numero
+        ));
+    }
+    if let Some(exacte) = &plan.exacte {
+        infos.push(format!(
+            "Écriture exacte : {} n° {}",
+            exacte.journal, exacte.numero
+        ));
+    }
+    let raison = if u.role.autorise(Droit::Valider) {
+        plan.refus.unwrap_or_default()
+    } else {
+        "Votre rôle ne permet pas de corriger : il faut le droit de valider.".into()
+    };
+    let question = match plan.date {
+        Some(date) => format!(
+            "Corriger l'écriture {} n° {} ? Elle reste au journal. Une inscription en \
+             négatif l'annule, datée du {}, puis l'écriture exacte s'ouvre dans la saisie, \
+             reprise à l'identique avec ses pièces jointes : rectifiez l'erreur et validez-la.{}",
+            cible.journal,
+            cible.numero,
+            jour(date),
+            if plan.rapprochee {
+                " Ses lettrages et pointages seront défaits."
+            } else {
+                ""
+            }
+        ),
+        None => String::new(),
+    };
     Ok(Some(FicheEcriture {
+        cible: Some(cible.clone()),
+        raison,
+        question,
         titre: format!("Écriture {} n° {}", cible.journal.as_str(), cible.numero),
         infos,
         lignes,
@@ -679,6 +735,12 @@ fn fiche(
             .map(|p| (p.id, p.nom))
             .collect(),
     }))
+}
+
+/// Un guillemet ne reste pas seul en début ou en fin de ligne. À l'affichage
+/// seulement : ni la base ni les exports ne changent.
+pub(crate) fn insecables(texte: String) -> String {
+    texte.replace("« ", "«\u{a0}").replace(" »", "\u{a0}»")
 }
 
 /// Liste servie par tranches : la longueur est celle de la liste entière, les lignes
@@ -768,8 +830,8 @@ impl Model for Liste {
         }
         Some(match self.rangee(i) {
             Some(r) => RangeeUi {
-                cellules: textes(r.cellules),
-                titre: r.titre.into(),
+                cellules: textes(r.cellules.into_iter().map(insecables).collect()),
+                titre: insecables(r.titre).into(),
                 fort: r.fort,
             },
             None => {
@@ -819,6 +881,8 @@ struct Ecrans {
     vues: [EtatVue; 5],
     courante: usize,
     fiche_generation: u64,
+    /// Écriture que la fiche montre.
+    fiche_cible: Option<RefEcriture>,
 }
 
 thread_local! {
@@ -1106,20 +1170,23 @@ fn montrer_fiche(
     match lu {
         Ok(Some(fiche)) => {
             api.set_fiche_titre(fiche.titre.into());
-            api.set_fiche_infos(textes(fiche.infos));
+            api.set_fiche_infos(textes(fiche.infos.into_iter().map(insecables).collect()));
             api.set_fiche_lignes(ModelRc::new(VecModel::from(
                 fiche
                     .lignes
                     .into_iter()
                     .map(|[compte, libelle, debit, credit]| LigneFicheUi {
                         compte: compte.into(),
-                        libelle: libelle.into(),
+                        libelle: insecables(libelle).into(),
                         debit: debit.into(),
                         credit: credit.into(),
                     })
                     .collect::<Vec<_>>(),
             )));
             api.set_fiche_total(fiche.total.into());
+            api.set_fiche_raison(fiche.raison.into());
+            api.set_fiche_question(fiche.question.into());
+            e.fiche_cible = fiche.cible;
             api.set_fiche_erreur("".into());
             api.set_fiche_pieces(ModelRc::new(VecModel::from(
                 fiche
@@ -1165,6 +1232,8 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
     api.set_fiche_infos(textes(Vec::new()));
     api.set_fiche_lignes(ModelRc::default());
     api.set_fiche_pieces(ModelRc::default());
+    api.set_correction_en_cours(false);
+    e.fiche_cible = None;
     montrer(e, f);
 }
 
@@ -1254,6 +1323,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
         vues: Default::default(),
         courante: 0,
         fiche_generation: 0,
+        fiche_cible: None,
     };
     montrer(&ecrans, f);
     ECRANS.set(Some(ecrans));
@@ -1261,6 +1331,33 @@ pub(crate) fn installer(f: &FenetrePrincipale, lecteur: Lecteur) {
     api.on_afficher(|vue| avec(|e, f| afficher(e, f, rang(vue))));
     api.on_ouvrir(|vue, ligne| avec(|e, f| ouvrir(e, f, rang(vue), ligne)));
     api.on_fermer_fiche(|| avec(fermer_fiche));
+    api.on_corriger(|| {
+        let mut demande = None;
+        avec(|e, f| {
+            let api = f.global::<LivresApi>();
+            if !api.get_correction_en_cours()
+                && api.get_fiche_ouverte()
+                && let Some(cible) = e.fiche_cible.clone()
+            {
+                api.set_correction_en_cours(true);
+                api.set_fiche_erreur("".into());
+                demande = Some((f.as_weak(), cible));
+            }
+        });
+        // Hors de l'emprunt : la saisie change de page.
+        let Some(f) = demande.as_ref().and_then(|(f, _)| f.upgrade()) else {
+            return;
+        };
+        let Some((_, cible)) = demande else { return };
+        crate::saisie::corriger(&f, cible, |f, refus| {
+            let api = f.global::<LivresApi>();
+            api.set_correction_en_cours(false);
+            match refus {
+                None => avec(fermer_fiche),
+                Some(message) => api.set_fiche_erreur(message.into()),
+            }
+        });
+    });
     api.on_ouvrir_piece(|id| {
         let mut generation = 0;
         avec(|e, _| generation = e.fiche_generation);

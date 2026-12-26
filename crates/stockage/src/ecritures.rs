@@ -47,12 +47,9 @@ pub struct Reprise {
 }
 
 /// Mention d'origine de l'écriture exacte : c'est elle qui la relie à
-/// l'écriture corrigée.
+/// l'écriture corrigée. Courte : le champ Origine de la saisie la montre entière.
 fn origine_exacte(cible: &RefEcriture) -> String {
-    format!(
-        "Écriture exacte après correction de {} n° {}",
-        cible.journal, cible.numero
-    )
+    format!("Rectifie {} n° {}", cible.journal, cible.numero)
 }
 
 /// Règles de « Corriger » (article 20, page 23 du PDF) et liens existants.

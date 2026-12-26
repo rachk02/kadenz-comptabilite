@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
-use compta_domaine::{Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
+use compta_domaine::{
+    Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, RefEcriture, Sens,
+};
 use compta_stockage::{Dossier, Droit, Modele, PieceJointe, Resultat, Suivi, Utilisateur};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
@@ -190,6 +192,8 @@ struct Etat {
     averti: Vec<PathBuf>,
     /// Modèle dont le nouveau nom est demandé.
     renomme: Option<i64>,
+    /// À dire une fois la page relue (retour d'une correction).
+    annonce: Option<String>,
 }
 
 thread_local! {
@@ -1053,6 +1057,9 @@ fn ouvrir(f: &FenetrePrincipale) {
                 REFERENCE
             };
             activer(f, champ);
+            if let Some(annonce) = etat(|e| e.annonce.take()) {
+                dire(f, &annonce, false);
+            }
             if etat(|e| e.journaux.is_empty()) {
                 dire(
                     f,
@@ -1098,7 +1105,7 @@ fn ligne_brouillard(e: &Etat, (id, b): &(i64, Brouillard)) -> LigneBrouillard {
         date: b.date_valeur.map(ecrire_date).unwrap_or_default().into(),
         journal: b.journal.as_str().into(),
         reference: b.reference_piece.as_str().into(),
-        libelle: b.libelle.as_str().into(),
+        libelle: crate::livres::insecables(b.libelle.clone()).into(),
         montant: ecrire_montant(debit).into(),
         choisie: e.choisies.contains(id),
         refus: e
@@ -1425,6 +1432,59 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
             Ok(b) if etat(|e| e.tour == tour) => charger(f, Some(id), b),
             Ok(_) => {}
             Err(e) => bilan(f, &e, true),
+        },
+    );
+}
+
+/// « Corriger » une écriture validée : la pièce commencée reste au brouillard,
+/// puis l'inscription en négatif est passée et l'écriture exacte s'ouvre ici.
+/// `suite` reçoit le refus, ou rien.
+pub(crate) fn corriger(
+    f: &FenetrePrincipale,
+    cible: RefEcriture,
+    suite: impl FnOnce(&FenetrePrincipale, Option<String>) + Send + 'static,
+) {
+    match garder(f) {
+        Err(e) => {
+            suite(f, Some(e.clone()));
+            return retenir(f, &e);
+        }
+        Ok(Some(travail)) => poster(travail),
+        Ok(None) => {}
+    }
+    let ouverture = etat(|e| e.ouverture);
+    travailler(
+        move |d, u| {
+            let reprise = d.corriger_et_reprendre(u, &cible)?;
+            // La correction est passée : une liste illisible ne la fait pas
+            // passer pour refusée.
+            let lus = referentiels(d, u).ok();
+            Ok((cible, reprise, lus))
+        },
+        move |f, r| match r {
+            Err(e) => suite(f, Some(e)),
+            Ok((cible, reprise, lus)) => {
+                suite(f, None);
+                // Autre dossier entre-temps : le brouillard attend dans le sien.
+                if etat(|e| e.ouverture != ouverture) {
+                    return;
+                }
+                let annonce = format!(
+                    "{} n° {} annulée en négatif par le n° {}. Rectifiez l'écriture exacte, puis validez-la : elle attend au brouillard.",
+                    cible.journal,
+                    cible.numero,
+                    reprise.correction.numero()
+                );
+                // Une pièce revenue dans la grille garde sa place.
+                if etat(|e| e.repris.is_some() || !e.lignes.is_empty()) {
+                    return bilan(f, &annonce, false);
+                }
+                if let Some(lus) = lus {
+                    recevoir(f, lus);
+                }
+                etat(|e| e.annonce = Some(annonce));
+                charger(f, Some(reprise.brouillon), reprise.saisie);
+            }
         },
     );
 }
