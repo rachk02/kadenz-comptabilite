@@ -307,18 +307,22 @@ fn les_questions_de_cloture_disent_les_deux_dates_d_une_horloge_avancee() {
     let e = Essai::temporaire("cloture horloge");
     let mut lu = lire(&e.d, &e.u, aujourd_hui(), true).unwrap();
     // Dates injectées passées : rien à dire.
-    let sans = presenter(&lu);
-    assert!(!sans.question_mois.contains("date du poste"));
-    lu.ecart = Some(EcartHorloge {
+    assert!(presenter(&lu).encart.is_empty());
+    let mut ecart = EcartHorloge {
         date_du_poste: le(2027, 3, 1),
         derniere_operation: le(2027, 1, 5),
-    });
+        reprise: le(2027, 3, 1),
+    };
+    lu.ecart = Some(ecart);
     let vue = presenter(&lu);
-    for question in [&vue.question_mois, &vue.question_exercice] {
-        assert!(
-            question.contains("01/03/2027") && question.contains("05/01/2027"),
-            "{question}"
-        );
-    }
+    assert_eq!(vue.encart[1], "Opération avant l'écart : 05/01/2027");
+    assert_eq!(vue.encart[2], "Date du poste : 01/03/2027");
+    assert!(!vue.question_mois.contains("05/01/2027"));
     assert_eq!(vue.ecart, lu.ecart);
+    // Des opérations saisies depuis l'écart : la date du poste reste citée.
+    ecart.reprise = le(2027, 2, 20);
+    lu.ecart = Some(ecart);
+    let encart = presenter(&lu).encart;
+    assert_eq!(encart[2], "Opération après l'écart : 20/02/2027");
+    assert!(encart[3].contains("01/03/2027"), "{}", encart[3]);
 }
