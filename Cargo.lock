@@ -906,11 +906,14 @@ dependencies = [
 name = "compta-essais"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "compta-domaine",
  "compta-editions",
+ "compta-etats",
  "compta-import",
  "compta-plan",
  "compta-stockage",
+ "serde_json",
 ]
 
 [[package]]
