@@ -394,7 +394,7 @@ Restaurer remplace le dossier par l'état d'une sauvegarde. Depuis un dossier ou
 
 1. « Restaurer une sauvegarde », puis « Dossier » ou « Fichier » pour trouver la sauvegarde.
 2. Saisissez le « Mot de passe de la sauvegarde ».
-3. Lisez ce qui sera perdu (écritures et brouillards saisis depuis la sauvegarde), puis « Restaurer ».
+3. « Restaurer » ouvre une confirmation qui dit ce qui sera perdu : le nombre d'écritures validées et de brouillards perdus, et dans tous les cas les autres changements faits depuis la sauvegarde (lettrages, clôtures, journaux, comptes, fiche, utilisateurs et mots de passe). Confirmez par « Restaurer », ou « Revenir ».
 
 La sauvegarde est vérifiée avant de remplacer quoi que ce soit. L'ancien dossier est mis de côté, pas supprimé. Une sauvegarde d'un autre dossier est refusée. Après la restauration, connectez-vous avec un compte de cette sauvegarde.
 
