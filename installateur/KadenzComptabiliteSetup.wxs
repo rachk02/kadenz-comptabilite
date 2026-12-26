@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Installateur KadenzComptabiliteSetup-<version>.exe, de développement et non
+  distribué : assistant WixStdBA en français (theme\compta.thm), sans extension,
+  qui installe KadenzComptabilite.msi. Modèle : installateur/KadenzSetup.wxs de
+  Kadenz, sans choix de langue, ni choix du dossier, ni signature.
+
+  Variables passées par construire.ps1 : Version, Msi, Editeur, Icone.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle Name="Kadenz Comptabilité"
+          Manufacturer="$(var.Editeur)"
+          Version="$(var.Version)"
+          UpgradeCode="9342c917-9d4b-4238-88cf-2a5cc25f3037"
+          IconSourceFile="$(var.Icone)">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkSidebarLicense"
+                                              ThemeFile="$(sys.SOURCEFILEDIR)theme\compta.thm"
+                                              LocalizationFile="$(sys.SOURCEFILEDIR)theme\compta.wxl"
+                                              LicenseUrl=""
+                                              LaunchTarget="[InstallFolder]\KadenzComptabilite.exe"
+                                              LaunchWorkingFolder="[InstallFolder]" />
+      <Payload SourceFile="$(var.Icone)" Name="compta.ico" />
+    </BootstrapperApplication>
+
+    <!-- Dossier fixe, le même que dans le MSI : sert à l'affichage et au lancement. -->
+    <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]KadenzComptabilite" />
+    <Variable Name="RaccourciBureau" Type="numeric" Value="1" bal:Overridable="yes" />
+    <Variable Name="RaccourciMenu" Type="numeric" Value="1" bal:Overridable="yes" />
+
+    <Chain>
+      <MsiPackage SourceFile="$(var.Msi)">
+        <MsiProperty Name="RACCOURCIBUREAU" Value="[RaccourciBureau]" />
+        <MsiProperty Name="RACCOURCIMENU" Value="[RaccourciMenu]" />
+      </MsiPackage>
+    </Chain>
+  </Bundle>
+</Wix>

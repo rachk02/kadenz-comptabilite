@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Assistant en français de Kadenz Comptabilité, repris des pages du thème de Kadenz. -->
+<Theme xmlns="http://wixtoolset.org/schemas/v4/thmutil">
+  <Font Id="0" Height="-13" Weight="600" Foreground="25221f" Background="ffffff">Segoe UI</Font>
+  <Font Id="1" Height="-24" Weight="600" Foreground="25221f" Background="ffffff">Segoe UI</Font>
+  <Font Id="2" Height="-14" Weight="400" Foreground="64605d" Background="ffffff">Segoe UI</Font>
+  <Font Id="3" Height="-14" Weight="400" Foreground="25221f" Background="ffffff">Segoe UI</Font>
+  <Font Id="4" Height="-12" Weight="400" Foreground="64605d" Background="ffffff">Segoe UI</Font>
+
+  <Window Width="560" Height="420" HexStyle="100a0000" FontId="0" IconFile="compta.ico" Caption="#(loc.Caption)">
+    <Page Name="Loading"></Page>
+
+    <Page Name="Help">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">Kadenz Comptabilité</Label>
+      <Label X="40" Y="84" Width="-40" Height="120" FontId="3" DisablePrefix="yes">Installateur de développement. Options de la ligne de commande : /install, /repair, /uninstall, /quiet, /passive, /norestart, /log.</Label>
+      <Button Name="HelpCloseButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Fermer</Text>
+        <CloseWindowAction />
+      </Button>
+    </Page>
+
+    <Page Name="Install">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">Kadenz Comptabilité</Label>
+      <Label X="40" Y="84" Width="-40" Height="40" FontId="2" DisablePrefix="yes">Installateur de développement, non distribué.</Label>
+      <Label X="40" Y="140" Width="-40" Height="20" FontId="2" DisablePrefix="yes">Dossier d'installation</Label>
+      <Label X="40" Y="164" Width="-40" Height="40" FontId="3" DisablePrefix="yes">[InstallFolder]</Label>
+      <Checkbox Name="RaccourciBureau" X="37" Y="222" Width="-40" Height="30" TabStop="yes" FontId="3">
+        <Text>Créer un raccourci sur le bureau</Text>
+      </Checkbox>
+      <Checkbox Name="RaccourciMenu" X="37" Y="258" Width="-40" Height="30" TabStop="yes" FontId="3">
+        <Text>Créer un raccourci dans le menu Démarrer</Text>
+      </Checkbox>
+      <Button Name="InstallButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Installer</Text>
+      </Button>
+    </Page>
+
+    <Page Name="Progress">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">
+        <Text>Installation en cours</Text>
+        <Text Condition="WixBundleAction = 3 OR WixBundleAction = 4">Désinstallation en cours</Text>
+        <Text Condition="WixBundleAction = 8">Réparation en cours</Text>
+      </Label>
+      <Label Name="OverallProgressPackageText" X="40" Y="84" Width="-40" Height="22" FontId="3" DisablePrefix="yes">#(loc.OverallProgressPackageText)</Label>
+      <Progressbar Name="OverallCalculatedProgressbar" X="40" Y="118" Width="-40" Height="8" />
+      <Label Name="ExecuteProgressActionDataText" X="40" Y="140" Width="-40" Height="60" FontId="4" DisablePrefix="yes"></Label>
+      <Button Name="ProgressCancelButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Annuler</Text>
+      </Button>
+    </Page>
+
+    <Page Name="Modify">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">Kadenz Comptabilité</Label>
+      <Label X="40" Y="84" Width="-40" Height="24" FontId="2" DisablePrefix="yes">Kadenz Comptabilité est déjà installé.</Label>
+      <Label X="40" Y="124" Width="-40" Height="90" FontId="3" DisablePrefix="yes">La désinstallation retire le programme et ses raccourcis. Vos dossiers d'entreprise et leurs données sont conservés.</Label>
+      <Button Name="ModifyCancelButton" X="-288" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Annuler</Text>
+        <CloseWindowAction />
+      </Button>
+      <Button Name="RepairButton" X="-164" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0" HideWhenDisabled="yes">
+        <Text>Réparer</Text>
+      </Button>
+      <Button Name="UninstallButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Désinstaller</Text>
+      </Button>
+    </Page>
+
+    <Page Name="Success">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">
+        <Text>Installation terminée</Text>
+        <Text Condition="WixBundleAction = 3 OR WixBundleAction = 4">Désinstallation terminée</Text>
+        <Text Condition="WixBundleAction = 8">Réparation terminée</Text>
+      </Label>
+      <Label X="40" Y="84" Width="-40" Height="80" FontId="3" DisablePrefix="yes" VisibleCondition="WixStdBARestartRequired">Un redémarrage de l'ordinateur est nécessaire.</Label>
+      <Button Name="SuccessRestartButton" X="-288" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0" HideWhenDisabled="yes">
+        <Text>Redémarrer</Text>
+      </Button>
+      <Button Name="LaunchButton" X="-164" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0" HideWhenDisabled="yes">
+        <Text>Lancer</Text>
+      </Button>
+      <Button Name="TerminerButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Terminer</Text>
+        <CloseWindowAction />
+      </Button>
+    </Page>
+
+    <Page Name="Failure">
+      <Label X="40" Y="34" Width="-40" Height="36" FontId="1" DisablePrefix="yes">
+        <Text>Échec de l'installation</Text>
+        <Text Condition="WixBundleAction = 3 OR WixBundleAction = 4">Échec de la désinstallation</Text>
+      </Label>
+      <Hypertext Name="FailureMessageText" X="40" Y="84" Width="-40" Height="120" FontId="3" TabStop="yes" HideWhenDisabled="yes" />
+      <Hypertext Name="FailureLogFileLink" X="40" Y="216" Width="-40" Height="40" FontId="3" TabStop="yes" HideWhenDisabled="yes">
+        <Text>Ouvrir le &lt;a href="#"&gt;journal de l'installation&lt;/a&gt;.</Text>
+      </Hypertext>
+      <Label X="40" Y="268" Width="-40" Height="40" FontId="3" DisablePrefix="yes" VisibleCondition="WixStdBARestartRequired">Un redémarrage de l'ordinateur est nécessaire.</Label>
+      <Button Name="FailureRestartButton" X="-164" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0" HideWhenDisabled="yes">
+        <Text>Redémarrer</Text>
+      </Button>
+      <Button Name="FailureCloseButton" X="-40" Y="-32" Width="116" Height="34" TabStop="yes" FontId="0">
+        <Text>Fermer</Text>
+        <CloseWindowAction />
+      </Button>
+    </Page>
+  </Window>
+</Theme>
