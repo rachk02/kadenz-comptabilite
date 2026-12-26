@@ -1,6 +1,6 @@
 # Documentation des traitements et chemin de révision
 
-Ce document répond à l'article 22, 6°, de l'Acte uniforme relatif au droit comptable et à l'information financière : permettre de reconstituer le chemin de révision et donner accès à la documentation des analyses, de la programmation et des procédures des traitements. Il décrit le logiciel Kadenz Comptabilité tel qu'il est dans la branche principale au commit COMMIT. Il ne vaut ni attestation de conformité ni avis d'un expert.
+Ce document répond à l'article 22, 6°, de l'Acte uniforme relatif au droit comptable et à l'information financière : permettre de reconstituer le chemin de révision et donner accès à la documentation des analyses, de la programmation et des procédures des traitements. Il décrit le logiciel Kadenz Comptabilité tel qu'il est dans la branche principale au commit ecc1da7. Il ne vaut ni attestation de conformité ni avis d'un expert.
 
 Texte cité : Acte uniforme publié au Journal officiel de l'OHADA du 15 février 2017, articles 19, 20, 22 et 24 (fichiers dans docs/sources).
 

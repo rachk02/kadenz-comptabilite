@@ -190,7 +190,7 @@ Les trois pages du groupe « Livres » montrent les écritures validées. En hau
 
 Onglet « Écritures » : toutes les écritures, filtrables par journal. « Libellé, pièce, montant, compte » lance une recherche (**Ctrl+F**). Un clic sur une ligne ouvre la fiche de l'écriture, avec ses « Pièces jointes » (« Ouvrir ») et le bouton « Corriger » (chapitre 5.3). Onglet « Centralisation » : les totaux par mois et par journal. La centralisation n'a pas d'export.
 
-![Capture 12 : Journaux, janvier 2025](captures/12.png)
+![Capture 12 : Journaux, exercice 2025](captures/12.png)
 
 ### 7.2 Grand-livre
 
@@ -394,7 +394,7 @@ Restaurer remplace le dossier par l'état d'une sauvegarde. Depuis un dossier ou
 
 1. « Restaurer une sauvegarde », puis « Dossier » ou « Fichier » pour trouver la sauvegarde.
 2. Saisissez le « Mot de passe de la sauvegarde ».
-3. « Restaurer » ouvre une confirmation qui dit ce qui sera perdu : le nombre d'écritures validées et de brouillards perdus, et dans tous les cas les autres changements faits depuis la sauvegarde (lettrages, clôtures, journaux, comptes, fiche, utilisateurs et mots de passe). Confirmez par « Restaurer », ou « Revenir ».
+3. « Restaurer » ouvre une confirmation qui dit ce qui sera perdu : le nombre d'écritures validées et de brouillards perdus, puis les autres changements faits depuis la sauvegarde (lettrages, clôtures, journaux, comptes, fiche, utilisateurs et mots de passe). Si ce poste n'a pas encore le dossier, elle dit que rien n'y est perdu. Si la base actuelle ne se lit pas, elle dit que ce qu'elle contient de plus ne peut pas être compté et qu'elle est mise de côté, pas effacée. Confirmez par « Restaurer », ou « Revenir ».
 
 La sauvegarde est vérifiée avant de remplacer quoi que ce soit. L'ancien dossier est mis de côté, pas supprimé. Une sauvegarde d'un autre dossier est refusée. Après la restauration, connectez-vous avec un compte de cette sauvegarde.
 

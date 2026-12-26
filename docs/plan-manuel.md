@@ -87,7 +87,7 @@ Fichier d'import journal-essai.csv : une vente VT du 10/02/2025, pièce FA-K01, 
 | 09 | Brouillard | quatre pièces choisies |
 | 10 | Brouillard | confirmation de validation |
 | 11 | Import de Kadenz | aperçu du fichier d'essai journal-essai.csv |
-| 12 | Journaux | écritures de janvier 2025 |
+| 12 | Journaux | écritures de l'exercice 2025 |
 | 13 | Grand-livre | compte 4111 |
 | 14 | Balance | générale |
 | 15 | Tiers | fiche Client Essai Alpha |
@@ -112,6 +112,18 @@ Fichier d'import journal-essai.csv : une vente VT du 10/02/2025, pièce FA-K01, 
 
 ## 5. Reste après ce texte
 
-1. Gestes non rejoués dans l'application : affectation du résultat d'une entreprise individuelle ; « Enregistrer » de la fiche de l'entreprise ; « Ouvrir » une pièce jointe ; renommer et supprimer un modèle ; « Dépointer » et « Retirer le dernier relevé » ; export Excel et CSV ; export des états financiers ; détail d'un montant de TVA ; filtres du journal d'audit ; clôture de l'exercice ; alerte d'un recul ou d'un saut de l'horloge.
+1. Gestes du manuel non rejoués dans l'application :
+   - Premier lancement et dossiers : « Abandonner » ; restauration depuis le premier lancement ou sans connexion ; « Rechercher » parmi plusieurs dossiers ; « Régler » du bandeau des sauvegardes.
+   - Saisie : « Nouvelle écriture » ; reprise d'une ligne par un clic ; ouvrir ou retirer une pièce jointe ; « Utiliser », renommer et supprimer un modèle.
+   - Brouillard : « Toutes », « Refusées », recherche, Espace, Échap, reprise d'une pièce par Entrée, pièce refusée.
+   - Corriger : suppression de l'écriture exacte ; avertissement de TVA déjà liquidée.
+   - Import de Kadenz : correspondances et confirmation d'une pièce répétée.
+   - Plan de comptes : recherche et flèches.
+   - Livres : mouvements d'un compte depuis la balance ; export Excel et CSV.
+   - Tiers, lettrage, banque : créer un sous-compte depuis la fiche ; « Détacher » ; désactiver une fiche ; « Lettrer » à la main ; balance âgée des fournisseurs ; « Ajuster la lecture » ; « Dépointer » ; « Annuler le dernier pointage » ; « Retirer le dernier relevé ».
+   - TVA : détail d'un montant ; « Retirer » un taux ; journaux de liquidation.
+   - Clôture : « Voir le brouillard » ; alerte d'écart de la date du poste ; clôture de l'exercice ; affectation du résultat d'une entreprise individuelle ; « Reporter les à-nouveaux ».
+   - États : « Répartir » ; « Enregistrer » une note ; export des états.
+   - Paramètres : « Enregistrer » la fiche de l'entreprise ; « Créer les journaux par défaut » ; changer un rôle ou un mot de passe, « Désactiver », « Réactiver » ; « Modifier » le dossier des sauvegardes ; thème, menu en haut et animations ; filtres du journal d'audit.
 2. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
 3. Faire relire la documentation des traitements par un comptable.
