@@ -1,0 +1,285 @@
+// Journal d'audit (rubrique des Paramètres, administrateur seul) : lecture seule,
+// filtres par dates, compte et action, lecture par pages. Sans modèle dans Kadenz,
+// qui ne montre pas son journal.
+import { ListView } from "std-widgets.slint";
+import { Bouton, ChampLigne, MessageErreur, Theme, Titre } from "composants.slint";
+import { ListeDeroulante } from "liste-deroulante.slint";
+
+export struct LigneAuditUi {
+    date: string,
+    utilisateur: string,
+    operation: string,
+    element: string,
+}
+
+export global AuditApi {
+    // Filtres, gardés d'une visite à l'autre ; rang 0 : tout.
+    in-out property <string> du;
+    in-out property <string> au;
+    in property <[string]> comptes;
+    in-out property <int> compte;
+    in property <[string]> actions;
+    in-out property <int> action;
+
+    in property <[LigneAuditUi]> lignes;
+    in property <int> page: 1;
+    in property <bool> anciennes;
+    in property <bool> attente;
+    in property <bool> lu;
+    in property <string> erreur-date;
+    in property <string> message;
+
+    callback ouvrir();
+    // Faux pendant la frappe d'une date, vrai à la touche Entrée.
+    callback filtrer(bool);
+    callback voir-anciennes();
+    callback voir-recentes();
+    callback effacer();
+    // Dossier refermé : rien de l'ancien dossier ne reste à l'écran.
+    callback oublier();
+}
+
+component Intitule inherits Text {
+    horizontal-alignment: Theme.debut;
+    font-size: Theme.taille-petite;
+    color: Theme.texte-secondaire;
+    wrap: word-wrap;
+}
+
+component Cellule inherits Text {
+    horizontal-alignment: Theme.debut;
+    vertical-alignment: top;
+    wrap: word-wrap;
+}
+
+component FiltreDate inherits VerticalLayout {
+    in property <string> libelle;
+    in-out property <string> valeur <=> champ.text;
+
+    spacing: 4px;
+    width: 116px;
+
+    Intitule {
+        text: root.libelle;
+    }
+
+    champ := ChampLigne {
+        placeholder-text: "jj/mm/aaaa";
+        edited => {
+            AuditApi.filtrer(false);
+        }
+        accepted => {
+            AuditApi.filtrer(true);
+        }
+    }
+}
+
+export component PageAudit inherits Rectangle {
+    property <length> marge: 24px;
+    property <length> utile: root.width - 2 * root.marge - 16px;
+    property <length> col-date: 84px;
+    property <length> col-utilisateur: max(96px, root.utile * 0.2);
+    property <length> col-operation: max(120px, (root.utile - root.col-date - root.col-utilisateur - 36px) * 0.5);
+    property <length> col-element: max(100px, root.utile - root.col-date - root.col-utilisateur - root.col-operation - 36px);
+    property <bool> filtree: AuditApi.du != "" || AuditApi.au != "" || AuditApi.compte > 0 || AuditApi.action > 0;
+
+    init => {
+        AuditApi.ouvrir();
+    }
+
+    VerticalLayout {
+        padding-left: root.marge;
+        padding-right: root.marge;
+        padding-top: 20px;
+        padding-bottom: 16px;
+        spacing: 10px;
+
+        Titre {
+            text: @tr("Journal d'audit");
+        }
+
+        Text {
+            horizontal-alignment: Theme.debut;
+            text: @tr("Qui a fait quoi et quand, du plus récent au plus ancien. Rien ne s'y modifie ni ne s'y efface.");
+            color: Theme.texte-secondaire;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            FiltreDate {
+                libelle: @tr("Du");
+                valeur <=> AuditApi.du;
+            }
+
+            FiltreDate {
+                libelle: @tr("Au");
+                valeur <=> AuditApi.au;
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+
+                Intitule {
+                    text: @tr("Utilisateur");
+                }
+
+                ListeDeroulante {
+                    model: AuditApi.comptes;
+                    current-index <=> AuditApi.compte;
+                    selected => {
+                        AuditApi.filtrer(true);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+
+                Intitule {
+                    text: @tr("Action");
+                }
+
+                ListeDeroulante {
+                    model: AuditApi.actions;
+                    current-index <=> AuditApi.action;
+                    selected => {
+                        AuditApi.filtrer(true);
+                    }
+                }
+            }
+        }
+
+        if AuditApi.erreur-date != "": MessageErreur {
+            text: AuditApi.erreur-date;
+        }
+
+        if AuditApi.message != "": MessageErreur {
+            text: AuditApi.message;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            padding-left: 8px;
+
+            Intitule {
+                width: root.col-date;
+                text: @tr("Date et heure");
+            }
+
+            Intitule {
+                width: root.col-utilisateur;
+                text: @tr("Utilisateur");
+            }
+
+            Intitule {
+                width: root.col-operation;
+                text: @tr("Action");
+            }
+
+            Intitule {
+                width: root.col-element;
+                text: @tr("Sur quoi");
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.bordure;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            // La liste reste en place pendant la lecture : rien ne clignote.
+            ListView {
+                for l in AuditApi.lignes: Rectangle {
+                    height: max(44px, rangee.preferred-height);
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.bordure;
+                    }
+
+                    rangee := HorizontalLayout {
+                        padding: 8px;
+                        spacing: 12px;
+                        alignment: start;
+
+                        Cellule {
+                            width: root.col-date;
+                            text: l.date;
+                        }
+
+                        Cellule {
+                            width: root.col-utilisateur;
+                            text: l.utilisateur;
+                        }
+
+                        Cellule {
+                            width: root.col-operation;
+                            text: l.operation;
+                        }
+
+                        Cellule {
+                            width: root.col-element;
+                            text: l.element;
+                        }
+                    }
+                }
+            }
+
+            if AuditApi.lignes.length == 0 && AuditApi.message == "": VerticalLayout {
+                alignment: center;
+
+                Text {
+                    horizontal-alignment: center;
+                    color: Theme.texte-secondaire;
+                    wrap: word-wrap;
+                    text: !AuditApi.lu ? @tr("Lecture du journal…")
+                        : root.filtree ? @tr("Aucune ligne ne correspond à ces filtres.")
+                        : @tr("Le journal d'audit est vide.");
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            if root.filtree: Bouton {
+                text: @tr("Effacer les filtres");
+                clicked => {
+                    AuditApi.effacer();
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: Theme.fin;
+                vertical-alignment: center;
+                color: Theme.texte-secondaire;
+                text: AuditApi.attente ? @tr("Lecture…") : @tr("Page {}", AuditApi.page);
+            }
+
+            Bouton {
+                text: @tr("Plus récentes");
+                enabled: AuditApi.page > 1 && !AuditApi.attente;
+                clicked => {
+                    AuditApi.voir-recentes();
+                }
+            }
+
+            Bouton {
+                text: @tr("Plus anciennes");
+                enabled: AuditApi.anciennes && !AuditApi.attente;
+                clicked => {
+                    AuditApi.voir-anciennes();
+                }
+            }
+        }
+    }
+}

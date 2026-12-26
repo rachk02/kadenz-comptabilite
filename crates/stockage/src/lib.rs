@@ -27,7 +27,7 @@ mod ventilations;
 #[cfg(test)]
 mod essais;
 
-pub use audit::EntreeAudit;
+pub use audit::{EntreeAudit, FiltreAudit, LigneAudit, PageAudit};
 pub use base::version_schema_application;
 pub use cloture::{Cloture, Controle, ENTREPRISE_INDIVIDUELLE, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};

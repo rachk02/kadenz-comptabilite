@@ -32,6 +32,8 @@ export { CompteImportUi, ImportKadenzApi, JournalImportUi, LigneImportUi, PieceI
 export { AlerteTdbUi, CarteTdbUi, DetailTdbUi, TableauDeBordApi }
 export { PointTdbUi } from "tendance.slint";
 export { LigneTiersUi, TiersApi, LigneCompteUi, PlanApi }
+import { AuditApi, LigneAuditUi } from "audit.slint";
+export { LigneAuditUi, AuditApi }
 export { Affichage, Alerte, BanqueApi, BarreFenetreApi, Confirmation, LettrageApi, Menu, Page, Pied, Produit, ReglagesApi, Rubrique, SaisieApi, SessionApi, Theme }
 
 export component FenetrePrincipale inherits Window {
@@ -93,6 +95,7 @@ export component FenetrePrincipale inherits Window {
             ImportKadenzApi.oublier();
             TableauDeBordApi.oublier();
             TiersApi.oublier();
+            AuditApi.oublier();
             PlanApi.oublier();
         }
     }

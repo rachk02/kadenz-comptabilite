@@ -38,7 +38,7 @@ impl Role {
         use Droit::*;
         match self {
             Role::Administrateur => true,
-            Role::Comptable => droit != GererUtilisateurs,
+            Role::Comptable => !matches!(droit, GererUtilisateurs | ConsulterAudit),
             Role::Saisie => matches!(droit, Consulter | Saisir),
             Role::Consultation => matches!(droit, Consulter | Exporter),
         }
@@ -55,6 +55,8 @@ pub enum Droit {
     Exporter,
     Sauvegarder,
     GererUtilisateurs,
+    /// Lire le journal d'audit : l'administrateur seul.
+    ConsulterAudit,
 }
 
 impl fmt::Display for Droit {
@@ -68,6 +70,7 @@ impl fmt::Display for Droit {
             Droit::Exporter => "exporter",
             Droit::Sauvegarder => "sauvegarder",
             Droit::GererUtilisateurs => "gérer les utilisateurs",
+            Droit::ConsulterAudit => "consulter le journal d'audit",
         })
     }
 }
