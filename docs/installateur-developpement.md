@@ -20,7 +20,9 @@ Sorties, hors de git, dans `<cible>\installateur` (`CARGO_TARGET_DIR`, sinon `ta
 - `KadenzComptabiliteSetup-<version>.exe` ;
 - `contenu\`, les fichiers livrés à côté de l'application.
 
-L'option `-SansCompilation` reprend l'exécutable déjà compilé.
+Garder le verrou jusqu'à la fin de `construire.ps1`, pas seulement de cargo : WiX lit l'exécutable dans la cible partagée.
+
+L'option `-SansCompilation` reprend l'exécutable déjà compilé. Elle ne s'emploie que juste après une compilation de ce même arbre, sans avoir rendu le verrou : le contrôle de date du script ne voit pas un exécutable venu d'un autre arbre.
 
 **Polices.** Si la compilation trouve ABC Diatype, l'exécutable l'embarque. Pour un exécutable en Inter, donner à `KADENZ_POLICES` un dossier sans ces polices avant de compiler.
 
