@@ -45,6 +45,16 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
     ("piece_jointe", "ajout", "Ajout d'une pièce jointe"),
     ("piece_jointe", "retrait", "Retrait d'une pièce jointe"),
     ("piece_jointe", "validation", "Pièce jointe validée"),
+    (
+        "ventilation_smt",
+        "modification",
+        "Ventilation d'une écriture par rubrique",
+    ),
+    (
+        "ventilation_smt",
+        "ajout sur exercice clos",
+        "Ventilation ajoutée sur un exercice clos",
+    ),
     ("lettrage", "creation", "Lettrage"),
     ("lettrage", "annulation", "Annulation d'un lettrage"),
     ("releve", "import", "Import d'un relevé bancaire"),
@@ -114,7 +124,7 @@ const FAMILLES: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "Brouillard et écritures",
-        &["brouillon", "ecriture", "piece_jointe"],
+        &["brouillon", "ecriture", "piece_jointe", "ventilation_smt"],
         &[],
     ),
     (
@@ -213,6 +223,11 @@ fn element(e: &EntreeAudit) -> String {
         ("brouillon", _) => format!("Brouillard n° {id}"),
         ("ecriture", _) => match (apres("journal"), apres("numero"), apres("exercice")) {
             (Some(j), Some(n), Some(x)) => format!("Journal {j}, n° {n}, exercice {x}"),
+            _ => String::new(),
+        },
+        // La clé est « exercice journal numéro ».
+        ("ventilation_smt", _) => match id.split(' ').collect::<Vec<_>>()[..] {
+            [x, j, n] => format!("Journal {j}, n° {n}, exercice {x}"),
             _ => String::new(),
         },
         ("piece_jointe", _) => apres("nom")
