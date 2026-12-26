@@ -160,6 +160,8 @@ pub(super) struct Prepare {
     exercice: compta_domaine::Exercice,
     monnaie: Monnaie,
     origine: Origine,
+    /// Le mois d'un journal de trésorerie ; absent : tout l'exercice.
+    periode: Option<(NaiveDate, NaiveDate)>,
 }
 
 impl Prepare {
@@ -170,8 +172,8 @@ impl Prepare {
             date: self.date,
             dossier: self.dossier.clone(),
             exercice: &self.exercice,
-            debut: self.exercice.debut(),
-            fin: self.exercice.fin(),
+            debut: self.periode.map_or(self.exercice.debut(), |p| p.0),
+            fin: self.periode.map_or(self.exercice.fin(), |p| p.1),
             monnaie: &self.monnaie,
             intitules: &intitules,
         };
@@ -192,7 +194,7 @@ pub(super) fn preparer(
 ) -> Lu<Prepare> {
     dossier.exiger_export(u)?;
     const SANS: &str = "Le dossier n'a pas d'exercice.";
-    let (livre, choisi) = if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
+    let (livre, choisi, periode) = if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
         let c = smt::consulter(dossier, u, exercice, journal)?.ok_or(SANS)?;
         let rang = match onglet {
             Onglet::Bilan => 0,
@@ -200,13 +202,15 @@ pub(super) fn preparer(
             Onglet::Flux => 2,
             Onglet::Notes => 3,
         };
-        (c.livre(rang), c.exercice)
+        let periode = (rang == 2).then(|| c.periode_du_journal()).flatten();
+        (c.livre(rang), c.exercice, periode)
     } else {
         let c = consulter(dossier, u, exercice)?.ok_or(SANS)?;
-        (livre(&c, onglet), c.exercice)
+        (livre(&c, onglet), c.exercice, None)
     };
     let fiche = dossier.fiche(u)?;
     Ok(Prepare {
+        periode,
         livre,
         numero: dossier.derniere_edition()? + 1,
         date,

@@ -12,11 +12,12 @@ use compta_domaine::{
 use compta_editions::Livre;
 use compta_editions::etats::{self as modeles, Signalement, VENTILATIONS_SMT};
 use compta_etats::smt::{
-    Case, EtatVentilation, JournalSmt, LigneSmt, Motif, NoteSmt, Rubrique, Smt, Ventilations,
-    calculer, journal_tresorerie, mouvement_tresorerie, notes, ventilation_acceptee,
+    Case, EtatVentilation, HORS_RESULTAT_NOTE_4, JournalSmt, LigneSmt, Motif, NoteSmt, Rubrique,
+    Smt, Ventilations, calculer, journal_tresorerie, mouvement_tresorerie, notes,
+    ventilation_acceptee,
 };
 use compta_stockage::{Dossier, Droit, ENTREPRISE_INDIVIDUELLE, Systeme, Utilisateur};
-use slint::{ComponentHandle, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
 use super::lecture::{self, Lu, montant};
 use super::{afficher, avec, ecrire, modele, textes};
@@ -29,6 +30,8 @@ use crate::{
 const CHOIX: &str = "Choix du logiciel, non cité par le texte officiel : le rattachement des \
                      comptes aux lignes et la ventilation des recettes et des dépenses.";
 /// Rubriques d'une ventilation, dans l'ordre de la fiche ; 0 : hors résultat.
+const SANS_VENTILER: &str = "Votre rôle ne permet ni de ventiler ni de modifier les notes : il faut \
+                             le droit de paramétrer le dossier.";
 /// Code gardé des achats de matières et fournitures (ligne 5).
 const MATIERES: u8 = 11;
 const RUBRIQUES: [u8; 10] = [2, 3, 5, MATIERES, 6, 7, 8, 9, 10, 0];
@@ -324,10 +327,17 @@ impl Contenu {
                  journal pour la caisse."
                     .into(),
             );
-            textes.push(format!(
-                "Colonne « {} » ajoutée par le logiciel, comme le permet le NB de la note 4.",
-                VENTILATIONS_SMT[9]
-            ));
+            let servie = self
+                .journal
+                .lignes
+                .iter()
+                .any(|l| l.ventilation.iter().any(|v| v.0 == HORS_RESULTAT_NOTE_4));
+            if servie {
+                textes.push(format!(
+                    "Colonne « {} » ajoutée par le logiciel, comme le permet le NB de la note 4.",
+                    VENTILATIONS_SMT[9]
+                ));
+            }
         }
         textes.push(CHOIX.into());
         textes
@@ -370,7 +380,7 @@ impl Contenu {
                 "Total passif".into(),
                 String::new(),
                 "Non calculé".into(),
-                String::new(),
+                "Non calculé".into(),
             ],
             true,
             false,
@@ -532,8 +542,23 @@ impl Contenu {
         .collect()
     }
 
+    /// Début et fin du mois du journal montré.
+    pub(crate) fn periode_du_journal(&self) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+        let debut = *self.mois.get(self.mois_choisi)?;
+        let periode = self
+            .exercice
+            .periodes()
+            .into_iter()
+            .find(|p| p.debut == debut)?;
+        Some((periode.debut, periode.fin))
+    }
+
     pub(crate) fn livre(&self, onglet: usize) -> Livre {
-        let debut = self.exercice.debut();
+        let debut = match onglet {
+            2 => self.periode_du_journal().map(|p| p.0),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.exercice.debut());
         let signales: Vec<Signalement> = self
             .messages(onglet)
             .into_iter()
@@ -633,6 +658,12 @@ struct Etat {
     comptes_fiche: Vec<NumeroCompte>,
     ventiler: Option<RefEcriture>,
     champs: Vec<String>,
+    /// Les cases à l'ouverture de la fiche, avant toute frappe.
+    champs_initiaux: Vec<String>,
+    /// Ventilations tapées et pas enregistrées, par écriture.
+    saisies_fiche: BTreeMap<RefEcriture, Vec<String>>,
+    /// Compte dont la lecture est attendue par la fiche.
+    compte_demande: Option<NumeroCompte>,
     /// Textes de notes tapés et pas enregistrés, par exercice et titre.
     brouillons: BTreeMap<(CodeExercice, String), String>,
 }
@@ -696,7 +727,7 @@ pub(super) fn montrer(f: &FenetrePrincipale, c: Contenu) {
             .into(),
     );
     let smt = f.global::<SmtApi>();
-    smt.set_lecture_seule(if c.peut_saisir { "" } else { super::SEUL }.into());
+    smt.set_lecture_seule(if c.peut_saisir { "" } else { SANS_VENTILER }.into());
     smt.set_bilan_lignes(lignes_ui(c.bilan_lignes()));
     smt.set_resultat_lignes(lignes_ui(
         c.smt
@@ -805,7 +836,7 @@ fn montrer_notes(f: &FenetrePrincipale) {
 
 /// Nombre de notes tapées et pas enregistrées.
 pub(super) fn non_enregistrees() -> usize {
-    etat(|e| e.brouillons.len())
+    etat(|e| e.brouillons.len() + e.saisies_fiche.len())
 }
 
 /// Titres des notes de l'exercice tapées et pas enregistrées.
@@ -853,7 +884,10 @@ pub(super) fn vider(f: &FenetrePrincipale) {
 
 /// Dossier refermé : rien de lui ne reste.
 pub(super) fn oublier(f: &FenetrePrincipale) {
-    etat(|e| e.brouillons.clear());
+    etat(|e| {
+        e.brouillons.clear();
+        e.saisies_fiche.clear();
+    });
     vider(f);
     let smt = f.global::<SmtApi>();
     smt.set_individuelle(false);
@@ -871,7 +905,7 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
         return;
     };
     let gardees = c.ventilations.get(cible);
-    let champs: Vec<String> = RUBRIQUES
+    let initiaux: Vec<String> = RUBRIQUES
         .iter()
         .map(|code| {
             gardees
@@ -881,9 +915,14 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
         })
         .collect();
     let smt = f.global::<SmtApi>();
+    let ferme = c.clos.contains(&cible.exercice);
+    let saisie = etat(|e| e.saisies_fiche.get(cible).cloned());
+    let reprise = saisie.is_some() && !(ferme && gardees.is_some());
+    let champs = saisie
+        .filter(|_| reprise)
+        .unwrap_or_else(|| initiaux.clone());
     let element = c.element(cible);
     smt.set_fiche_titre("Ventilation".into());
-    let ferme = c.clos.contains(&cible.exercice);
     smt.set_ventilation_close(if ferme && gardees.is_some() {
         format!(
             "L'exercice {} est clos : ses ventilations ne se modifient plus.",
@@ -922,26 +961,31 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
                  modifiera plus.",
                 cible.exercice.as_str()
             )
-        })),
+        }))
+        .chain(reprise.then(|| "Saisie reprise, pas encore enregistrée.".into())),
     ));
     smt.set_champs(modele(
         RUBRIQUES
             .iter()
             .zip(&champs)
             .map(|(code, texte)| ChampVentilationUi {
-                libelle: c
-                    .smt
-                    .resultat
-                    .iter()
-                    .find(|l| l.ordre == *code)
-                    .map_or_else(
-                        || {
-                            "Hors résultat (exploitant, emprunt, immobilisation) : entrée \
+                libelle: match *code {
+                    5 => "Dépenses sur achats de marchandises".into(),
+                    MATIERES => "Dépenses sur achats de matières et fournitures".into(),
+                    _ => c
+                        .smt
+                        .resultat
+                        .iter()
+                        .find(|l| l.ordre == *code)
+                        .map_or_else(
+                            || {
+                                "Hors résultat (exploitant, emprunt, immobilisation) : entrée \
                              positive, sortie négative"
-                                .into()
-                        },
-                        |l| l.libelle.as_str().into(),
-                    ),
+                                    .into()
+                            },
+                            |l| l.libelle.as_str().into(),
+                        ),
+                },
                 texte: texte.as_str().into(),
             })
             .collect(),
@@ -952,7 +996,9 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
     etat(|e| {
         e.ventiler = Some(cible.clone());
         e.champs = champs;
+        e.champs_initiaux = initiaux;
     });
+    smt.set_fiche_ouverture(smt.get_fiche_ouverture().wrapping_add(1));
 }
 
 fn ouvrir_compte(f: &FenetrePrincipale, compte: NumeroCompte) {
@@ -964,6 +1010,7 @@ fn ouvrir_compte(f: &FenetrePrincipale, compte: NumeroCompte) {
     smt.set_fiche_infos(textes(["Lecture des écritures...".to_string()]));
     smt.set_fiche_mouvements(ModelRc::default());
     smt.set_fiche(2);
+    etat(|e| e.compte_demande = Some(compte.clone()));
     let code = c.exercice.code().clone();
     let libelle = c.libelle(compte.as_str()).to_string();
     let faible = f.as_weak();
@@ -975,7 +1022,7 @@ fn ouvrir_compte(f: &FenetrePrincipale, compte: NumeroCompte) {
             let Some(lu) = lu else { return };
             let _ = faible.upgrade_in_event_loop(move |f| {
                 let smt = f.global::<SmtApi>();
-                if smt.get_fiche() != 2 {
+                if smt.get_fiche() != 2 || etat(|e| e.compte_demande.as_ref() != Some(&compte)) {
                     return;
                 }
                 match lu {
@@ -1042,6 +1089,33 @@ fn ouvrir(f: &FenetrePrincipale, onglet: i32, rang: usize) {
     etat(|e| e.comptes_fiche = numeros);
 }
 
+/// Une case tapée : le modèle affiché la suit, et la saisie se garde tant
+/// qu'elle n'est pas enregistrée.
+fn champ(f: &FenetrePrincipale, rang: i32, texte: &str) {
+    let Ok(rang) = usize::try_from(rang) else {
+        return;
+    };
+    let champs = f.global::<SmtApi>().get_champs();
+    if let Some(mut c) = champs.row_data(rang) {
+        c.texte = texte.into();
+        champs.set_row_data(rang, c);
+    }
+    etat(|e| {
+        let Some(c) = e.champs.get_mut(rang) else {
+            return;
+        };
+        *c = texte.to_string();
+        if let Some(cible) = e.ventiler.clone() {
+            if e.champs == e.champs_initiaux {
+                e.saisies_fiche.remove(&cible);
+            } else {
+                e.saisies_fiche.insert(cible, e.champs.clone());
+            }
+        }
+    });
+    avec(|e, f| super::compter(e, f));
+}
+
 /// Enregistre la ventilation de la fiche ; `vide` la retire.
 fn ventiler(f: &FenetrePrincipale, vide: bool) {
     let smt = f.global::<SmtApi>();
@@ -1063,12 +1137,23 @@ fn ventiler(f: &FenetrePrincipale, vide: bool) {
                 None => Err(super::FERME.into()),
             };
             let _ = fenetre.upgrade_in_event_loop(move |_| {
-                avec(|e, f| match fait {
-                    Ok(()) => {
-                        f.global::<SmtApi>().set_fiche(0);
-                        afficher(e, f);
+                avec(|e, f| {
+                    // La fiche a pu changer d'écriture pendant l'enregistrement.
+                    let smt = f.global::<SmtApi>();
+                    let courante =
+                        smt.get_fiche() == 3 && etat(|s| s.ventiler.as_ref() == Some(&cible));
+                    match fait {
+                        Ok(()) => {
+                            etat(|s| s.saisies_fiche.remove(&cible));
+                            if courante {
+                                smt.set_fiche(0);
+                            }
+                            super::compter(e, f);
+                            afficher(e, f);
+                        }
+                        Err(m) if courante => smt.set_fiche_erreur(m.into()),
+                        Err(m) => smt.set_message(m.into()),
                     }
-                    Err(m) => f.global::<SmtApi>().set_fiche_erreur(m.into()),
                 });
             });
         }));
@@ -1206,13 +1291,7 @@ pub(super) fn installer(f: &FenetrePrincipale) {
         f.global::<SmtApi>().set_fiche(0);
         avec(afficher);
     });
-    api.on_champ(|rang, texte| {
-        etat(|e| {
-            if let Some(c) = usize::try_from(rang).ok().and_then(|r| e.champs.get_mut(r)) {
-                *c = texte.to_string();
-            }
-        });
-    });
+    quand!(on_champ, |f, rang, texte| champ(&f, rang, &texte));
     quand!(on_ventiler, |f| ventiler(&f, false));
     quand!(on_retirer, |f| ventiler(&f, true));
     quand!(on_choisir_note, |f, rang| {

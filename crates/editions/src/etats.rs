@@ -322,7 +322,7 @@ pub fn smt_bilan(debut: chrono::NaiveDate, smt: &Smt, signales: &[Signalement]) 
         texte("Total passif"),
         Valeur::Vide,
         texte("Non calculé"),
-        Valeur::Vide,
+        texte("Non calculé"),
     ]));
     annexer(&mut l.rangees, 5, 3, signales);
     l

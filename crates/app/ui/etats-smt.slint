@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { ColonneEtat, LigneEtatUi, Tableau } from "tableau-etat.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
-import { Affichage, Bouton, ChampLigne, FicheLaterale, MessageErreur, Section, Theme, ZoneTexte } from "composants.slint";
+import { Affichage, Bouton, ChampLigne, Confirmation, FicheLaterale, MessageErreur, Section, Theme, ZoneTexte } from "composants.slint";
 
 export struct MouvementUi {
     entete: string,
@@ -80,6 +80,8 @@ export global SmtApi {
     in property <string> lecture-seule;
     // Exercice de l'écriture clos : la phrase qui le dit, sinon vide.
     in property <string> ventilation-close;
+    // Augmente à chaque ouverture d'une ventilation : la fiche remonte en haut.
+    in property <int> fiche-ouverture;
 
     // Réglage des Paramètres : le résultat se vire au compte 103.
     in property <bool> individuelle;
@@ -242,9 +244,47 @@ component Fiche inherits FicheLaterale {
         SmtApi.fiche = 0;
     }
 
+    // « Retirer » attend la réponse de la fenêtre de confirmation.
+    property <bool> demande;
+    property <int> reponses: Confirmation.reponses;
+    changed reponses => {
+        if (root.demande && Confirmation.accepte) {
+            SmtApi.retirer();
+        }
+        root.demande = false;
+    }
+
+    property <int> ouverture: SmtApi.fiche-ouverture;
+    changed ouverture => {
+        defile.content-y = 0;
+    }
+
+    // Le défilement suit le focus. Slint ne donne pas le focus à une case
+    // entièrement hors de la vue : les voisines du focus restent visibles.
+    function suivre(sommet: length, taille: length) {
+        let haut = sommet - 72px;
+        let hauteur = taille + 144px;
+        if (haut + defile.content-y < 0) {
+            defile.content-y = -haut;
+        }
+        if (haut + hauteur + defile.content-y > defile.visible-height) {
+            defile.content-y = defile.visible-height - haut - hauteur;
+        }
+    }
+
     // Une barre de défilement : la fiche de ventilation dépasse une petite fenêtre.
-    ScrollView {
+    // La hauteur du contenu est donnée : les textes renvoyés à la ligne comptent.
+    defile := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: max(repere.y + 8px, self.visible-height);
+
         corps := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: defile.visible-width;
+            // Haute assez : la fin du contenu donne la hauteur à faire défiler.
+            height: 4000px;
             padding-right: 14px;
             alignment: start;
             spacing: 6px;
@@ -302,6 +342,13 @@ component Fiche inherits FicheLaterale {
                         text: c.texte;
                         read-only: SmtApi.lecture-seule != "" || SmtApi.ventilation-close != "";
                         horizontal-alignment: right;
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                // Avec le libellé au-dessus.
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 36px,
+                                    self.height + 36px);
+                            }
+                        }
                         edited(t) => {
                             SmtApi.champ(i, t);
                         }
@@ -330,16 +377,35 @@ component Fiche inherits FicheLaterale {
                         clicked => {
                             SmtApi.ventiler();
                         }
+                        changed a-le-focus => {
+                            if (self.a-le-focus) {
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 4px,
+                                    self.height + 8px);
+                            }
+                        }
                     }
 
                     if SmtApi.ventilee: Bouton {
                         text: @tr("Retirer");
                         enabled: SmtApi.lecture-seule == "";
                         clicked => {
-                            SmtApi.retirer();
+                            root.demande = true;
+                            Confirmation.demander(@tr("Retirer la ventilation ? L'écriture sera de nouveau classée d'après ses seuls comptes."),
+                                @tr("Retirer"), true);
+                            Confirmation.prudent = true;
+                        }
+                        changed a-le-focus => {
+                            if (self.a-le-focus) {
+                                root.suivre(self.absolute-position.y - corps.absolute-position.y - 4px,
+                                    self.height + 8px);
+                            }
                         }
                     }
                 }
+            }
+
+            repere := Rectangle {
+                height: 0px;
             }
         }
     }
@@ -489,6 +555,9 @@ export component CorpsSmt inherits VerticalLayout {
     in property <string> precedent;
 
     property <string> avant: root.precedent != "" ? root.precedent : @tr("N-1");
+    // Peu de place, et moins encore avec la fiche : des colonnes s'effacent.
+    property <bool> etroit: self.width < 900px;
+    property <bool> serre: SmtApi.fiche != 0 && self.width < 1100px;
 
     spacing: 6px;
 
@@ -525,7 +594,10 @@ export component CorpsSmt inherits VerticalLayout {
 
         if root.onglet == 0: Etat {
             rang: 0;
-            colonnes: [
+            colonnes: root.serre ? [
+                { titre: @tr("Libellé"), champ: 0, largeur: 0, nombre: false },
+                { titre: root.code, champ: 2, largeur: 110, nombre: true },
+            ] : [
                 { titre: @tr("Libellé"), champ: 0, largeur: 0, nombre: false },
                 { titre: @tr("Note"), champ: 1, largeur: 52, nombre: false },
                 { titre: root.code, champ: 2, largeur: 130, nombre: true },
@@ -537,7 +609,10 @@ export component CorpsSmt inherits VerticalLayout {
 
         if root.onglet == 1: Etat {
             rang: 1;
-            colonnes: [
+            colonnes: root.serre ? [
+                { titre: @tr("Rubriques"), champ: 0, largeur: 0, nombre: false },
+                { titre: root.code, champ: 2, largeur: 110, nombre: true },
+            ] : [
                 { titre: @tr("Rubriques"), champ: 0, largeur: 0, nombre: false },
                 { titre: @tr("Note"), champ: 1, largeur: 52, nombre: false },
                 { titre: root.code, champ: 2, largeur: 130, nombre: true },
@@ -549,18 +624,25 @@ export component CorpsSmt inherits VerticalLayout {
 
         if root.onglet == 2: Etat {
             rang: 2;
-            colonnes: [
+            colonnes: root.serre ? [
+                { titre: @tr("Date"), champ: 0, largeur: 88, nombre: false },
+                { titre: @tr("Libellés"), champ: 1, largeur: 0, nombre: false },
+                { titre: @tr("Recettes"), champ: 2, largeur: 80, nombre: true },
+                { titre: @tr("Dépenses"), champ: 3, largeur: 80, nombre: true },
+            ] : [
                 { titre: @tr("Date"), champ: 0, largeur: 92, nombre: false },
                 { titre: @tr("Libellés"), champ: 1, largeur: 0, nombre: false },
-                { titre: @tr("Recettes"), champ: 2, largeur: 100, nombre: true },
-                { titre: @tr("Dépenses"), champ: 3, largeur: 100, nombre: true },
-                { titre: @tr("Solde"), champ: 4, largeur: 108, nombre: true },
-                { titre: @tr("Ventilation"), champ: 5, largeur: 220, nombre: false },
+                { titre: @tr("Recettes"), champ: 2, largeur: root.etroit ? 82 : 100, nombre: true },
+                { titre: @tr("Dépenses"), champ: 3, largeur: root.etroit ? 82 : 100, nombre: true },
+                { titre: @tr("Solde"), champ: 4, largeur: root.etroit ? 90 : 108, nombre: true },
+                { titre: @tr("Ventilation"), champ: 5, largeur: root.etroit ? 124 : 220, nombre: false },
             ];
             lignes: SmtApi.journal-lignes;
             messages: SmtApi.journal-messages;
         }
 
-        Fiche { }
+        Fiche {
+            largeur: root.etroit ? 300px : 340px;
+        }
     }
 }

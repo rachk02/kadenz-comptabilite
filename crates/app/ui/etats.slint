@@ -902,6 +902,8 @@ export component PageEtats inherits FocusScope {
     }
 
     init => {
+        // Une fiche ne se retrouve pas en revenant sur la page : sa saisie est gardée.
+        SmtApi.fiche = 0;
         EtatsApi.afficher();
     }
 
