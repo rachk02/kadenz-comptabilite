@@ -772,6 +772,7 @@ fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
         ecart.unwrap().derniere_operation.to_string()
     );
     assert_eq!(apres["date_du_poste"], aujourd_hui().to_string());
+    assert_eq!(apres["mois"], "2027-01-01");
     // La date injectée reste loin de l'horloge réelle de l'audit : chaque
     // clôture suivante se confirme aussi, et celle de l'exercice de même.
     for _ in 0..10 {
@@ -792,6 +793,8 @@ fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
         )
         .unwrap();
     assert_eq!(inscrites(&e).len(), avant + 1);
+    let derniere = inscrites(&e).remove(0);
+    assert_eq!(derniere.apres.unwrap()["exercice"], "2027");
 }
 
 fn individuelle(e: &mut Essai) {
@@ -1046,4 +1049,38 @@ fn un_ecart_confirme_a_une_cloture_n_est_plus_demande() {
     let plus_tard = jour + chrono::Days::new(40);
     let suivant = e.dossier.ecart_horloge(&e.admin, plus_tard).unwrap();
     assert_eq!(suivant.map(|x| x.derniere_operation), Some(jour));
+}
+
+/// Relecture : de deux écarts, c'est le plus ancien qui se montre, et la seule
+/// confirmation les inscrit tous.
+#[test]
+fn rc_de_deux_ecarts_le_plus_ancien_se_montre_et_tous_s_inscrivent() {
+    let mut e = avec_exercices(2028);
+    let dans_j = |n| chrono::Local::now().date_naive() + chrono::TimeDelta::days(n);
+    // Trou 0 -> 100, puis trou 100 -> 200.
+    inscrire_au_jour(&e, 100);
+    let ecart = e.dossier.ecart_horloge(&e.admin, dans_j(200)).unwrap();
+    let x = ecart.unwrap();
+    assert_eq!((x.derniere_operation, x.reprise), (dans_j(0), dans_j(100)));
+    e.dossier
+        .clore_periode_confirmee(&e.admin, dans_j(200), ecart)
+        .unwrap();
+    let entree = e
+        .dossier
+        .audit(&e.admin, 0, 1000)
+        .unwrap()
+        .into_iter()
+        .find(|a| a.entite == "horloge")
+        .unwrap();
+    let apres = entree.apres.unwrap();
+    assert_eq!(apres["mois"], "2027-01-01");
+    assert_eq!(
+        apres["ecarts"],
+        serde_json::json!([
+            { "avant": dans_j(0).to_string(), "apres": dans_j(100).to_string() },
+            { "avant": dans_j(100).to_string(), "apres": dans_j(200).to_string() },
+        ])
+    );
+    // La confirmation, inscrite au jour réel, les couvre tous les deux.
+    assert_eq!(saut(&e), None);
 }
