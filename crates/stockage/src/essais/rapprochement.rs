@@ -261,3 +261,33 @@ fn correction_pointee_banque_seule_et_releve_scelle() {
         .unwrap();
     assert!(e.dossier.depointer(&e.admin, pointage).is_err());
 }
+
+#[test]
+fn un_compte_a_releve_ne_se_subdivise_ni_ne_se_supprime() {
+    let mut e = Essai::neuf();
+    let banque = compte(&format!("{}01", e.banque.as_str()));
+    e.dossier
+        .ajouter_compte(&e.admin, &banque, "Banque d'essai à Bobo-Dioulasso")
+        .unwrap();
+    let releve = Releve {
+        ouverture: Montant::new(0),
+        cloture: Montant::new(100),
+        lignes: vec![LigneReleve {
+            date: jour(3, 6),
+            libelle: "Dépôt n° 1".into(),
+            reference: String::new(),
+            montant: Montant::new(100),
+        }],
+    };
+    let id = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"r", &releve)
+        .unwrap();
+    let sous = compte(&format!("{}1", banque.as_str()));
+    let refus = e.dossier.ajouter_compte(&e.admin, &sous, "Refusé");
+    assert!(refus.unwrap_err().to_string().contains("relevé de banque"));
+    // Même annulé, le relevé garde son compte.
+    e.dossier.annuler_releve(&e.admin, id).unwrap();
+    let refus = e.dossier.supprimer_compte(&e.admin, &banque);
+    assert!(refus.unwrap_err().to_string().contains("relevé de banque"));
+}

@@ -1333,4 +1333,66 @@ fn le_plan_se_modifie_avec_le_droit_de_parametrer() {
     assert_eq!(entree.apres.as_ref().unwrap()["ferme"], true);
 }
 
+#[test]
+fn un_compte_cite_ne_se_supprime_pas() {
+    let mut e = Essai::neuf();
+    let parent = detail(&e.dossier, &e.admin, "443");
+    let sous = compte(&format!("{}01", parent.as_str()));
+    e.dossier
+        .ajouter_compte(&e.admin, &sous, "TVA d'essai « œuvre »")
+        .unwrap();
+    let refuse = |e: &mut Essai, usage: &str| {
+        let refus = e.dossier.supprimer_compte(&e.admin, &sous).unwrap_err();
+        assert!(refus.to_string().contains(usage), "{refus}");
+    };
+
+    let mut saisie = e.saisie("B-1", 100);
+    saisie.lignes[0].compte = sous.clone();
+    let brouillard = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &saisie)
+        .unwrap();
+    refuse(&mut e, "à un brouillard");
+    e.dossier
+        .conn
+        .execute("DELETE FROM brouillon WHERE id = ?1", [brouillard])
+        .unwrap();
+
+    e.dossier
+        .conn
+        .execute_batch(&format!(
+            "INSERT INTO modele_ecriture VALUES (1, 'Essai', 'VT', '', '');
+             INSERT INTO modele_ligne VALUES (1, 1, '{}', 1, 100);",
+            sous.as_str()
+        ))
+        .unwrap();
+    refuse(&mut e, "à un modèle");
+    e.dossier
+        .conn
+        .execute_batch("DELETE FROM modele_ligne; DELETE FROM modele_ecriture;")
+        .unwrap();
+
+    let taux = compta_domaine::tva::TauxTva {
+        libelle: "Normal".into(),
+        centiemes: 1800,
+        comptes: vec![sous.clone()],
+    };
+    e.dossier.regler_taux_tva(&e.admin, &[taux]).unwrap();
+    refuse(&mut e, "à un taux de TVA");
+    e.dossier.regler_taux_tva(&e.admin, &[]).unwrap();
+    e.dossier.supprimer_compte(&e.admin, &sous).unwrap();
+}
+
+#[test]
+fn les_comptes_du_resultat_ne_se_subdivisent_pas() {
+    let mut e = Essai::neuf();
+    for numero in ["1311", "13901"] {
+        let refus = e
+            .dossier
+            .ajouter_compte(&e.admin, &compte(numero), "Résultat d'essai")
+            .unwrap_err();
+        assert!(refus.to_string().contains("résultat"), "{refus}");
+    }
+}
+
 mod ventilations;

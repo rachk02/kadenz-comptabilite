@@ -327,6 +327,44 @@ fn a_des_mouvements(conn: &Connection, numero: &str) -> Resultat<bool> {
     )?)
 }
 
+fn a_un_releve(conn: &Connection, numero: &str, condition: &str) -> Resultat<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM releve WHERE compte = ?1 AND {condition})"),
+        [numero],
+        |r| r.get(0),
+    )?)
+}
+
+/// Ce qui, hors écritures, cite encore le compte.
+fn usage_du_compte(conn: &Connection, numero: &str) -> Resultat<Option<&'static str>> {
+    // Un relevé annulé reste dans la base et garde son compte.
+    if a_un_releve(conn, numero, "1")? {
+        return Ok(Some("à un relevé de banque"));
+    }
+    for (usage, sql) in [
+        (
+            "à un modèle d'écriture",
+            "SELECT EXISTS (SELECT 1 FROM modele_ligne WHERE compte = ?1)",
+        ),
+        (
+            "à un brouillard",
+            "SELECT EXISTS (SELECT 1 FROM brouillon b, json_each(b.contenu, '$.lignes') l
+                 WHERE json_extract(l.value, '$.compte') = ?1)",
+        ),
+        (
+            "à un taux de TVA",
+            "SELECT EXISTS (SELECT 1 FROM parametre p, json_each(p.valeur) t,
+                     json_each(t.value, '$.comptes') c
+                 WHERE p.cle = 'tva.taux' AND c.value = ?1)",
+        ),
+    ] {
+        if conn.query_row(sql, [numero], |r| r.get(0))? {
+            return Ok(Some(usage));
+        }
+    }
+    Ok(None)
+}
+
 impl Dossier {
     pub fn calendrier(&self, acteur: &Utilisateur) -> Resultat<Calendrier> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
@@ -488,7 +526,23 @@ impl Dossier {
                     &[&dormant],
                 ));
             }
+            // La clôture impute le résultat à ces deux comptes.
+            if let Some(resultat) = ["131", "139"]
+                .into_iter()
+                .find(|r| numero.starts_with(r) && numero.len() > r.len())
+            {
+                return Err(refus(
+                    "Le compte {} reçoit le résultat à la clôture : il ne se subdivise pas.",
+                    &[&resultat],
+                ));
+            }
             for parent in parents {
+                if a_un_releve(tx, parent, "annule_le IS NULL")? {
+                    return Err(refus(
+                        "Le compte {} porte un relevé de banque : il ne se subdivise pas.",
+                        &[&parent],
+                    ));
+                }
                 if a_des_mouvements(tx, parent)? {
                     return Err(refus(
                         "Le compte {} a déjà des écritures : il ne se subdivise plus.",
@@ -612,6 +666,12 @@ impl Dossier {
                 return Err(refus(
                     "Le compte {} est rattaché à un tiers : détachez-le d'abord.",
                     &[&numero],
+                ));
+            }
+            if let Some(usage) = usage_du_compte(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} sert {} : il ne se supprime pas.",
+                    &[&numero, &usage],
                 ));
             }
             tx.execute("DELETE FROM compte WHERE numero = ?1", [numero])?;
