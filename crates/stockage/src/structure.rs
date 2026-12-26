@@ -59,6 +59,18 @@ pub(crate) fn iso(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
+/// Le premier compte en sommeil dont `numero` prolonge le numéro.
+fn dormant_au_dessus(conn: &Connection, numero: &str) -> Resultat<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT numero FROM compte WHERE ferme = 1 AND length(numero) < length(?1)
+                 AND substr(?1, 1, length(numero)) = numero ORDER BY numero LIMIT 1",
+            [numero],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(crate) fn copier_plan(conn: &Connection) -> Resultat<()> {
     let plan = compta_plan::plan_officiel()
         .map_err(|e| refus("Plan de comptes illisible : {}.", &[&e]))?;
@@ -434,6 +446,12 @@ impl Dossier {
                     &[&numero],
                 ));
             }
+            if let Some(dormant) = dormant_au_dessus(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} est en sommeil (fermé) : réveillez-le d'abord.",
+                    &[&dormant],
+                ));
+            }
             for parent in parents {
                 if a_des_mouvements(tx, parent)? {
                     return Err(refus(
@@ -456,6 +474,9 @@ impl Dossier {
         })
     }
 
+    /// Mise en sommeil (`ferme`) ou réveil. Choix du logiciel : aucun compte
+    /// ouvert sous un compte en sommeil, sans quoi le sommeil d'un compte
+    /// subdivisé n'aurait aucun effet à la saisie.
     pub fn fermer_compte(
         &mut self,
         acteur: &Utilisateur,
@@ -474,6 +495,34 @@ impl Dossier {
             let Some((libelle, officiel, etait_ferme)) = avant else {
                 return Err(refus("Compte absent du plan : {}.", &[&numero]));
             };
+            // Un second envoi ne s'inscrit pas à l'audit.
+            if etait_ferme == ferme {
+                let message = if ferme {
+                    "Le compte {} est déjà en sommeil (fermé)."
+                } else {
+                    "Le compte {} n'est pas en sommeil."
+                };
+                return Err(refus(message, &[&numero]));
+            }
+            if ferme {
+                let ouvert: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM compte
+                         WHERE numero > ?1 AND numero < ?1 || ':' AND ferme = 0)",
+                    [numero],
+                    |r| r.get(0),
+                )?;
+                if ouvert {
+                    return Err(refus(
+                        "Le compte {} a des sous-comptes actifs : mettez-les d'abord en sommeil.",
+                        &[&numero],
+                    ));
+                }
+            } else if let Some(dormant) = dormant_au_dessus(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} est en sommeil (fermé) : réveillez-le d'abord.",
+                    &[&dormant],
+                ));
+            }
             tx.execute(
                 "UPDATE compte SET ferme = ?1 WHERE numero = ?2",
                 params![ferme, numero],

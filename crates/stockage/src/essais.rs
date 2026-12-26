@@ -1244,3 +1244,91 @@ mod relecture_tva_b;
 mod robustesse;
 mod tiers;
 mod tva;
+
+#[test]
+fn le_sommeil_d_un_compte_du_plan() {
+    let mut e = Essai::neuf();
+    let vente = e.vente.clone();
+    let sous = compte(&format!("{}01", vente.as_str()));
+    let libelle = "Œuvres « çà et là » n° 1 à 2 € l'unité";
+    e.dossier.ajouter_compte(&e.admin, &sous, libelle).unwrap();
+
+    // Subdivisé : le sous-compte actif retient le sommeil.
+    let refus = e.dossier.fermer_compte(&e.admin, &vente, true);
+    assert!(
+        refus
+            .unwrap_err()
+            .to_string()
+            .contains("sous-comptes actifs")
+    );
+    e.dossier.fermer_compte(&e.admin, &sous, true).unwrap();
+    e.dossier.fermer_compte(&e.admin, &vente, true).unwrap();
+    let entrees = |e: &Essai| e.dossier.audit(&e.admin, 0, 100).unwrap().len();
+    let avant = entrees(&e);
+    assert!(e.dossier.fermer_compte(&e.admin, &vente, true).is_err());
+    assert_eq!(entrees(&e), avant, "un second envoi ne s'inscrit pas");
+
+    // Ni réveil ni ajout sous un compte en sommeil.
+    for refus in [
+        e.dossier.fermer_compte(&e.admin, &sous, false),
+        e.dossier
+            .ajouter_compte(&e.admin, &compte(&format!("{}02", vente.as_str())), "Autre"),
+    ] {
+        assert!(
+            refus
+                .unwrap_err()
+                .to_string()
+                .contains("réveillez-le d'abord")
+        );
+    }
+    e.dossier.fermer_compte(&e.admin, &vente, false).unwrap();
+    e.dossier.fermer_compte(&e.admin, &sous, false).unwrap();
+    let c = e.dossier.comptes(&e.admin).unwrap();
+    let c = c.iter().find(|c| c.numero == sous).unwrap();
+    assert_eq!(
+        (c.libelle.as_str(), c.ferme, c.detail, c.officiel),
+        (libelle, false, true, false)
+    );
+}
+
+#[test]
+fn le_plan_se_modifie_avec_le_droit_de_parametrer() {
+    let mut e = Essai::neuf();
+    let sous = compte(&format!("{}01", e.vente.as_str()));
+    let creer = |e: &mut Essai, identifiant: &str, role| {
+        let nouveau = NouvelUtilisateur {
+            nom_complet: "Compte d'essai".into(),
+            identifiant: identifiant.into(),
+            mot_de_passe: MDP.into(),
+            role,
+        };
+        e.dossier.creer_utilisateur(&e.admin, &nouveau).unwrap();
+        e.dossier.connecter(identifiant, MDP).unwrap()
+    };
+    for (identifiant, role) in [("saisie", Role::Saisie), ("lecture", Role::Consultation)] {
+        let u = creer(&mut e, identifiant, role);
+        assert!(e.dossier.ajouter_compte(&u, &sous, "Refusé").is_err());
+        assert!(
+            e.dossier
+                .fermer_compte(&u, &e.banque.clone(), true)
+                .is_err()
+        );
+        assert!(!e.dossier.comptes(&u).unwrap().is_empty());
+    }
+    let comptable = creer(&mut e, "comptable", Role::Comptable);
+    e.dossier
+        .ajouter_compte(&comptable, &sous, "Accepté")
+        .unwrap();
+    e.dossier.fermer_compte(&comptable, &sous, true).unwrap();
+    let entree = &e.dossier.audit(&e.admin, 0, 1).unwrap()[0];
+    assert_eq!(
+        (
+            entree.entite.as_str(),
+            entree.action.as_str(),
+            entree.utilisateur.as_str()
+        ),
+        ("compte", "fermeture", "comptable")
+    );
+    assert_eq!(entree.avant.as_ref().unwrap()["ferme"], false);
+    assert_eq!(entree.apres.as_ref().unwrap()["ferme"], true);
+}
