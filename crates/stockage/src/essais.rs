@@ -1223,6 +1223,7 @@ fn memoire_de_pointe() -> usize {
     0
 }
 
+mod audit;
 mod cloture;
 mod livres;
 mod modeles;
