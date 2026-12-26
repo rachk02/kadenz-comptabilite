@@ -401,17 +401,30 @@ pub(crate) struct Vue {
     a_reporter: Option<CodeExercice>,
     raison_reporter: String,
     question_reporter: String,
-    /// Celui que les deux questions de clôture annoncent.
+    /// Celui que les deux confirmations de clôture annoncent.
     ecart: Option<EcartHorloge>,
+    encart: Vec<String>,
 }
 
-/// Ajouté à la question d'une clôture quand l'horloge paraît avancée.
-fn avertir_horloge(e: &EcartHorloge) -> String {
-    format!(
-        " Attention : la date du poste est le {}, la dernière opération du journal d'audit date du {}, plus de 31 jours avant. Vérifiez la date du poste ; votre confirmation sera inscrite au journal d'audit.",
-        jour(e.date_du_poste),
-        jour(e.derniere_operation)
-    )
+/// L'encart des confirmations de clôture quand l'horloge paraît avancée :
+/// intertitre, les deux dates, puis quoi faire.
+fn avertir_horloge(e: &EcartHorloge) -> Vec<String> {
+    let (apres, poste) = if e.reprise == e.date_du_poste {
+        ("Date du poste", String::new())
+    } else {
+        (
+            "Opération après l'écart",
+            format!(", le {}", jour(e.date_du_poste)),
+        )
+    };
+    vec![
+        "Écart de plus de 31 jours".into(),
+        format!("Opération avant l'écart : {}", jour(e.derniere_operation)),
+        format!("{apres} : {}", jour(e.reprise)),
+        format!(
+            "Vérifiez la date du poste{poste}. Votre confirmation sera inscrite au journal d'audit."
+        ),
+    ]
 }
 
 fn refus_de_droit(droit: bool, geste: &str) -> Option<String> {
@@ -562,14 +575,7 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
         );
     }
     vue.ecart = lu.ecart;
-    if let Some(e) = &lu.ecart {
-        let avis = avertir_horloge(e);
-        for question in [&mut vue.question_mois, &mut vue.question_exercice] {
-            if !question.is_empty() {
-                question.push_str(&avis);
-            }
-        }
-    }
+    vue.encart = lu.ecart.as_ref().map(avertir_horloge).unwrap_or_default();
     vue
 }
 
@@ -753,6 +759,7 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_texte_exercice(v.texte_exercice.as_str().into());
         api.set_raison_exercice(v.raison_exercice.as_str().into());
         api.set_question_exercice(v.question_exercice.as_str().into());
+        api.set_encart(modele(v.encart.iter().map(SharedString::from).collect()));
         let creer = v.annee_a_creer.map(|a| format!("Créer l'exercice {a}"));
         api.set_texte_creer(creer.unwrap_or_default().into());
         api.set_raison_creer(v.raison_creer.as_str().into());

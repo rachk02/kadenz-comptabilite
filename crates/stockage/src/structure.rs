@@ -135,46 +135,58 @@ pub(crate) fn horloge(aujourd_hui: NaiveDate) -> NaiveDate {
     }
 }
 
-/// Au-delà de cet écart entre la date du poste et la dernière opération du
-/// journal d'audit, une clôture demande à être confirmée.
+/// Au-delà de cet écart entre deux dates successives (journal d'audit, puis date
+/// du poste), une clôture demande à être confirmée.
 const ECART_A_CONFIRMER_JOURS: i64 = 31;
 
-/// Une horloge peut-être avancée : les deux dates à montrer avant de clore. Ce
-/// n'est pas un blocage, un dossier peut rester longtemps sans écriture.
+/// Une horloge peut-être avancée : les dates à montrer avant de clore. Ce n'est
+/// pas un blocage, un dossier peut rester longtemps sans écriture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EcartHorloge {
     pub date_du_poste: NaiveDate,
+    /// Dernière opération avant l'écart.
     pub derniere_operation: NaiveDate,
+    /// Première date après l'écart : celle du poste, ou celle d'opérations déjà
+    /// saisies depuis (avec une horloge peut-être avancée).
+    pub reprise: NaiveDate,
 }
 
+/// L'écart le plus récent que la date du poste enjambe et qu'aucune clôture n'a
+/// fait confirmer.
 fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
+    let poste = horloge(aujourd_hui);
     // Ni la session (connexion, mot de passe), ni les sauvegardes, ni les
     // éditions : la connexion précède toute clôture et masquerait l'écart.
-    let Some(date) = conn
-        .query_row(
-            "SELECT date FROM audit
-             WHERE entite NOT IN ('sauvegarde', 'edition')
-               AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
-                                  'reinitialisation_mot_de_passe')
-             ORDER BY id DESC LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    // L'horodatage commence par la date ISO.
-    let Some(derniere) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) else {
-        return Ok(None);
-    };
-    let poste = horloge(aujourd_hui);
-    Ok(
-        ((poste - derniere).num_days() > ECART_A_CONFIRMER_JOURS).then_some(EcartHorloge {
-            date_du_poste: poste,
-            derniere_operation: derniere,
-        }),
-    )
+    let mut requete = conn.prepare(
+        "SELECT date, entite = 'horloge' AND action = 'confirmation_cloture' FROM audit
+         WHERE entite NOT IN ('sauvegarde', 'edition')
+           AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
+                              'reinitialisation_mot_de_passe')
+         ORDER BY id DESC",
+    )?;
+    let mut lignes = requete.query([])?;
+    // En remontant le journal : la plus ancienne date vue depuis la fin. Une
+    // date postérieure à celle-ci (horloge corrigée depuis) ne compte pas.
+    let mut reprise = poste;
+    while let Some(ligne) = lignes.next()? {
+        // L'horodatage commence par la date ISO.
+        let date: String = ligne.get(0)?;
+        if let Some(date) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) {
+            if (reprise - date).num_days() > ECART_A_CONFIRMER_JOURS {
+                return Ok(Some(EcartHorloge {
+                    date_du_poste: poste,
+                    derniere_operation: date,
+                    reprise,
+                }));
+            }
+            reprise = reprise.min(date);
+        }
+        // Une date du poste déjà confirmée couvre tout ce qui la précède.
+        if ligne.get(1)? {
+            break;
+        }
+    }
+    Ok(None)
 }
 
 /// Dans la transaction de la clôture, avant toute écriture au journal d'audit :
@@ -200,6 +212,7 @@ pub(crate) fn confirmer_horloge(
         Some(json!({
             "date_du_poste": iso(e.date_du_poste),
             "derniere_operation": iso(e.derniere_operation),
+            "reprise": iso(e.reprise),
         })),
     )
 }
