@@ -101,10 +101,9 @@ pub(crate) fn consulter(
 ) -> Lu<Option<Contenu>> {
     let calendrier = dossier.calendrier(u)?;
     let exercices = calendrier.exercices();
-    let Some(dernier) = exercices.len().checked_sub(1) else {
+    let Some(rang) = crate::exercice::rang(&calendrier, choix) else {
         return Ok(None);
     };
-    let rang = usize::try_from(choix).map_or(dernier, |r| r.min(dernier));
     let exercice = exercices[rang].clone();
     let toutes = dossier.ecritures_apres(u, 0, u32::MAX)?;
     let de = |decalage: usize| -> Vec<EcritureValidee> {
@@ -717,6 +716,7 @@ fn element_ui(e: &Element) -> ElementSmtUi {
 pub(super) fn montrer(f: &FenetrePrincipale, c: Contenu) {
     let api = f.global::<EtatsApi>();
     api.set_exercices(textes(c.exercices.iter().cloned()));
+    crate::exercice::retenir(c.rang);
     api.set_exercice(i32::try_from(c.rang).unwrap_or(0));
     api.set_code(c.exercice.code().to_string().into());
     api.set_precedent(
@@ -800,6 +800,7 @@ pub(super) fn suivre_demande(f: &FenetrePrincipale) -> bool {
         && let Some(rang) = rang.and_then(|r| i32::try_from(r).ok())
         && api.get_exercice() != rang
     {
+        crate::exercice::choisir(rang);
         api.set_exercice(rang);
         return true;
     }

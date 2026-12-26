@@ -82,14 +82,7 @@ pub(crate) fn lire(
 ) -> Resultat<Option<Lu>> {
     let calendrier = d.calendrier(u)?;
     let tous = calendrier.exercices();
-    let a_clore = calendrier
-        .exercice_a_clore()
-        .and_then(|a| tous.iter().position(|e| e.code() == a.code()));
-    let rang = usize::try_from(exercice)
-        .ok()
-        .filter(|&r| r < tous.len())
-        .or(a_clore)
-        .unwrap_or(tous.len().saturating_sub(1));
+    let rang = crate::exercice::rang(&calendrier, exercice).unwrap_or(0);
     let Some(choisi) = tous.get(rang) else {
         return Ok(None);
     };
@@ -563,6 +556,7 @@ fn montrer(f: &FenetrePrincipale) {
         if let Some(m) = choix(api.get_periodes(), &lu.periodes) {
             api.set_periodes(m);
         }
+        crate::exercice::retenir(lu.exercice);
         api.set_exercice(i32::try_from(lu.exercice).unwrap_or(0));
         api.set_periode(i32::try_from(lu.periode).unwrap_or(0));
         api.set_peut_parametrer(lu.peut_parametrer);
@@ -663,7 +657,12 @@ fn afficher(f: &FenetrePrincipale) {
     };
     fermer_detail(f);
     api.set_lecture(true);
-    let (exercice, periode) = (api.get_exercice(), api.get_periode());
+    let exercice = crate::exercice::choisi();
+    if exercice != api.get_exercice() {
+        api.set_exercice(exercice);
+        api.set_periode(0);
+    }
+    let periode = api.get_periode();
     let faible = f.as_weak();
     Lecteur::new(envoi).lire(Box::new(move |ouvert| {
         // Lecture et présentation sur le fil de travail : les lignes sont copiées.
@@ -761,6 +760,7 @@ fn oublier(f: &FenetrePrincipale) {
     });
     let api = f.global::<TvaApi>();
     api.set_onglet(0);
+    crate::exercice::choisir(-1);
     api.set_exercice(-1);
     api.set_periode(0);
     api.set_lecture(false);

@@ -6,7 +6,7 @@ export { LigneEtatUi, MouvementUi }
 import { CorpsSmt, MouvementUi, SmtApi } from "etats-smt.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { SessionApi } from "session.slint";
-import { Page, Pages } from "navigation.slint";
+import { ExerciceApi, Page, Pages } from "navigation.slint";
 import { Affichage, Bouton, ChampLigne, Confirmation, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente, ZoneTexte } from "composants.slint";
 
 // Un compte d'un poste, ou un compte signalé.
@@ -947,6 +947,7 @@ export component PageEtats inherits FocusScope {
                 model: EtatsApi.exercices;
                 current-index <=> EtatsApi.exercice;
                 selected => {
+                    ExerciceApi.choisir(self.current-index);
                     EtatsApi.afficher();
                 }
             }
@@ -957,7 +958,7 @@ export component PageEtats inherits FocusScope {
                 bouton := Bouton {
                     width: parent.width;
                     primary: true;
-                    enabled: EtatsApi.code != "" && !EtatsApi.export-en-cours;
+                    enabled: EtatsApi.code != "" && !EtatsApi.occupe && !EtatsApi.export-en-cours;
                     text: @tr("Exporter");
                     clicked => {
                         menu.show();

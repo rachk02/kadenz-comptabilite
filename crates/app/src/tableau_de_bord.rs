@@ -146,14 +146,7 @@ pub(crate) fn lire(
 ) -> Resultat<Option<Lu>> {
     let calendrier = d.calendrier(u)?;
     let tous = calendrier.exercices();
-    let a_clore = calendrier
-        .exercice_a_clore()
-        .and_then(|a| tous.iter().position(|e| e.code() == a.code()));
-    let rang = usize::try_from(exercice)
-        .ok()
-        .filter(|&r| r < tous.len())
-        .or(a_clore)
-        .unwrap_or(tous.len().saturating_sub(1));
+    let rang = crate::exercice::rang(&calendrier, exercice).unwrap_or(0);
     let Some(choisi) = tous.get(rang) else {
         return Ok(None);
     };
@@ -586,6 +579,7 @@ fn montrer(f: &FenetrePrincipale, vue: Option<Vue>) {
     if let Some(m) = choix(api.get_periodes(), &vue.periodes) {
         api.set_periodes(m);
     }
+    crate::exercice::retenir(vue.exercice);
     api.set_exercice(i32::try_from(vue.exercice).unwrap_or(0));
     api.set_periode(i32::try_from(vue.periode).unwrap_or(0));
     api.set_cartes(modele(
@@ -804,15 +798,6 @@ fn ouvrir(f: &FenetrePrincipale, id: i32) {
     });
 }
 
-/// -1 : l'exercice par défaut.
-fn exercice_demande(api: &TableauDeBordApi<'_>) -> i32 {
-    if api.get_choisi() {
-        api.get_exercice()
-    } else {
-        -1
-    }
-}
-
 /// Relit l'écran ; la réponse d'une lecture dépassée est jetée.
 fn afficher(f: &FenetrePrincipale) {
     let api = f.global::<TableauDeBordApi>();
@@ -825,7 +810,12 @@ fn afficher(f: &FenetrePrincipale) {
     fermer_detail(f);
     api.set_lecture(true);
     api.set_message("".into());
-    let (exercice, periode) = (exercice_demande(&api), api.get_periode());
+    let exercice = crate::exercice::choisi();
+    if exercice != api.get_exercice() {
+        api.set_exercice(exercice);
+        api.set_periode(0);
+    }
+    let periode = api.get_periode();
     let faible = f.as_weak();
     Lecteur::new(envoi).lire(Box::new(move |ouvert| {
         let montre = match ouvert {
@@ -858,9 +848,9 @@ fn afficher(f: &FenetrePrincipale) {
 fn oublier(f: &FenetrePrincipale) {
     ecran(|e| e.generation += 1);
     let api = f.global::<TableauDeBordApi>();
+    crate::exercice::choisir(-1);
     api.set_exercice(-1);
     api.set_periode(0);
-    api.set_choisi(false);
     api.set_lecture(false);
     api.set_message("".into());
     fermer_detail(f);

@@ -13,6 +13,7 @@ mod donnees;
 #[cfg(debug_assertions)]
 mod essai_ecran;
 mod etats;
+mod exercice;
 mod import_kadenz;
 mod instance;
 mod lettrage;
@@ -72,6 +73,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     barre_fenetre::installer(&fenetre);
     theme::installer(&fenetre);
+    exercice::installer(&fenetre);
     let _suivi_windows = theme::suivre_windows(&fenetre);
     let fil = (!page_seule).then(|| session::installer(&fenetre, dossier.clone()));
     if let Some(fil) = &fil {

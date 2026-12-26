@@ -2,7 +2,7 @@
 // reste à traiter. Chaque montant s'ouvre sur les lignes qui le composent.
 import { ListView, ScrollView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
-import { Infobulle, Page, Pages } from "navigation.slint";
+import { ExerciceApi, Infobulle, Page, Pages } from "navigation.slint";
 import { Affichage, Bouton, FicheLaterale, Panneau, Section, Theme, Titre, TraitAttente } from "composants.slint";
 import { LigneFicheUi } from "livres.slint";
 import { PointTdbUi, Tendance } from "tendance.slint";
@@ -41,8 +41,6 @@ export global TableauDeBordApi {
     in-out property <int> exercice: -1;
     in property <[string]> periodes;
     in-out property <int> periode;
-    // Faux tant que rien n'est choisi : l'exercice par défaut suit les clôtures.
-    in-out property <bool> choisi;
     in property <[CarteTdbUi]> cartes;
     in property <[AlerteTdbUi]> alertes;
     in property <string> sauvegarde;
@@ -629,7 +627,7 @@ export component PageTableauDeBord inherits FocusScope {
                 model: TableauDeBordApi.exercices;
                 current-index <=> TableauDeBordApi.exercice;
                 selected => {
-                    TableauDeBordApi.choisi = true;
+                    ExerciceApi.choisir(self.current-index);
                     TableauDeBordApi.periode = 0;
                     TableauDeBordApi.afficher();
                 }
@@ -640,7 +638,6 @@ export component PageTableauDeBord inherits FocusScope {
                 model: TableauDeBordApi.periodes;
                 current-index <=> TableauDeBordApi.periode;
                 selected => {
-                    TableauDeBordApi.choisi = true;
                     TableauDeBordApi.afficher();
                 }
             }

@@ -439,14 +439,13 @@ fn soldes(dossier: &Dossier, u: &Utilisateur, code: &CodeExercice) -> Lu<Option<
 /// Une erreur du stockage, du domaine ou des tables, en phrase.
 pub(crate) type Lu<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// `choix` : rang de l'exercice, ou -1 pour le dernier.
+/// `choix` : rang de l'exercice, ou -1 pour celui par défaut.
 pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Option<Contenu>> {
     let calendrier = dossier.calendrier(u)?;
     let exercices = calendrier.exercices();
-    let Some(dernier) = exercices.len().checked_sub(1) else {
+    let Some(rang) = crate::exercice::rang(&calendrier, choix) else {
         return Ok(None);
     };
-    let rang = usize::try_from(choix).map_or(dernier, |r| r.min(dernier));
     let exercice = exercices[rang].clone();
     let code = exercice.code().clone();
     let avant = rang.checked_sub(1).map(|r| exercices[r].code().clone());
@@ -1251,7 +1250,7 @@ mod essais {
         let (mut dossier, u) =
             demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
 
-        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        let c = consulter(&dossier, &u, 1).unwrap().unwrap();
         assert_eq!(c.precedent, None);
         assert!(c.peut_saisir);
         // Pas d'exercice précédent : colonne vide, jamais zéro.
@@ -1277,7 +1276,7 @@ mod essais {
         let code = c.exercice.code().clone();
         garder_saisie(&mut dossier, &u, &code, "FF", Some(Montant::new(-1_500))).unwrap();
         garder_note(&mut dossier, &u, &code, "3A", "Œuvre n° 1 « é »\nsuite").unwrap();
-        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        let c = consulter(&dossier, &u, 1).unwrap().unwrap();
         assert_eq!(c.saisies.get("FF"), Some(&Montant::new(-1_500)));
         assert_eq!(c.notes["3A"], "Œuvre n° 1 « é »\nsuite");
         let flux = c.lignes(Onglet::Flux);
@@ -1285,7 +1284,7 @@ mod essais {
         assert_eq!(ff.cellules[3], "-1\u{a0}500");
         garder_saisie(&mut dossier, &u, &code, "FF", None).unwrap();
         garder_note(&mut dossier, &u, &code, "3A", "  ").unwrap();
-        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        let c = consulter(&dossier, &u, 1).unwrap().unwrap();
         assert!(c.saisies.is_empty() && c.notes.is_empty());
 
         // Le détail d'un compte retombe sur le solde du poste.
@@ -1358,6 +1357,19 @@ mod essais {
     }
 
     #[test]
+    fn sans_choix_les_etats_montrent_l_exercice_a_clore() {
+        let racine =
+            std::env::temp_dir().join(format!("compta essai é a clore {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let depot = Depot::new(&racine);
+        let (dossier, u) = deux_exercices(&depot, "Mot-de-passe d'essai é1");
+        let c = consulter(&dossier, &u, -1).unwrap().unwrap();
+        assert_eq!(c.exercice.code().to_string(), "2027");
+        drop(dossier);
+        let _ = std::fs::remove_dir_all(racine);
+    }
+
+    #[test]
     fn l_exercice_precedent_et_les_anomalies_se_voient() {
         let racine =
             std::env::temp_dir().join(format!("compta essai é deux {}", std::process::id()));
@@ -1366,7 +1378,7 @@ mod essais {
         let (dossier, u) = deux_exercices(&depot, "Mot-de-passe d'essai é1");
 
         let avant = consulter(&dossier, &u, 0).unwrap().unwrap();
-        let apres = consulter(&dossier, &u, -1).unwrap().unwrap();
+        let apres = consulter(&dossier, &u, 1).unwrap().unwrap();
         assert_eq!(
             apres.precedent.as_ref().map(ToString::to_string),
             Some("2027".into())
@@ -1461,7 +1473,7 @@ mod essais {
 
         assert_eq!(rattachements(&d).unwrap().get("4582"), Some(&false));
         assert_eq!(repartition(&d, &code).unwrap().get("2818"), Some(&parts));
-        let c = consulter(&d, &u, -1).unwrap().unwrap();
+        let c = consulter(&d, &u, 1).unwrap().unwrap();
         assert!(c.sans_objet.contains("6"));
         assert!(
             c.tableaux["4"]

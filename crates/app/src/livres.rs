@@ -367,10 +367,9 @@ fn consulter(
     let calendrier = dossier.calendrier(u)?;
     let exercices = calendrier.exercices();
     let mut contenu = Contenu::default();
-    let Some(dernier) = exercices.len().checked_sub(1) else {
+    let Some(rang) = crate::exercice::rang(&calendrier, choix.exercice) else {
         return Ok(contenu);
     };
-    let rang = usize::try_from(choix.exercice).map_or(dernier, |r| r.min(dernier));
     let exercice = &exercices[rang];
     let periodes = exercice.periodes();
     let periode = choix.periode.checked_sub(1).and_then(|p| periodes.get(p));
@@ -1115,6 +1114,7 @@ fn recevoir(
                 api.set_exercices(textes(listes.exercices));
                 api.set_periodes(textes(listes.periodes));
                 api.set_journaux(textes(listes.journaux));
+                crate::exercice::retenir(listes.exercice);
                 if api.get_exercice() < 0 {
                     let choisi = i32::try_from(listes.exercice).unwrap_or(0);
                     api.set_exercice(choisi);
@@ -1150,6 +1150,11 @@ fn recevoir(
 /// Relit une vue avec les choix en cours. Le même choix garde la place et la ligne.
 fn afficher(e: &mut Ecrans, f: &FenetrePrincipale, n: usize) {
     let api = f.global::<LivresApi>();
+    let exercice = crate::exercice::choisi();
+    if exercice != api.get_exercice() {
+        api.set_exercice(exercice);
+        api.set_periode(0);
+    }
     let choix = choix_courant(&api, VUES[n]);
     e.courante = n;
     api.set_export_message("".into());
@@ -1286,6 +1291,7 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
         e.listes[n].remplacer(0, Vec::new());
         remettre_en_haut(&api, vue);
     }
+    crate::exercice::choisir(-1);
     api.set_exercice(-1);
     api.set_periode(0);
     api.set_journal(0);
@@ -1309,7 +1315,8 @@ fn oublier(e: &mut Ecrans, f: &FenetrePrincipale) {
 /// fichier se font sur un fil à part.
 fn exporter(f: &FenetrePrincipale, lecteur: &Lecteur, n: usize, format: i32) {
     let api = f.global::<LivresApi>();
-    if api.get_export_en_cours() {
+    // Pendant la lecture, l'écran ne dit pas encore quel exercice partirait.
+    if api.get_export_en_cours() || api.get_occupe() {
         return;
     }
     let choix = choix_courant(&api, VUES[n]);

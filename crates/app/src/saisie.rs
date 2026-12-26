@@ -176,6 +176,10 @@ struct Etat {
     /// Change quand on quitte le dossier.
     ouverture: u64,
     calendrier: Option<Calendrier>,
+    /// Dernière date de valeur de chaque exercice du calendrier.
+    dernieres: Vec<Option<NaiveDate>>,
+    /// Date posée par l'application : reproposée tant qu'elle reste telle.
+    proposee: String,
     /// Le brouillard ne montre que les refusées.
     filtre: bool,
     /// Ce qui est cherché au brouillard ; `total` compte les réponses.
@@ -995,6 +999,7 @@ type Referentiels = (
     [bool; 3],
     String,
     Calendrier,
+    Vec<Option<NaiveDate>>,
 );
 
 fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
@@ -1019,10 +1024,26 @@ fn referentiels(d: &mut Dossier, u: &Utilisateur) -> Resultat<Referentiels> {
     let droits =
         [Droit::Saisir, Droit::Valider, Droit::Parametrer].map(|droit| u.role.autorise(droit));
     let monnaie = d.pays_et_systeme()?.0.monnaie().symbole().to_string();
-    Ok((journaux, comptes, droits, monnaie, d.calendrier(u)?))
+    let calendrier = d.calendrier(u)?;
+    let mut dernieres = Vec::new();
+    for e in calendrier.exercices() {
+        dernieres.push(d.derniere_date_de_valeur(u, e.code())?);
+    }
+    for (_, b) in d.brouillons(u, 0, u32::MAX as usize)?.lignes {
+        let Some(date) = b.date_valeur else { continue };
+        for (e, derniere) in calendrier.exercices().iter().zip(&mut dernieres) {
+            if (e.debut()..=e.fin()).contains(&date) {
+                *derniere = (*derniere).max(Some(date));
+            }
+        }
+    }
+    Ok((journaux, comptes, droits, monnaie, calendrier, dernieres))
 }
 
-fn recevoir(f: &FenetrePrincipale, (journaux, comptes, droits, monnaie, calendrier): Referentiels) {
+fn recevoir(
+    f: &FenetrePrincipale,
+    (journaux, comptes, droits, monnaie, calendrier, dernieres): Referentiels,
+) {
     let a = api(f);
     a.set_monnaie(monnaie.into());
     a.set_peut_saisir(droits[0]);
@@ -1041,17 +1062,46 @@ fn recevoir(f: &FenetrePrincipale, (journaux, comptes, droits, monnaie, calendri
         e.journaux = journaux;
         e.comptes = comptes;
         e.calendrier = Some(calendrier);
+        e.dernieres = dernieres;
     });
+    proposer_date(f);
     montrer_lignes(f);
+}
+
+/// Propose la date dans l'exercice choisi s'il est ouvert, sinon dans celui à
+/// clore ; une date tapée ou une saisie commencée ne sont pas touchées.
+fn proposer_date(f: &FenetrePrincipale) {
+    let a = api(f);
+    let actuelle = a.get_date();
+    let intacte = etat(|e| actuelle == e.proposee.as_str()) && !commencee(f);
+    if !actuelle.is_empty() && !intacte {
+        return;
+    }
+    let date = etat(|e| {
+        let calendrier = e.calendrier.as_ref()?;
+        let ouvert = crate::exercice::rang(calendrier, -1)?;
+        let rang = usize::try_from(crate::exercice::choisi())
+            .ok()
+            .filter(|&r| r >= ouvert && r < calendrier.exercices().len())
+            .unwrap_or(ouvert);
+        let exercice = &calendrier.exercices()[rang];
+        Some(crate::exercice::date_proposee(
+            chrono::Local::now().date_naive(),
+            (exercice.debut(), exercice.fin()),
+            e.dernieres.get(rang).copied().flatten(),
+        ))
+    });
+    if let Some(date) = date {
+        let date = ecrire_date(date);
+        a.set_date(date.as_str().into());
+        etat(|e| e.proposee = date);
+    }
 }
 
 fn ouvrir(f: &FenetrePrincipale) {
     let a = api(f);
     if a.get_origine().is_empty() {
         a.set_origine(ORIGINE.into());
-    }
-    if a.get_date().is_empty() {
-        a.set_date(ecrire_date(chrono::Local::now().date_naive()).into());
     }
     a.set_nommer(0);
     dire(f, &etat(|e| e.annonce.clone()).unwrap_or_default(), false);

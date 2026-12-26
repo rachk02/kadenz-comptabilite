@@ -745,6 +745,8 @@ export component Bouton inherits Rectangle {
     in property <bool> discret: false;
     in property <string> nom: root.text;
     in property <bool> enabled: true;
+    // Une touche maintenue ne l'actionne pas.
+    in property <bool> sans-repetition;
     callback clicked();
     out property <bool> a-le-focus: clavier.has-focus;
 
@@ -824,6 +826,9 @@ export component Bouton inherits Rectangle {
         focus-on-click: false;
         key-pressed(evenement) => {
             if (evenement.text == Key.Return || evenement.text == " ") {
+                if (evenement.repeat && root.sans-repetition) {
+                    return accept;
+                }
                 root.clicked();
                 return accept;
             }
@@ -898,7 +903,8 @@ export component FenetreConfirmation inherits Rectangle {
 
     opacity: Confirmation.ouverte ? 1 : 0;
     animate opacity { duration: Affichage.duree; }
-    visible: self.opacity > 0;
+    // Visible dès l'ouverture : un élément invisible ne peut pas prendre le clavier.
+    visible: Confirmation.ouverte || self.opacity > 0;
     background: Theme.voile;
     property <string> question: Confirmation.question(Confirmation.message);
     property <string> suite: Confirmation.suite(Confirmation.message);
@@ -991,6 +997,7 @@ export component FenetreConfirmation inherits Rectangle {
                     spacing: 8px;
 
                     revenir := Bouton {
+                        sans-repetition: true;
                         text: @tr("Revenir");
                         clicked => {
                             Confirmation.repondre(false);
@@ -998,6 +1005,7 @@ export component FenetreConfirmation inherits Rectangle {
                     }
 
                     confirmer := Bouton {
+                        sans-repetition: true;
                         text: Confirmation.bouton;
                         primary: true;
                         danger: Confirmation.danger;

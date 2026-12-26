@@ -42,6 +42,11 @@ export global Menu {
 }
 
 // Libellés et icônes des pages.
+// Exercice choisi dans un écran : il vaut pour toute l'application.
+export global ExerciceApi {
+    callback choisir(int);
+}
+
 export global Pages {
     public pure function libelle(p: Page) -> string {
         if (p == Page.tableau-de-bord) { return @tr("Tableau de bord"); }

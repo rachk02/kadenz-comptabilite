@@ -346,7 +346,7 @@ fn essai_tva_selecteur_remis_a_la_fermeture() {
     b.travailler(&mut e);
     b.tourner();
     let api = b.f.global::<TvaApi>();
-    api.set_exercice(1);
+    crate::exercice::choisir(1);
     api.invoke_afficher();
     b.travailler(&mut e);
     b.tourner();
@@ -605,4 +605,37 @@ fn note_en_grille_la_case_garde_la_frappe_entiere() {
         .map(|k| k.texte.to_string())
         .collect();
     assert_eq!(montrees, ["456"]);
+}
+
+#[test]
+fn etats_au_retour_a_l_exercice_par_defaut_rien_de_l_ancien_ni_export() {
+    let b = Banc::neuf();
+    let api = b.f.global::<crate::EtatsApi>();
+    api.set_smt(true);
+    api.set_code("2026".into());
+    let exercices = vec![slint::SharedString::from("2026")];
+    api.set_exercices(slint::ModelRc::new(slint::VecModel::from(exercices)));
+    crate::exercice::choisir(-1);
+    api.invoke_afficher();
+    assert_eq!(api.get_code(), "", "l'ancien exercice reste à l'écran");
+    api.invoke_exporter(0);
+    assert!(!api.get_export_en_cours(), "export pendant la lecture");
+}
+
+#[test]
+fn une_entree_maintenue_ne_confirme_pas() {
+    use slint::platform::{Key, WindowEvent};
+    let b = Banc::neuf();
+    b.f.show().unwrap();
+    let demande = b.f.global::<crate::Confirmation>();
+    demande.invoke_demander("Essai ?".into(), "Faire".into(), false);
+    b.tourner();
+    let text = slint::SharedString::from(Key::Return);
+    b.fenetre
+        .dispatch_event(WindowEvent::KeyPressRepeated { text: text.clone() });
+    b.tourner();
+    assert!(demande.get_ouverte(), "la répétition a confirmé");
+    b.fenetre.dispatch_event(WindowEvent::KeyPressed { text });
+    b.tourner();
+    assert!(!demande.get_ouverte() && demande.get_accepte());
 }

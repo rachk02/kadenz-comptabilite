@@ -80,7 +80,7 @@ fn la_fiche_d_un_total_des_flux_fait_la_somme() {
     for reference in compta_etats::A_SAISIR {
         garder_saisie(&mut d, &u, &code, reference, Some(Montant::new(1_000_000))).unwrap();
     }
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let faux: Vec<String> = c
         .lignes(Onglet::Flux)
         .into_iter()
@@ -112,7 +112,7 @@ fn la_fiche_d_un_total_des_flux_fait_la_somme() {
 fn l_export_ne_met_pas_zero_dans_une_colonne_precedente_absente() {
     let (mut d, u) = dossier("zero", 60);
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "585", "521");
-    let p = export::preparer(&d, &u, -1, Onglet::Bilan, (None, None), jour(2027, 12, 31)).unwrap();
+    let p = export::preparer(&d, &u, 1, Onglet::Bilan, (None, None), jour(2027, 12, 31)).unwrap();
     let anomalies: Vec<_> = p
         .livre
         .rangees
@@ -138,7 +138,7 @@ fn les_charges_hao_entrent_dans_la_cafg_des_deux_annees() {
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "831", "521");
     exercice_2028(&mut d, &u);
     passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "831", "521");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let fa = c.flux.ligne("FA").unwrap();
     let hao = fa
         .composants
@@ -153,7 +153,7 @@ fn les_charges_hao_entrent_dans_la_cafg_des_deux_annees() {
 fn les_clients_de_la_demonstration_ne_sont_pas_negatifs() {
     for lignes in [60, 300, 5_000] {
         let (d, u) = dossier(&format!("bi{lignes}"), lignes);
-        let c = consulter(&d, &u, -1).unwrap().unwrap();
+        let c = consulter(&d, &u, 1).unwrap().unwrap();
         let bi = c.bilan.actif.poste("BI").unwrap().montant;
         println!(
             "{lignes} lignes : BI = {}, anomalies du bilan = {}",
@@ -175,7 +175,7 @@ fn une_saisie_enorme_ne_bloque_pas_les_etats() {
     for reference in ["FF", "FG", "FH", "FI", "FJ"] {
         garder_saisie(&mut d, &u, &code, reference, Some(enorme)).unwrap();
     }
-    let lu = consulter(&d, &u, -1).map(|_| ()).map_err(|e| e.to_string());
+    let lu = consulter(&d, &u, 1).map(|_| ()).map_err(|e| e.to_string());
     assert_eq!(lu, Ok(()));
 }
 
@@ -187,7 +187,7 @@ fn la_colonne_precedente_des_flux_montre_la_saisie_de_n_1() {
     passer(&mut d, &u, jour(2028, 2, 1), "Y-1", "411", "701");
     let avant = CodeExercice::nouveau("2027").unwrap();
     garder_saisie(&mut d, &u, &avant, "FF", Some(Montant::new(-1_500))).unwrap();
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let ff = c
         .lignes(Onglet::Flux)
         .into_iter()
@@ -205,7 +205,7 @@ fn le_premier_exercice_calcule_zh_une_fois_tout_saisi() {
     for reference in compta_etats::A_SAISIR {
         garder_saisie(&mut d, &u, &code, reference, Some(Montant::ZERO)).unwrap();
     }
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let messages = c.controles(Onglet::Flux);
     assert!(
         !messages.iter().any(|t| t.contains("des lignes manquent")),
@@ -220,7 +220,7 @@ fn les_fiches_du_bilan_et_du_resultat_font_la_somme() {
     exercice_2028(&mut d, &u);
     passer(&mut d, &u, jour(2028, 2, 1), "Y-1", "411", "701");
     passer(&mut d, &u, jour(2028, 3, 1), "Y-2", "601", "401");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     for etat in [&c.bilan.actif, &c.bilan.passif, &c.resultat] {
         for p in &etat.postes {
             let n = Montant::somme(p.composants.iter().map(|x| x.montant)).unwrap();
@@ -234,7 +234,7 @@ fn les_fiches_du_bilan_et_du_resultat_font_la_somme() {
 #[test]
 fn le_detail_tronque_le_dit_et_totalise_tout() {
     let (d, u) = dossier("tronque", 5_000);
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let clients = &c.bilan.actif.poste("BI").unwrap().composants[0];
     let code = c.exercice.code().clone();
     let detail = super::lecture::ecritures(&d, &u, &code, &clients.compte).unwrap();
@@ -265,7 +265,7 @@ fn montants_note_4794_apres_contre_passation() {
     let (mut d, u) = dossier("m4794", 60);
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "162", "4794");
     passer(&mut d, &u, jour(2027, 6, 2), "X-2", "4794", "162");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     assert!(!note_4794(&c), "{:?}", c.controles(Onglet::Flux));
 }
 
@@ -273,12 +273,12 @@ fn montants_note_4794_apres_contre_passation() {
 #[test]
 fn montants_note_du_solde_inverse_nomme_l_exercice() {
     let (mut d, u) = dossier("minverse", 60);
-    let avant = consulter(&d, &u, -1).unwrap().unwrap();
+    let avant = consulter(&d, &u, 1).unwrap().unwrap();
     println!("AVANT {:?}", avant.controles(Onglet::Bilan));
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "4013", "521");
     exercice_2028(&mut d, &u);
     passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "601", "521");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let messages: Vec<String> = c
         .controles(Onglet::Bilan)
         .into_iter()
@@ -299,7 +299,7 @@ fn montants_note_4794_de_la_colonne_precedente() {
     d.creer_exercice(&u, &code, jour(2029, 1, 1), jour(2029, 12, 31))
         .unwrap();
     passer(&mut d, &u, jour(2029, 1, 2), "Z-1", "162", "4794");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     assert!(note_4794(&c), "{:?}", c.controles(Onglet::Flux));
 }
 
@@ -316,7 +316,7 @@ fn montants_ecart_du_4751_explique() {
     for r in compta_etats::A_SAISIR {
         garder_saisie(&mut d, &u, &code, r, Some(Montant::ZERO)).unwrap();
     }
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     let messages = c.controles(Onglet::Flux);
     println!("ECART {:?} MESSAGES {messages:?}", c.flux.ecart);
     assert!(messages.iter().any(|t| t.contains("4751")), "{messages:?}");
@@ -329,12 +329,12 @@ fn montants_edition_comme_l_ecran() {
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "521", "4111");
     passer(&mut d, &u, jour(2027, 6, 2), "X-2", "4013", "521");
     passer(&mut d, &u, jour(2027, 6, 3), "X-3", "162", "4794");
-    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let c = consulter(&d, &u, 1).unwrap().unwrap();
     for (onglet, refs) in [
         (Onglet::Bilan, ["BH", "BI", "DI", "DJ"]),
         (Onglet::Flux, ["FA", "FB", "FC", "ZB"]),
     ] {
-        let p = export::preparer(&d, &u, -1, onglet, (None, None), jour(2027, 12, 31)).unwrap();
+        let p = export::preparer(&d, &u, 1, onglet, (None, None), jour(2027, 12, 31)).unwrap();
         let rangees: Vec<String> = p
             .livre
             .rangees
@@ -401,7 +401,7 @@ fn montants_edition_comme_l_ecran() {
 #[test]
 fn montants_compensation_dans_un_compte_collectif() {
     let (mut d, u) = dossier("mcollectif", 60);
-    let avant = consulter(&d, &u, -1).unwrap().unwrap();
+    let avant = consulter(&d, &u, 1).unwrap().unwrap();
     let bi = |c: &super::lecture::Contenu| c.bilan.actif.poste("BI").unwrap().montant;
     println!(
         "BI avant {} {:?}",
@@ -409,7 +409,7 @@ fn montants_compensation_dans_un_compte_collectif() {
         avant.bilan.actif.poste("BI").unwrap().composants
     );
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "521", "4111");
-    let apres = consulter(&d, &u, -1).unwrap().unwrap();
+    let apres = consulter(&d, &u, 1).unwrap().unwrap();
     println!("BI apres {}", bi(&apres));
     let messages = apres.controles(Onglet::Bilan);
     assert!(

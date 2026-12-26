@@ -2,7 +2,7 @@
 // ses lignes ; les réglages sont dans le second onglet.
 import { ListView, ScrollView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
-import { Page, Pages } from "navigation.slint";
+import { ExerciceApi, Page, Pages } from "navigation.slint";
 import { Bouton, Case, ChampLigne, Onglets, Theme, Titre, TraitAttente } from "composants.slint";
 import { BoutonDit } from "cloture.slint";
 
@@ -437,6 +437,13 @@ export component PageTva inherits FocusScope {
         reject
     }
     // Un message reçu hors de la page attend d'être vu une fois.
+    property <int> onglet: TvaApi.onglet;
+    // Seule une réussite s'efface : un refus reste à lire.
+    changed onglet => {
+        if (!TvaApi.erreur) {
+            TvaApi.message = "";
+        }
+    }
     property <string> recu: TvaApi.message;
     changed recu => {
         TvaApi.message-vu = true;
@@ -471,7 +478,10 @@ export component PageTva inherits FocusScope {
                 model: TvaApi.exercices;
                 current-index: TvaApi.exercice;
                 selected => {
-                    TvaApi.exercice = self.current-index;
+                    ExerciceApi.choisir(self.current-index);
+                    if (!TvaApi.erreur) {
+                        TvaApi.message = "";
+                    }
                     TvaApi.periode = 0;
                     TvaApi.afficher();
                 }
@@ -482,6 +492,9 @@ export component PageTva inherits FocusScope {
                 model: TvaApi.periodes;
                 current-index <=> TvaApi.periode;
                 selected => {
+                    if (!TvaApi.erreur) {
+                        TvaApi.message = "";
+                    }
                     TvaApi.afficher();
                 }
             }

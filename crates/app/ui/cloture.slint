@@ -64,6 +64,9 @@ export global ClotureApi {
     callback clore-mois();
     callback clore-exercice();
     callback creer-exercice();
+    // Exercice tout juste créé, proposé à l'affichage ; vide sinon.
+    in-out property <string> propose;
+    callback passer();
     callback reporter();
     // Affectation du résultat d'une entreprise individuelle, au brouillard.
     in property <bool> affectable;
@@ -218,6 +221,7 @@ export component PageCloture inherits Rectangle {
         if (ClotureApi.message-vu) {
             ClotureApi.message = "";
             ClotureApi.erreur = false;
+            ClotureApi.propose = "";
         }
         ClotureApi.message-vu = true;
     }
@@ -304,6 +308,14 @@ export component PageCloture inherits Rectangle {
             color: ClotureApi.erreur ? Theme.erreur : Theme.texte;
             wrap: word-wrap;
             horizontal-alignment: Theme.debut;
+        }
+
+        if ClotureApi.message != "" && ClotureApi.propose != "": HorizontalLayout {
+            alignment: start;
+            Bouton {
+                text: @tr("Passer à l'exercice {}", ClotureApi.propose);
+                clicked => { ClotureApi.passer(); }
+            }
         }
 
         if ClotureApi.occupe: HorizontalLayout {
