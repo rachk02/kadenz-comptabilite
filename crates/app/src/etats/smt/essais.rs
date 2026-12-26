@@ -225,6 +225,10 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
 
     // Clôture de 2025, puis affectation au brouillard, une seule fois.
     clore_2025(&mut d, &u);
+    // Exercice clos : la ventilation ne se retire plus, et l'écran le sait.
+    let refus = garder_ventilation(&mut d, &u, &ecriture, &tapes("", "")).unwrap_err();
+    assert!(refus.contains("est clos"), "{refus}");
+    assert!(lu(&d, &u, 1).clos.contains(&exercice("2025")));
     let n1 = exercice("2026");
     assert!(crate::cloture::affecter(&mut d, &u, &n1).is_err());
     d.regler_parametre(&u, compta_stockage::ENTREPRISE_INDIVIDUELLE, &true.into())

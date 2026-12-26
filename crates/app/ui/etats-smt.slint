@@ -78,6 +78,8 @@ export global SmtApi {
     in property <string> fiche-erreur;
     in property <bool> ventilee;
     in property <string> lecture-seule;
+    // Exercice de l'écriture clos : la phrase qui le dit, sinon vide.
+    in property <string> ventilation-close;
 
     // Réglage des Paramètres : le résultat se vire au compte 103.
     in property <bool> individuelle;
@@ -298,7 +300,7 @@ component Fiche inherits FicheLaterale {
 
                     ChampLigne {
                         text: c.texte;
-                        read-only: SmtApi.lecture-seule != "";
+                        read-only: SmtApi.lecture-seule != "" || SmtApi.ventilation-close != "";
                         horizontal-alignment: right;
                         edited(t) => {
                             SmtApi.champ(i, t);
@@ -310,11 +312,15 @@ component Fiche inherits FicheLaterale {
                     text: SmtApi.fiche-erreur;
                 }
 
-                if SmtApi.lecture-seule != "": Secondaire {
+                if SmtApi.ventilation-close != "": Secondaire {
+                    text: SmtApi.ventilation-close;
+                }
+
+                if SmtApi.lecture-seule != "" && SmtApi.ventilation-close == "": Secondaire {
                     text: SmtApi.lecture-seule;
                 }
 
-                HorizontalLayout {
+                if SmtApi.ventilation-close == "": HorizontalLayout {
                     alignment: start;
                     spacing: 8px;
 

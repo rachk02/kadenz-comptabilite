@@ -176,7 +176,7 @@ fn voisins<'a>(
     ))
 }
 
-fn clos(exercice: &Exercice) -> bool {
+pub(crate) fn clos(exercice: &Exercice) -> bool {
     exercice.periodes().iter().all(|p| p.close)
 }
 

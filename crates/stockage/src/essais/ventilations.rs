@@ -64,6 +64,58 @@ fn les_ventilations_se_gardent_avec_droits_et_audit() {
 }
 
 #[test]
+fn une_ventilation_ne_bouge_plus_une_fois_l_exercice_clos() {
+    let mut e = Essai::neuf();
+    let cibles: Vec<RefEcriture> = ["P-1", "P-2"]
+        .into_iter()
+        .map(|piece| {
+            let v = e.valider(piece, 800);
+            RefEcriture {
+                exercice: v.donnees().exercice.clone(),
+                journal: v.donnees().journal.clone(),
+                numero: v.numero(),
+            }
+        })
+        .collect();
+    let parts = [(2, Montant::new(800))];
+    e.dossier
+        .regler_ventilation_smt(&e.admin, &cibles[0], &parts)
+        .unwrap();
+    let apres = chrono::NaiveDate::from_ymd_opt(2031, 1, 15).unwrap();
+    for _ in 0..11 {
+        e.dossier.clore_periode(&e.admin, apres).unwrap();
+    }
+    e.dossier.clore_exercice(&e.admin, apres).unwrap();
+    let avant = e.dossier.ventilations_smt(&e.admin).unwrap();
+
+    // Ni changer, ni effacer, ni ajouter.
+    let autres = [(3, Montant::new(800))];
+    for (cible, nouvelles) in [
+        (&cibles[0], &autres[..]),
+        (&cibles[0], &[][..]),
+        (&cibles[1], &parts[..]),
+    ] {
+        let refus = e
+            .dossier
+            .regler_ventilation_smt(&e.admin, cible, nouvelles)
+            .unwrap_err();
+        assert!(refus.to_string().contains("est clos"), "{refus}");
+    }
+    assert_eq!(e.dossier.ventilations_smt(&e.admin).unwrap(), avant);
+
+    // La base elle-même refuse, quel que soit le chemin.
+    let conn = brute(e.dossier.chemin());
+    for sql in [
+        "DELETE FROM ventilation_smt",
+        "UPDATE ventilation_smt SET montant = 1",
+        "INSERT INTO ventilation_smt SELECT exercice, journal, numero, 3, 1 FROM ventilation_smt",
+    ] {
+        let refus = conn.execute_batch(sql).unwrap_err();
+        assert!(refus.to_string().contains("exercice clos"), "{refus}");
+    }
+}
+
+#[test]
 fn une_base_du_schema_6_recoit_la_table_des_ventilations() {
     let e = Essai::neuf();
     let identifiant = e.dossier.identifiant().to_string();

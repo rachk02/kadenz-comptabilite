@@ -2,7 +2,7 @@
 //! lecture et calcul sur le fil de travail, ventilations et notes gardées.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use chrono::Datelike;
@@ -60,6 +60,8 @@ pub(crate) struct Contenu {
     pub ecritures: BTreeMap<RefEcriture, EcritureValidee>,
     pub libelles: HashMap<String, String>,
     pub peut_saisir: bool,
+    /// Exercices clos : leurs ventilations ne se modifient plus.
+    pub clos: BTreeSet<CodeExercice>,
     /// Pas d'à-nouveaux, fiche incomplète, exercice vide.
     pub communs: Vec<String>,
 }
@@ -207,6 +209,11 @@ pub(crate) fn consulter(
             .collect(),
         libelles,
         peut_saisir: u.role.autorise(Droit::Parametrer),
+        clos: exercices
+            .iter()
+            .filter(|x| x.periodes().iter().all(|p| p.close))
+            .map(|x| x.code().clone())
+            .collect(),
         communs,
     }))
 }
@@ -855,6 +862,15 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
     let smt = f.global::<SmtApi>();
     let element = c.element(cible);
     smt.set_fiche_titre("Ventilation".into());
+    smt.set_ventilation_close(if c.clos.contains(&cible.exercice) {
+        format!(
+            "L'exercice {} est clos : ses ventilations ne se modifient plus.",
+            cible.exercice.as_str()
+        )
+        .into()
+    } else {
+        "".into()
+    });
     let lignes = ecriture.lignes().iter().map(|l| {
         let sens = match l.sens {
             Sens::Debit => "Débit",

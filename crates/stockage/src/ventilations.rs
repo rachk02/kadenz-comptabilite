@@ -1,6 +1,7 @@
 //! Ventilations du Système minimal de trésorerie, gardées dans le dossier. Leur
 //! validité comptable se juge dans `compta-etats` : une ventilation qui ne fait
-//! plus le mouvement y reste sans effet.
+//! plus le mouvement y reste sans effet. Une fois l'exercice clos, elles ne se
+//! modifient ni ne s'effacent plus : refus ici et par la base.
 
 use std::collections::BTreeMap;
 
@@ -9,10 +10,12 @@ use rusqlite::params;
 use serde_json::{Value, json};
 
 use crate::audit::journaliser;
+use crate::cloture::clos;
 use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::{Dossier, ecrire};
 use crate::droits::Droit;
-use crate::erreur::Resultat;
+use crate::erreur::{Resultat, refus};
+use crate::structure::calendrier;
 
 /// Par écriture : (rubrique, montant), rubrique 0 hors résultat.
 pub type VentilationsSmt = BTreeMap<RefEcriture, Vec<(u8, Montant)>>;
@@ -47,7 +50,8 @@ impl Dossier {
         Ok(toutes)
     }
 
-    /// Remplace la ventilation d'une écriture ; vide, elle se retire.
+    /// Remplace la ventilation d'une écriture ; vide, elle se retire. Refusé sur
+    /// un exercice clos.
     pub fn regler_ventilation_smt(
         &mut self,
         acteur: &Utilisateur,
@@ -56,6 +60,16 @@ impl Dossier {
     ) -> Resultat<()> {
         let avant = self.ventilations_smt(acteur)?.remove(cible);
         ecrire(&mut self.conn, acteur, Droit::Parametrer, |tx, a| {
+            let ferme = calendrier(tx)?
+                .exercices()
+                .iter()
+                .any(|x| *x.code() == cible.exercice && clos(x));
+            if ferme {
+                return Err(refus(
+                    "L'exercice {} est clos : ses ventilations ne se modifient plus.",
+                    &[&cible.exercice.as_str()],
+                ));
+            }
             let cle = (
                 cible.exercice.as_str(),
                 cible.journal.as_str(),
