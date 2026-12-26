@@ -121,10 +121,9 @@ fn preparer(
     dossier.exiger_export(u)?;
     let calendrier = dossier.calendrier(u)?;
     let exercices = calendrier.exercices();
-    let Some(dernier) = exercices.len().checked_sub(1) else {
+    let Some(rang) = crate::exercice::rang(&calendrier, choix.exercice) else {
         return Ok(Err(Erreur::Periode));
     };
-    let rang = usize::try_from(choix.exercice).map_or(dernier, |r| r.min(dernier));
     let exercice = exercices[rang].clone();
     let periode = choix
         .periode

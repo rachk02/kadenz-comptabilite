@@ -323,7 +323,8 @@ fn afficher(e: &mut Ecran, f: &FenetrePrincipale) {
     let api = f.global::<EtatsApi>();
     e.generation += 1;
     let generation = e.generation;
-    let choix = api.get_exercice();
+    let choix = crate::exercice::choisi();
+    api.set_exercice(choix);
     // Autre exercice : rien des anciens chiffres ne reste à l'écran.
     let autre = if api.get_smt() {
         !api.get_code().is_empty()
@@ -399,6 +400,7 @@ fn recevoir(
             api.set_smt(false);
             e.lignes = [Onglet::Bilan, Onglet::Resultat, Onglet::Flux].map(|o| c.lignes(o));
             api.set_exercices(textes(c.exercices.iter().cloned()));
+            crate::exercice::retenir(c.rang);
             api.set_exercice(i32::try_from(c.rang).unwrap_or(0));
             api.set_code(c.exercice.code().to_string().into());
             api.set_precedent(
@@ -1000,6 +1002,7 @@ fn oublier(e: &mut Ecran, f: &FenetrePrincipale) {
     api.set_smt(false);
     compter(e, f);
     api.set_exercices(ModelRc::default());
+    crate::exercice::choisir(-1);
     api.set_exercice(-1);
     api.set_onglet(0);
     api.set_note_choisie(0);

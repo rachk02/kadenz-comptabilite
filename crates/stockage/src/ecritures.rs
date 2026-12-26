@@ -858,6 +858,21 @@ impl Dossier {
         charger(&self.conn, du, au, &Suivi::default())
     }
 
+    /// Date de valeur la plus récente des écritures validées d'un exercice.
+    pub fn derniere_date_de_valeur(
+        &self,
+        acteur: &Utilisateur,
+        exercice: &CodeExercice,
+    ) -> Resultat<Option<NaiveDate>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let lue: Option<String> = self.conn.query_row(
+            "SELECT max(date_valeur) FROM ecriture WHERE exercice = ?1",
+            [exercice.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(lue.and_then(|d| d.parse().ok()))
+    }
+
     /// Crée (`id` absent) ou remplace un brouillard, peut-être incomplet.
     pub fn enregistrer_brouillon(
         &mut self,

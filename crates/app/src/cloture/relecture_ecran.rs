@@ -346,7 +346,7 @@ fn essai_tva_selecteur_remis_a_la_fermeture() {
     b.travailler(&mut e);
     b.tourner();
     let api = b.f.global::<TvaApi>();
-    api.set_exercice(1);
+    crate::exercice::choisir(1);
     api.invoke_afficher();
     b.travailler(&mut e);
     b.tourner();

@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { ListeDeroulante } from "liste-deroulante.slint";
 import { SessionApi } from "session.slint";
-import { Infobulle } from "navigation.slint";
+import { ExerciceApi, Infobulle } from "navigation.slint";
 import { BoutonDit } from "cloture.slint";
 import { Affichage, Bouton, ChampLigne, Confirmation, EntreeAction, FicheLaterale, MessageErreur, Onglets, Section, Theme, Titre, TraitAttente } from "composants.slint";
 
@@ -485,6 +485,7 @@ component ChoixPeriode inherits HorizontalLayout {
         model: LivresApi.exercices;
         current-index <=> LivresApi.exercice;
         selected => {
+            ExerciceApi.choisir(self.current-index);
             LivresApi.periode = 0;
             LivresApi.afficher(root.vue);
         }

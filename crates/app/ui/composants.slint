@@ -898,7 +898,8 @@ export component FenetreConfirmation inherits Rectangle {
 
     opacity: Confirmation.ouverte ? 1 : 0;
     animate opacity { duration: Affichage.duree; }
-    visible: self.opacity > 0;
+    // Visible dès l'ouverture : un élément invisible ne peut pas prendre le clavier.
+    visible: Confirmation.ouverte || self.opacity > 0;
     background: Theme.voile;
     property <string> question: Confirmation.question(Confirmation.message);
     property <string> suite: Confirmation.suite(Confirmation.message);

@@ -948,13 +948,21 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
             arret: Some(&arret),
             avancement: Some(&avancement),
         };
+        let mut cree = None;
         let fait = match ouvert {
             Some((d, u)) => match &geste {
                 Geste::Mois(debut, ecart) => clore_mois(d, u, *debut, aujourd_hui(), *ecart),
                 Geste::Exercice(code, ecart) => {
                     clore_exercice(d, u, code, aujourd_hui(), *ecart, &suivi)
                 }
-                Geste::Creer(annee) => creer_exercice(d, u, *annee),
+                Geste::Creer(annee) => creer_exercice(d, u, *annee).inspect(|_| {
+                    let rang = d.calendrier(u).ok().and_then(|c| {
+                        c.exercices()
+                            .iter()
+                            .position(|e| e.code().to_string() == annee.to_string())
+                    });
+                    cree = rang.map(|r| (r, annee.to_string()));
+                }),
                 Geste::Reporter(code) => reporter(d, u, code, &suivi),
                 Geste::Affecter(code) => affecter(d, u, code),
             },
@@ -964,10 +972,35 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
         let _ = faible.upgrade_in_event_loop(move |f| {
             // Dossier refermé entre-temps : rien à dire ni à relire.
             if ecran(|e| e.generation == generation) {
+                // Après une clôture, le choix revient à l'exercice par défaut.
+                if fait.is_ok() && matches!(geste, Geste::Exercice(..)) {
+                    crate::exercice::choisir(-1);
+                }
+                PROPOSE.set(cree.as_ref().map(|c| c.0));
+                f.global::<ClotureApi>()
+                    .set_propose(cree.map_or_else(Default::default, |c| c.1.into()));
                 rendre(&f, fait);
             }
         });
     }));
+}
+
+thread_local! {
+    /// Rang de l'exercice proposé après sa création.
+    static PROPOSE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+fn passer(f: &FenetrePrincipale) {
+    let api = f.global::<ClotureApi>();
+    let Some(rang) = PROPOSE.take().and_then(|r| i32::try_from(r).ok()) else {
+        return;
+    };
+    crate::exercice::choisir(rang);
+    let code = api.get_propose();
+    api.set_propose("".into());
+    api.set_erreur(false);
+    api.set_message_vu(false);
+    api.set_message(format!("Exercice {code} affiché dans toute l'application.").into());
 }
 
 /// Rend la main après un geste et relit.
@@ -996,6 +1029,7 @@ fn oublier(f: &FenetrePrincipale) {
     api.set_annulable(false);
     api.set_avancement("".into());
     api.set_message("".into());
+    api.set_propose("".into());
     api.set_erreur(false);
     montrer(f);
 }
@@ -1018,6 +1052,7 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
     }
     quand!(on_afficher, |f| afficher(&f));
     quand!(on_oublier, |f| oublier(&f));
+    quand!(on_passer, |f| passer(&f));
     // La cible est prise, pas copiée : le même geste ne part pas deux fois.
     quand!(on_clore_mois, |f| {
         if let Some((debut, ecart)) = ecran(|e| e.vue.a_clore.take().map(|d| (d, e.vue.ecart))) {

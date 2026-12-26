@@ -396,6 +396,7 @@ fn changer_d_exercice_ramene_la_liste_des_mois() {
     let f = FenetrePrincipale::new().unwrap();
     let (envoi, _ordres) = std::sync::mpsc::channel();
     installer(&f, envoi);
+    crate::exercice::installer(&f);
     f.global::<SessionApi>()
         .set_ecran(EcranSession::Application);
     f.show().unwrap();
