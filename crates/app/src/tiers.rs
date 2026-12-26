@@ -330,7 +330,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     travailler(
         envoi(),
         |d, u| {
-            let lu = referentiel(d, u, &["40", "41"])?;
+            let lu = referentiel(d, u, &["40", "41"], false)?;
             let parametre = u.role.autorise(Droit::Parametrer);
             Ok((lu, parametre, d.tiers(u)?))
         },
@@ -449,7 +449,7 @@ fn creer_compte(f: &FenetrePrincipale) {
         envoi(),
         move |d, u| {
             d.ajouter_compte(u, &numero, &nom)?;
-            let lu = referentiel(d, u, &["40", "41"])?;
+            let lu = referentiel(d, u, &["40", "41"], false)?;
             Ok((numero, lu))
         },
         move |f, r| {

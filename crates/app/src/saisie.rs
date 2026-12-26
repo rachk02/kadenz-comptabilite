@@ -95,7 +95,7 @@ pub(crate) fn ecrire_date(d: NaiveDate) -> String {
 }
 
 /// Minuscules sans accents, pour chercher.
-fn pli(texte: &str) -> String {
+pub(crate) fn pli(texte: &str) -> String {
     let mut net = String::with_capacity(texte.len());
     for c in texte.chars().flat_map(char::to_lowercase) {
         match c {

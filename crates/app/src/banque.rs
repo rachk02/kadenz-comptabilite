@@ -785,7 +785,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     let tour = etat(|e| e.tour);
     travailler(
         envoi(),
-        |d, u| referentiel(d, u, &["5"]),
+        |d, u| referentiel(d, u, &["5"], true),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
