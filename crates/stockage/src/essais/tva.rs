@@ -68,6 +68,52 @@ fn marquer_liquidation(e: &mut Essai) {
         .unwrap();
 }
 
+/// Mois de TVA déjà liquidé mais non clos : la correction passe, le plan
+/// l'annonce, et une liquidation posée après la question la fait reposer.
+#[test]
+fn corriger_dans_un_mois_de_tva_liquide_est_permis_et_annonce() {
+    let (mut e, c) = preparer();
+    marquer_liquidation(&mut e);
+    let achat = passer(
+        &mut e,
+        "OD",
+        le(2027, 1, 10),
+        &[
+            (&c.achat, Sens::Debit, 400),
+            (&c.deductible, Sens::Debit, 72),
+            (&c.fournisseur, Sens::Credit, 472),
+        ],
+    )
+    .reference();
+    let plan = |e: &Essai| {
+        e.dossier
+            .plan_de_correction(&e.admin, &achat)
+            .unwrap()
+            .unwrap()
+    };
+    let avant = plan(&e);
+    assert!(!avant.tva_liquidee);
+    passer(
+        &mut e,
+        "LQ",
+        le(2027, 2, 3),
+        &[
+            (&c.credit, Sens::Debit, 72),
+            (&c.deductible, Sens::Credit, 72),
+        ],
+    );
+    let vu = plan(&e);
+    assert!(vu.tva_liquidee && vu.refus.is_none());
+    assert!(
+        e.dossier
+            .corriger_et_reprendre(&e.admin, &achat, &avant)
+            .is_err()
+    );
+    e.dossier
+        .corriger_et_reprendre(&e.admin, &achat, &vu)
+        .unwrap();
+}
+
 fn exercice(a: &str) -> CodeExercice {
     CodeExercice::nouveau(a).unwrap()
 }

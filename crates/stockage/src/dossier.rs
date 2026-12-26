@@ -10,7 +10,7 @@ use rusqlite::{
 };
 use serde_json::json;
 
-use crate::audit::{self, EntreeAudit, journaliser, maintenant};
+use crate::audit::{self, EntreeAudit, FiltreAudit, PageAudit, journaliser, maintenant};
 use crate::comptes::{self, NouvelUtilisateur, Utilisateur};
 use crate::droits::{Droit, Role, acces_ecriture};
 use crate::erreur::{Erreur, Resultat, refus};
@@ -465,8 +465,29 @@ impl Dossier {
         sauter: usize,
         limite: usize,
     ) -> Resultat<Vec<EntreeAudit>> {
-        comptes::exiger(&self.conn, acteur, Droit::Consulter)?;
+        comptes::exiger(&self.conn, acteur, Droit::ConsulterAudit)?;
         audit::lister(&self.conn, sauter, limite)
+    }
+
+    /// Une page du journal d'audit, le plus récent d'abord : au plus `limite`
+    /// lignes d'identifiant inférieur à `avant` (le début si `None`). Réservé
+    /// à l'administrateur.
+    pub fn journal_audit(
+        &self,
+        acteur: &Utilisateur,
+        filtre: &FiltreAudit,
+        avant: Option<i64>,
+        limite: usize,
+    ) -> Resultat<PageAudit> {
+        comptes::exiger(&self.conn, acteur, Droit::ConsulterAudit)?;
+        audit::page(&self.conn, filtre, avant, limite)
+    }
+
+    /// Tous les noms sous lesquels le journal d'audit a été écrit, dont ceux
+    /// qui n'ont pas de compte (restauration). Réservé à l'administrateur.
+    pub fn auteurs_audit(&self, acteur: &Utilisateur) -> Resultat<Vec<String>> {
+        comptes::exiger(&self.conn, acteur, Droit::ConsulterAudit)?;
+        audit::auteurs(&self.conn)
     }
 
     /// Poignée à confier à un autre fil pour arrêter la requête en cours

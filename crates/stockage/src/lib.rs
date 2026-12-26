@@ -22,17 +22,18 @@ mod suivi;
 mod tableau_de_bord;
 mod tiers;
 mod tva;
+mod ventilations;
 
 #[cfg(test)]
 mod essais;
 
-pub use audit::EntreeAudit;
+pub use audit::{EntreeAudit, FiltreAudit, LigneAudit, PageAudit};
 pub use base::version_schema_application;
 pub use cloture::{Cloture, Controle, ENTREPRISE_INDIVIDUELLE, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
-pub use ecritures::SortBrouillon;
+pub use ecritures::{PlanCorrection, Reprise, SortBrouillon};
 pub use erreur::{Erreur, Resultat};
 pub use import::{ControleImport, empreinte_fichier, est_un_reglement};
 pub use lecture::{Filtre, LigneLivre, Tranche};
@@ -48,6 +49,7 @@ pub use suivi::Suivi;
 pub use tableau_de_bord::{DerniereSauvegarde, TableauDeBord};
 pub use tiers::{FicheTiers, SoldeTiers, Tiers, TypeTiers};
 pub use tva::TvaDossier;
+pub use ventilations::VentilationsSmt;
 
 /// Point de coupure des essais : arrête le processus net à l'étape nommée par
 /// `COMPTA_COUPURE`, une fois armé. N'existe pas hors des essais.

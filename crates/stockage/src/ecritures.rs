@@ -1,6 +1,7 @@
 //! Brouillards, validation, correction et relecture des écritures.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, Months, NaiveDate};
+use compta_domaine::tva::NatureTva;
 use compta_domaine::{
     Brouillard, Calendrier, CodeExercice, CodeJournal, DonneesEcriture, EcritureControlee,
     EcritureValidee, Empreinte, Ligne, Montant, NumeroCompte, RefEcriture, Registre, Sens,
@@ -15,11 +16,292 @@ use crate::comptes::{Utilisateur, exiger};
 use crate::dossier::{Dossier, ecrire};
 use crate::droits::Droit;
 use crate::erreur::{Erreur, Resultat, refus};
+use crate::rapprochement::MARQUE_REPORT;
 use crate::structure::{calendrier, date, iso};
 use crate::suivi::Suivi;
 
 /// Sort d'un brouillard d'un lot : son identifiant et l'écriture ou le refus.
 pub type SortBrouillon = (i64, Resultat<EcritureValidee>);
+
+/// Ce que « Corriger » ferait d'une écriture validée, et les liens qu'elle a déjà.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanCorrection {
+    /// Pourquoi la correction n'est pas possible ; absent si elle l'est.
+    pub refus: Option<String>,
+    /// Date d'enregistrement qu'auraient la correction et l'écriture exacte.
+    pub date: Option<NaiveDate>,
+    /// Un lettrage ou un pointage actif serait défait.
+    pub rapprochee: bool,
+    /// La correction écrit de la TVA dans un mois dont la liquidation est déjà
+    /// passée : elle est permise, la liquidation est à revoir.
+    pub tva_liquidee: bool,
+    /// Corrigée, et plus aucune écriture exacte n'est attendue ni validée.
+    pub sans_remplacante: bool,
+    /// L'inscription en négatif déjà passée.
+    pub corrigee_par: Option<RefEcriture>,
+    /// L'écriture exacte validée depuis le brouillard de la correction.
+    pub exacte: Option<RefEcriture>,
+    /// Pour une écriture exacte : l'écriture corrigée qu'elle remplace.
+    pub remplace: Option<RefEcriture>,
+}
+
+/// Résultat de [`Dossier::corriger_et_reprendre`].
+#[derive(Debug, Clone)]
+pub struct Reprise {
+    pub correction: EcritureValidee,
+    /// Brouillard de l'écriture exacte, à relire puis valider.
+    pub brouillon: i64,
+    pub saisie: Brouillard,
+}
+
+/// Mention d'origine de l'écriture exacte, pour la lire : le lien avec
+/// l'écriture corrigée vient de l'audit. Courte : le champ Origine de la saisie
+/// la montre entière.
+fn origine_exacte(cible: &RefEcriture) -> String {
+    format!("Rectifie {} n° {}", cible.journal, cible.numero)
+}
+
+const REPORT_ANTERIEUR: &str = "À-nouveaux reportés par la clôture : une erreur d'un exercice \
+     antérieur ne se corrige pas ici, passez une écriture d'ajustement au compte report à \
+     nouveau (article 20).";
+
+const PLAN_CHANGE: &str = "La situation de l'écriture a changé depuis la question : \
+     relisez la fiche et confirmez de nouveau.";
+
+fn report_de_cloture(conn: &Connection, rang: u64) -> Resultat<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM audit
+             WHERE entite = 'ecriture' AND entite_id = ?1 AND action = ?2)",
+        params![rang.to_string(), MARQUE_REPORT],
+        |r| r.get(0),
+    )?)
+}
+
+fn entier(conn: &Connection, sql: &str, valeur: &dyn rusqlite::ToSql) -> Resultat<Option<i64>> {
+    Ok(conn.query_row(sql, [valeur], |r| r.get(0)).optional()?)
+}
+
+/// Brouillard de l'écriture exacte que « Corriger » a préparé pour ce rang.
+fn brouillon_prepare(conn: &Connection, rang: i64) -> Resultat<Option<i64>> {
+    entier(
+        conn,
+        "SELECT json_extract(apres, '$.brouillon') FROM audit
+         WHERE entite = 'ecriture' AND entite_id = ?1 AND action = 'correction'",
+        &rang.to_string(),
+    )
+}
+
+/// Rang de l'écriture née de la validation de ce brouillard.
+fn rang_du_brouillon(conn: &Connection, brouillon: i64) -> Resultat<Option<i64>> {
+    entier(
+        conn,
+        "SELECT json_extract(apres, '$.rang') FROM audit
+         WHERE entite = 'brouillon' AND entite_id = ?1 AND action = 'validation'",
+        &brouillon.to_string(),
+    )
+}
+
+/// Pour une écriture exacte : le rang de l'écriture corrigée qu'elle remplace.
+fn rang_remplace(conn: &Connection, rang: i64) -> Resultat<Option<i64>> {
+    let Some(brouillon) = entier(
+        conn,
+        "SELECT CAST(entite_id AS INTEGER) FROM audit
+         WHERE entite = 'brouillon' AND action = 'validation'
+             AND json_extract(apres, '$.rang') = ?1",
+        &rang,
+    )?
+    else {
+        return Ok(None);
+    };
+    entier(
+        conn,
+        "SELECT CAST(entite_id AS INTEGER) FROM audit
+         WHERE entite = 'ecriture' AND action = 'correction'
+             AND json_extract(apres, '$.brouillon') = ?1",
+        &brouillon,
+    )
+}
+
+fn reference_du_rang(conn: &Connection, rang: i64) -> Resultat<Option<RefEcriture>> {
+    let lue: Option<(String, String, i64)> = conn
+        .query_row(
+            "SELECT exercice, journal, numero FROM ecriture WHERE rang = ?1",
+            [rang],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    lue.map(|(exercice, journal, numero)| {
+        Ok(RefEcriture {
+            exercice: CodeExercice::nouveau(&exercice)?,
+            journal: CodeJournal::nouveau(&journal)?,
+            numero: numero as u64,
+        })
+    })
+    .transpose()
+}
+
+/// Ce qui tient la place d'une écriture corrigée.
+pub(crate) enum Remplacante {
+    Aucune,
+    /// L'écriture exacte attend au brouillard.
+    Brouillard,
+    /// L'écriture exacte est validée et n'a pas été annulée à son tour.
+    Ecriture,
+}
+
+/// Suit la chaîne des corrections depuis ce rang. Un brouillard supprimé, ou
+/// une écriture exacte annulée sans reprise, ne laissent rien.
+pub(crate) fn remplacante(conn: &Connection, mut rang: i64) -> Resultat<Remplacante> {
+    while let Some(brouillon) = brouillon_prepare(conn, rang)? {
+        if entier(conn, "SELECT id FROM brouillon WHERE id = ?1", &brouillon)?.is_some() {
+            return Ok(Remplacante::Brouillard);
+        }
+        let Some(exacte) = rang_du_brouillon(conn, brouillon)? else {
+            break;
+        };
+        let corrigee = entier(
+            conn,
+            "SELECT 1 FROM ecriture x
+             JOIN ecriture c ON c.exercice = x.exercice AND c.journal = x.journal
+             JOIN ligne l ON l.ecriture = c.rang AND l.corrige_numero = x.numero
+             WHERE x.rang = ?1 LIMIT 1",
+            &exacte,
+        )?;
+        if corrigee.is_none() {
+            return Ok(Remplacante::Ecriture);
+        }
+        rang = exacte;
+    }
+    Ok(Remplacante::Aucune)
+}
+
+/// Une liquidation (journal désigné par l'utilisateur, ligne 443 ou 445, non
+/// annulée) est-elle passée depuis la fin du mois de `date` ? Le logiciel ne
+/// sait pas quel mois une liquidation solde : c'est le repère retenu.
+fn liquidation_passee(conn: &Connection, date: NaiveDate) -> Resultat<bool> {
+    let premier = date.with_day(1).unwrap_or(date);
+    let fin = premier
+        .checked_add_months(Months::new(1))
+        .and_then(|d| d.pred_opt())
+        .unwrap_or(date);
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
+             WHERE e.date_enregistrement >= ?1 AND l.corrige_numero IS NULL
+                 AND (l.compte LIKE '443%' OR l.compte LIKE '445%')
+                 AND e.journal IN (SELECT j.value FROM parametre p, json_each(p.valeur) j
+                                   WHERE p.cle = ?2)
+                 AND NOT EXISTS (SELECT 1 FROM ecriture c JOIN ligne a ON a.ecriture = c.rang
+                                 WHERE c.exercice = e.exercice AND c.journal = e.journal
+                                     AND a.corrige_numero = e.numero))",
+        params![iso(fin), crate::tva::PARAMETRE_LIQUIDATION],
+        |r| r.get(0),
+    )?)
+}
+
+/// La correction de cette écriture touche-t-elle un mois de TVA déjà liquidé ?
+fn tva_liquidee(conn: &Connection, ecriture: &EcritureValidee, date: NaiveDate) -> Resultat<bool> {
+    let tva = ecriture.lignes().iter().any(|l| {
+        matches!(
+            NatureTva::de(&l.compte),
+            Some(NatureTva::Collectee | NatureTva::Deductible)
+        )
+    });
+    Ok(tva && liquidation_passee(conn, date)?)
+}
+
+/// Règles de « Corriger » (article 20, page 23 du PDF) et liens existants.
+fn planifier(
+    conn: &Connection,
+    ecriture: &EcritureValidee,
+    calendrier: &Calendrier,
+) -> Resultat<PlanCorrection> {
+    let cible = ecriture.reference();
+    let d = ecriture.donnees();
+    let rang = ecriture.rang() as i64;
+    let corrigee_par: Option<RefEcriture> = {
+        let lue: Option<i64> = conn
+            .query_row(
+                "SELECT e.numero FROM ecriture e JOIN ligne l ON l.ecriture = e.rang
+                 WHERE e.exercice = ?1 AND e.journal = ?2 AND l.corrige_numero = ?3 LIMIT 1",
+                params![
+                    cible.exercice.as_str(),
+                    cible.journal.as_str(),
+                    cible.numero as i64
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        lue.map(|n| RefEcriture {
+            numero: n as u64,
+            ..cible.clone()
+        })
+    };
+    let exacte = match brouillon_prepare(conn, rang)? {
+        Some(brouillon) => match rang_du_brouillon(conn, brouillon)? {
+            Some(rang) => reference_du_rang(conn, rang)?,
+            None => None,
+        },
+        None => None,
+    };
+    let remplace = match rang_remplace(conn, rang)? {
+        Some(rang) => reference_du_rang(conn, rang)?,
+        None => None,
+    };
+    let report = report_de_cloture(conn, ecriture.rang())?;
+    let rapprochee: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM lettrage_ligne WHERE actif = 1 AND ecriture = ?1)
+             OR EXISTS (SELECT 1 FROM pointage_element
+                        WHERE actif = 1 AND cote = 1 AND piece = ?1)",
+        [ecriture.rang() as i64],
+        |r| r.get(0),
+    )?;
+    let prevue = calendrier.date_enregistrement(d.date_valeur);
+    let raison = if ecriture.est_correction() {
+        Some(
+            compta_domaine::Erreur::CorrectionDUneCorrection
+                .message()
+                .to_string(),
+        )
+    } else if let Some(par) = &corrigee_par {
+        Some(format!(
+            "Déjà corrigée par {} n° {} : une écriture ne se corrige qu'une fois.",
+            par.journal, par.numero
+        ))
+    } else if report {
+        Some(REPORT_ANTERIEUR.into())
+    } else {
+        match &prevue {
+            Ok((exercice, _)) if **exercice != d.exercice => Some(
+                compta_domaine::Erreur::CorrectionAutreExercice
+                    .message()
+                    .to_string(),
+            ),
+            Ok(_) => None,
+            Err(e) => Some(e.message().to_string()),
+        }
+    };
+    let date = match raison {
+        None => prevue.ok().map(|(_, date)| date),
+        Some(_) => None,
+    };
+    let tva_liquidee = match date {
+        Some(date) => tva_liquidee(conn, ecriture, date)?,
+        None => false,
+    };
+    let sans_remplacante = corrigee_par.is_some()
+        && brouillon_prepare(conn, rang)?.is_some()
+        && matches!(remplacante(conn, rang)?, Remplacante::Aucune);
+    Ok(PlanCorrection {
+        date,
+        tva_liquidee,
+        sans_remplacante,
+        refus: raison,
+        rapprochee,
+        corrigee_par,
+        exacte,
+        remplace,
+    })
+}
 
 fn empreinte_de(octets: Vec<u8>) -> Resultat<Empreinte> {
     octets
@@ -405,6 +687,9 @@ impl Dossier {
                     &[&cible.journal, &cible.numero],
                 )
             })?;
+            if report_de_cloture(tx, ecriture.rang())? {
+                return Err(refus("{}", &[&REPORT_ANTERIEUR]));
+            }
             let correction = ecriture.correction(
                 calendrier,
                 date_valeur,
@@ -414,6 +699,139 @@ impl Dossier {
                 auteur,
             )?;
             enregistrer(tx, registre, calendrier, correction, auteur)
+        })
+    }
+
+    pub fn plan_de_correction(
+        &self,
+        acteur: &Utilisateur,
+        cible: &RefEcriture,
+    ) -> Resultat<Option<PlanCorrection>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let Some(ecriture) = lire_reference(&self.conn, cible)? else {
+            return Ok(None);
+        };
+        planifier(&self.conn, &ecriture, &calendrier(&self.conn)?).map(Some)
+    }
+
+    /// Brouillards d'écriture exacte encore en attente, avec l'écriture que
+    /// chacun doit remplacer.
+    pub fn brouillons_de_correction(
+        &self,
+        acteur: &Utilisateur,
+    ) -> Resultat<Vec<(i64, RefEcriture)>> {
+        exiger(&self.conn, acteur, Droit::Consulter)?;
+        let brutes = self
+            .conn
+            .prepare(
+                "SELECT b.id, e.rang FROM audit a
+                 JOIN brouillon b ON b.id = json_extract(a.apres, '$.brouillon')
+                 JOIN ecriture e ON e.rang = CAST(a.entite_id AS INTEGER)
+                 WHERE a.entite = 'ecriture' AND a.action = 'correction' ORDER BY b.id",
+            )?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut lus = Vec::with_capacity(brutes.len());
+        for (brouillon, rang) in brutes {
+            if let Some(reference) = reference_du_rang(&self.conn, rang)? {
+                lus.push((brouillon, reference));
+            }
+        }
+        Ok(lus)
+    }
+
+    /// « Corriger » (article 20) : en une transaction, l'inscription en négatif
+    /// de l'écriture, puis le brouillard de l'écriture exacte, repris de
+    /// l'erronée avec ses pièces jointes. La validation de ce brouillard reste
+    /// à faire par l'utilisateur, une fois l'erreur rectifiée. `confirme` est le
+    /// plan montré avec la question : s'il n'est plus le même, rien n'est écrit.
+    pub fn corriger_et_reprendre(
+        &mut self,
+        acteur: &Utilisateur,
+        cible: &RefEcriture,
+        confirme: &PlanCorrection,
+    ) -> Resultat<Reprise> {
+        let suivi = Suivi::default();
+        self.valider_dans(acteur, &suivi, |tx, auteur, registre, calendrier| {
+            let ecriture = lire_reference(tx, cible)?.ok_or_else(|| {
+                refus(
+                    "Écriture introuvable : {} {}.",
+                    &[&cible.journal, &cible.numero],
+                )
+            })?;
+            let plan = planifier(tx, &ecriture, calendrier)?;
+            if let Some(raison) = plan.refus {
+                return Err(refus("{}", &[&raison]));
+            }
+            if (plan.date, plan.rapprochee, plan.tva_liquidee)
+                != (confirme.date, confirme.rapprochee, confirme.tva_liquidee)
+            {
+                return Err(refus("{}", &[&PLAN_CHANGE]));
+            }
+            let d = ecriture.donnees();
+            let correction = ecriture.correction(
+                calendrier,
+                d.date_valeur,
+                &d.reference_piece,
+                &format!(
+                    "Correction de {} n° {} : {}",
+                    cible.journal, cible.numero, d.libelle
+                ),
+                &format!(
+                    "Correction en négatif de {} n° {}",
+                    cible.journal, cible.numero
+                ),
+                auteur,
+            )?;
+            let correction = enregistrer(tx, registre, calendrier, correction, auteur)?;
+
+            let saisie = Brouillard {
+                journal: d.journal.to_string(),
+                date_valeur: Some(d.date_valeur),
+                reference_piece: d.reference_piece.clone(),
+                libelle: d.libelle.clone(),
+                origine: origine_exacte(cible),
+                auteur: auteur.into(),
+                lignes: d.lignes.clone(),
+            };
+            let contenu = serde_json::to_string(&saisie)
+                .map_err(|e| refus("Brouillard illisible : {}.", &[&e]))?;
+            tx.execute(
+                "INSERT INTO brouillon (contenu, cree_par, modifie_le) VALUES (?1, ?2, ?3)",
+                params![contenu, auteur, maintenant()],
+            )?;
+            let brouillon = tx.last_insert_rowid();
+            journaliser(
+                tx,
+                auteur,
+                ("brouillon", &brouillon.to_string(), "creation"),
+                None,
+                serde_json::to_value(&saisie).ok(),
+            )?;
+            let copiees = tx.execute(
+                "INSERT INTO piece_jointe
+                     (brouillon, nom, empreinte, taille, ajoutee_le, ajoutee_par, contenu)
+                 SELECT ?1, nom, empreinte, taille, ?2, ?3, contenu
+                 FROM piece_jointe WHERE ecriture = ?4 ORDER BY id",
+                params![brouillon, maintenant(), auteur, ecriture.rang() as i64],
+            )?;
+            crate::pieces::noter_copies(tx, auteur, brouillon)?;
+            journaliser(
+                tx,
+                auteur,
+                ("ecriture", &ecriture.rang().to_string(), "correction"),
+                None,
+                Some(json!({
+                    "correction": correction.rang(),
+                    "brouillon": brouillon,
+                    "pieces_reprises": copiees,
+                })),
+            )?;
+            Ok(Reprise {
+                correction,
+                brouillon,
+                saisie,
+            })
         })
     }
 

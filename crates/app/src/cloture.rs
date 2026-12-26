@@ -19,7 +19,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use crate::session::{Lecteur, Ordre};
 use crate::{ClotureApi, ControleUi, FenetrePrincipale, MoisUi, Page};
 
-const MOIS: [&str; 12] = [
+pub(crate) const MOIS: [&str; 12] = [
     "janvier",
     "février",
     "mars",
@@ -99,6 +99,7 @@ fn de(mot: &str) -> String {
 pub(crate) struct Lu {
     peut_cloturer: bool,
     peut_parametrer: bool,
+    peut_saisir: bool,
     calendrier: Calendrier,
     /// Dates de valeur des brouillards.
     brouillards: Vec<Option<NaiveDate>>,
@@ -110,6 +111,9 @@ pub(crate) struct Lu {
     echeance: Option<EcheanceCloture>,
     /// Horloge peut-être avancée : à dire avant de clore.
     ecart: Option<EcartHorloge>,
+    /// Entreprise individuelle avec un résultat à virer au 103 : l'exercice, et
+    /// ce qui empêche de proposer l'écriture (vide : elle se propose).
+    affectation: Option<(CodeExercice, String)>,
 }
 
 pub(crate) fn lire(
@@ -128,7 +132,11 @@ pub(crate) fn lire(
         .collect();
     let mensuels = d.controles_cloture_mensuelle(u, aujourd_hui)?;
     let exercice = match calendrier.exercice_a_clore() {
-        Some(e) if avec_exercice => Some(d.controles_cloture_exercice(u, e.code(), aujourd_hui)?),
+        Some(e) if avec_exercice => {
+            let mut controles = d.controles_cloture_exercice(u, e.code(), aujourd_hui)?;
+            controles.extend(a_ventiler(d, u, e.code()));
+            Some(controles)
+        }
         _ => None,
     };
     let precedent = calendrier.exercice_a_clore().and_then(|c| {
@@ -142,16 +150,44 @@ pub(crate) fn lire(
         Some(p) if avec_exercice => d.controles_report_a_nouveaux(u, p.code())?,
         _ => Vec::new(),
     };
+    let affectation = match calendrier.exercice_a_clore() {
+        Some(e) if avec_exercice => match d.affectation_proposee(u, e.code()) {
+            Ok(None) => None,
+            Ok(Some(_)) => Some((e.code().clone(), String::new())),
+            Err(refus) => Some((e.code().clone(), refus.to_string())),
+        },
+        _ => None,
+    };
     Ok(Lu {
+        affectation,
         report,
         peut_cloturer: u.role.autorise(Droit::Cloturer),
         peut_parametrer: u.role.autorise(Droit::Parametrer),
+        peut_saisir: u.role.autorise(Droit::Saisir),
         echeance: echeance_cloture(&calendrier, aujourd_hui),
         ecart: d.ecart_horloge(u, aujourd_hui)?,
         calendrier,
         brouillards,
         mensuels,
         exercice,
+    })
+}
+
+/// Avertissement du Système minimal, sans blocage.
+fn a_ventiler(d: &Dossier, u: &Utilisateur, code: &CodeExercice) -> Option<Controle> {
+    let message = match crate::etats::restant_a_ventiler(d, u, code) {
+        Ok(0) => return None,
+        Ok(n) => format!(
+            "{n} écriture(s) de trésorerie restent à ventiler : le résultat de l'exercice \
+             n'est pas calculé. Après la clôture, chacune pourra encore être ventilée une \
+             fois, puis plus modifiée."
+        ),
+        Err(_) => "La ventilation des écritures n'a pas pu être vérifiée.".into(),
+    };
+    Some(Controle {
+        nature: Nature::AVentiler,
+        bloquant: false,
+        message,
     })
 }
 
@@ -175,6 +211,8 @@ pub(crate) enum Lien {
     Periodes,
     Saisie,
     Journaux,
+    /// Les écritures encore à ventiler, au système minimal de trésorerie.
+    Ventiler,
 }
 
 impl Lien {
@@ -190,6 +228,7 @@ impl Lien {
             Lien::Periodes => "Voir les périodes",
             Lien::Saisie => "Saisir une écriture",
             Lien::Journaux => "Voir les journaux",
+            Lien::Ventiler => "Voir les écritures à ventiler",
         }
     }
 }
@@ -329,6 +368,16 @@ fn points(liste: &[Attendu], releves: &[Controle]) -> Vec<Point> {
             }
         })
         .collect();
+    // Propre au Système minimal : montré seulement s'il y a quelque chose.
+    if let Some(c) = releves.iter().find(|c| c.nature == Nature::AVentiler) {
+        points.push(Point {
+            nature: c.nature,
+            libelle: "Les écritures de trésorerie sont ventilées",
+            etat: Etat::ARevoir,
+            message: c.message.clone(),
+            lien: Lien::Ventiler,
+        });
+    }
     if let Some(c) = arrete {
         points.insert(
             0,
@@ -401,17 +450,32 @@ pub(crate) struct Vue {
     a_reporter: Option<CodeExercice>,
     raison_reporter: String,
     question_reporter: String,
-    /// Celui que les deux questions de clôture annoncent.
+    a_affecter: Option<CodeExercice>,
+    raison_affecter: String,
+    /// Celui que les deux confirmations de clôture annoncent.
     ecart: Option<EcartHorloge>,
+    encart: Vec<String>,
 }
 
-/// Ajouté à la question d'une clôture quand l'horloge paraît avancée.
-fn avertir_horloge(e: &EcartHorloge) -> String {
-    format!(
-        " Attention : la date du poste est le {}, la dernière opération du journal d'audit date du {}, plus de 31 jours avant. Vérifiez la date du poste ; votre confirmation sera inscrite au journal d'audit.",
-        jour(e.date_du_poste),
-        jour(e.derniere_operation)
-    )
+/// L'encart des confirmations de clôture quand l'horloge paraît avancée :
+/// intertitre, les deux dates, puis quoi faire.
+fn avertir_horloge(e: &EcartHorloge) -> Vec<String> {
+    let (apres, poste) = if e.reprise == e.date_du_poste {
+        ("Date du poste", String::new())
+    } else {
+        (
+            "Opération après l'écart",
+            format!(", le {}", jour(e.date_du_poste)),
+        )
+    };
+    vec![
+        "Écart de plus de 31 jours".into(),
+        format!("Opération avant l'écart : {}", jour(e.derniere_operation)),
+        format!("{apres} : {}", jour(e.reprise)),
+        format!(
+            "Vérifiez la date du poste{poste}. Votre confirmation sera inscrite au journal d'audit."
+        ),
+    ]
 }
 
 fn refus_de_droit(droit: bool, geste: &str) -> Option<String> {
@@ -561,16 +625,33 @@ pub(crate) fn presenter(lu: &Lu) -> Vue {
             c.code()
         );
     }
-    vue.ecart = lu.ecart;
-    if let Some(e) = &lu.ecart {
-        let avis = avertir_horloge(e);
-        for question in [&mut vue.question_mois, &mut vue.question_exercice] {
-            if !question.is_empty() {
-                question.push_str(&avis);
-            }
-        }
+    if let Some((code, motif)) = &lu.affectation {
+        vue.a_affecter = Some(code.clone());
+        vue.raison_affecter = if lu.peut_saisir {
+            motif.clone()
+        } else {
+            "Votre rôle ne permet pas de saisir.".into()
+        };
     }
+    vue.ecart = lu.ecart;
+    vue.encart = lu.ecart.as_ref().map(avertir_horloge).unwrap_or_default();
     vue
+}
+
+/// Met au brouillard l'affectation proposée ; rien n'est validé. Un second geste
+/// ne trouve plus rien à proposer.
+pub(crate) fn affecter(
+    d: &mut Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+) -> Result<String, String> {
+    let proposee = d
+        .affectation_proposee(u, code)
+        .map_err(|e| e.to_string())?
+        .ok_or("Rien à affecter : l'écriture attend peut-être déjà au brouillard.")?;
+    d.enregistrer_brouillon(u, None, &proposee)
+        .map_err(|e| e.to_string())?;
+    Ok("Affectation mise au brouillard : relisez-la, puis validez-la.".into())
 }
 
 // Gestes sans retour, sur le fil de travail.
@@ -654,6 +735,7 @@ enum Geste {
     Exercice(CodeExercice, Option<EcartHorloge>),
     Creer(i32),
     Reporter(CodeExercice),
+    Affecter(CodeExercice),
 }
 
 #[derive(Default)]
@@ -753,6 +835,14 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_texte_exercice(v.texte_exercice.as_str().into());
         api.set_raison_exercice(v.raison_exercice.as_str().into());
         api.set_question_exercice(v.question_exercice.as_str().into());
+        // La dernière ligne, qui passe à la ligne, se dit sous le bloc : dedans,
+        // la hauteur de la carte ne la compterait pas.
+        let (conseil, bloc) = v
+            .encart
+            .split_last()
+            .map_or(("", &[][..]), |(c, b)| (c.as_str(), b));
+        api.set_encart(modele(bloc.iter().map(SharedString::from).collect()));
+        api.set_conseil(conseil.into());
         let creer = v.annee_a_creer.map(|a| format!("Créer l'exercice {a}"));
         api.set_texte_creer(creer.unwrap_or_default().into());
         api.set_raison_creer(v.raison_creer.as_str().into());
@@ -764,6 +854,8 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_texte_reporter(report.unwrap_or_default().into());
         api.set_raison_reporter(v.raison_reporter.as_str().into());
         api.set_question_reporter(v.question_reporter.as_str().into());
+        api.set_affectable(v.a_affecter.is_some());
+        api.set_raison_affecter(v.raison_affecter.as_str().into());
     });
 }
 
@@ -864,6 +956,7 @@ fn agir(f: &FenetrePrincipale, geste: Geste) {
                 }
                 Geste::Creer(annee) => creer_exercice(d, u, *annee),
                 Geste::Reporter(code) => reporter(d, u, code, &suivi),
+                Geste::Affecter(code) => affecter(d, u, code),
             },
             None => Err(FERME.into()),
         };
@@ -947,6 +1040,11 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
             agir(&f, Geste::Reporter(code));
         }
     });
+    quand!(on_affecter, |f| {
+        if let Some(code) = ecran(|e| e.vue.a_affecter.take()) {
+            agir(&f, Geste::Affecter(code));
+        }
+    });
     api.on_annuler(|| ecran(|e| e.arret.store(true, Ordering::Relaxed)));
     quand!(on_aller, |f, code| {
         match code {
@@ -958,6 +1056,11 @@ pub(crate) fn installer(fenetre: &FenetrePrincipale, envoi: Sender<Ordre>) {
             }
             4 => f.set_page(Page::SaisirEcriture),
             5 => f.set_page(Page::Journaux),
+            6 => {
+                if let Some(code) = ecran(|e| e.vue.code_exercice.clone()) {
+                    crate::etats::montrer_a_ventiler(&f, code.as_str());
+                }
+            }
             _ => {}
         }
     });

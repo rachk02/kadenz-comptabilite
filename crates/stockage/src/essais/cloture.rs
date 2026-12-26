@@ -308,6 +308,27 @@ fn extourne_apres_cloture_une_seule_fois() {
     assert_eq!(inverse.lignes()[0].sens, Sens::Credit);
     assert_eq!(inverse.lignes()[0].montant.unites(), 300);
     assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    // Extourne corrigée : son écriture exacte, en attente puis validée, tient
+    // sa place. Supprimée, l'extourne se refait.
+    let corriger = |e: &mut Essai, c: &RefEcriture| {
+        let plan = e.dossier.plan_de_correction(&e.admin, c).unwrap().unwrap();
+        e.dossier.corriger_et_reprendre(&e.admin, c, &plan).unwrap()
+    };
+    let reprise = corriger(&mut e, &inverse.reference());
+    let refus = extourner(&mut e).unwrap_err().to_string();
+    assert!(refus.contains("attend au brouillard"), "{refus}");
+    let (_, exacte) = e
+        .dossier
+        .valider_brouillons(&e.admin, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0);
+    let exacte = exacte.unwrap().reference();
+    assert!(extourner(&mut e).unwrap_err().to_string().contains("déjà"));
+    let reprise = corriger(&mut e, &exacte);
+    e.dossier
+        .supprimer_brouillon(&e.admin, reprise.brouillon)
+        .unwrap();
+    extourner(&mut e).unwrap();
     e.verifier();
 }
 
@@ -734,6 +755,7 @@ fn l_ecart_d_horloge_se_confirme_au_dela_de_31_jours() {
         Some(crate::EcartHorloge {
             date_du_poste: dans(32),
             derniere_operation: derniere,
+            reprise: dans(32),
         })
     );
 }
@@ -771,6 +793,7 @@ fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
         ecart.unwrap().derniere_operation.to_string()
     );
     assert_eq!(apres["date_du_poste"], aujourd_hui().to_string());
+    assert_eq!(apres["mois"], "2027-01-01");
     // La date injectée reste loin de l'horloge réelle de l'audit : chaque
     // clôture suivante se confirme aussi, et celle de l'exercice de même.
     for _ in 0..10 {
@@ -791,6 +814,8 @@ fn une_cloture_avec_ecart_d_horloge_est_confirmee_et_inscrite() {
         )
         .unwrap();
     assert_eq!(inscrites(&e).len(), avant + 1);
+    let derniere = inscrites(&e).remove(0);
+    assert_eq!(derniere.apres.unwrap()["exercice"], "2027");
 }
 
 fn individuelle(e: &mut Essai) {
@@ -970,4 +995,178 @@ fn relecture_la_connexion_ne_masque_pas_l_ecart_d_horloge() {
         e.dossier.ecart_horloge(&admin, aujourd).unwrap().is_some(),
         "après la seule connexion, l'écart n'est plus signalé"
     );
+}
+
+/// « Corriger » est refusé sur un exercice clos et sur les à-nouveaux reportés
+/// par la clôture (article 20 : ajustement du report à nouveau).
+#[test]
+fn corriger_refuse_exercice_clos_et_a_nouveaux_reportes() {
+    let mut e = avec_exercices(2028);
+    e.dossier
+        .enregistrer_journal(&e.admin, &journal("AN"), "À-nouveaux")
+        .unwrap();
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    let vente_2027 = passer(&mut e, le(2027, 3, 1), &client, &vente, 800).reference();
+    clore_les_mois(&mut e);
+    let report = cloturer(&mut e, 2027)
+        .unwrap()
+        .a_nouveaux
+        .unwrap()
+        .reference();
+    for (cible, attendu) in [
+        (vente_2027, "exercice en cours"),
+        (report, "report à nouveau"),
+    ] {
+        let plan = e.dossier.plan_de_correction(&e.admin, &cible).unwrap();
+        let plan = plan.unwrap();
+        let raison = plan.refus.clone().unwrap();
+        assert!(raison.contains(attendu), "{raison}");
+        let avant = e.verifier();
+        assert!(
+            e.dossier
+                .corriger_et_reprendre(&e.admin, &cible, &plan)
+                .is_err()
+        );
+        assert_eq!(e.verifier(), avant);
+    }
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 0);
+}
+
+/// Relecture SMT 1 : un brouillard d'affectation daté du 31/12 de
+/// l'exercice clos n'est pas vu, la proposition double l'affectation.
+#[test]
+fn relecture_affectation_datee_dans_l_exercice_clos_pas_doublee() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let mut main = proposee(&e, 2028).unwrap();
+    main.date_valeur = Some(le(2027, 12, 31));
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &main)
+        .unwrap();
+    let seconde = proposee(&e, 2028);
+    if let Some(b) = &seconde {
+        let autre = e.dossier.enregistrer_brouillon(&e.admin, None, b).unwrap();
+        e.dossier
+            .valider_brouillons(&e.admin, &[id, autre], &Suivi::default())
+            .unwrap();
+        println!(
+            "soldes 2028 après validation : {:?}",
+            soldes(&e, 2028, None)
+        );
+    }
+    assert!(seconde.is_none(), "affectation proposée une seconde fois");
+}
+
+/// Une ligne du journal d'audit datée de `ecart` jours autour du jour réel.
+fn inscrire_au_jour(e: &Essai, ecart: i64) {
+    let date = chrono::Local::now().date_naive() + chrono::TimeDelta::days(ecart);
+    e.dossier
+        .conn
+        .execute(
+            "INSERT INTO audit (date, utilisateur, entite, entite_id, action)
+             VALUES (?1, 'aïcha', 'ecriture', '1', 'validation')",
+            [format!("{date}T10:00:00")],
+        )
+        .unwrap();
+}
+
+/// L'écart signalé au jour réel : (avant, après), en jours autour de ce jour.
+fn saut(e: &Essai) -> Option<(i64, i64)> {
+    let jour = chrono::Local::now().date_naive();
+    e.dossier.ecart_horloge(&e.admin, jour).unwrap().map(|x| {
+        assert_eq!(x.date_du_poste, jour);
+        (
+            (x.derniere_operation - jour).num_days(),
+            (x.reprise - jour).num_days(),
+        )
+    })
+}
+
+#[test]
+fn une_saisie_a_l_horloge_avancee_ne_masque_pas_l_ecart() {
+    let e = avec_exercices(2028);
+    // Dernière opération à la bonne date, puis horloge avancée de 60 jours et
+    // saisie : la date du poste est celle de la saisie.
+    inscrire_au_jour(&e, -60);
+    inscrire_au_jour(&e, 0);
+    inscrire_au_jour(&e, 0);
+    assert_eq!(saut(&e), Some((-60, 0)));
+}
+
+#[test]
+fn un_dossier_longtemps_inactif_demande_confirmation() {
+    let e = avec_exercices(2028);
+    inscrire_au_jour(&e, -200);
+    assert_eq!(saut(&e), Some((-200, 0)));
+}
+
+#[test]
+fn une_horloge_revenue_en_arriere_ne_signale_que_ce_qu_elle_enjambe() {
+    let e = avec_exercices(2028);
+    // Saisie avancée puis horloge corrigée : rien n'est enjambé.
+    inscrire_au_jour(&e, 60);
+    assert_eq!(saut(&e), None);
+    // Un vrai trou derrière la date avancée reste signalé.
+    inscrire_au_jour(&e, -60);
+    inscrire_au_jour(&e, 60);
+    assert_eq!(saut(&e), Some((-60, 0)));
+}
+
+#[test]
+fn un_ecart_confirme_a_une_cloture_n_est_plus_demande() {
+    let mut e = avec_exercices(2028);
+    inscrire_au_jour(&e, -60);
+    inscrire_au_jour(&e, 0);
+    assert!(saut(&e).is_some());
+    // La clôture prend une date injectée (les mois de 2027 ne sont pas finis au
+    // jour réel) ; la confirmation, elle, s'inscrit au jour réel.
+    let jour = chrono::Local::now().date_naive();
+    let ecart = e.dossier.ecart_horloge(&e.admin, aujourd_hui()).unwrap();
+    e.dossier
+        .clore_periode_confirmee(&e.admin, aujourd_hui(), ecart)
+        .unwrap();
+    assert_eq!(saut(&e), None);
+    // Un nouvel écart après la confirmation est demandé à son tour.
+    let plus_tard = jour + chrono::Days::new(40);
+    let suivant = e.dossier.ecart_horloge(&e.admin, plus_tard).unwrap();
+    assert_eq!(suivant.map(|x| x.derniere_operation), Some(jour));
+}
+
+/// Relecture : de deux écarts, c'est le plus ancien qui se montre, et la seule
+/// confirmation les inscrit tous.
+#[test]
+fn rc_de_deux_ecarts_le_plus_ancien_se_montre_et_tous_s_inscrivent() {
+    let mut e = avec_exercices(2028);
+    let dans_j = |n| chrono::Local::now().date_naive() + chrono::TimeDelta::days(n);
+    // Trou 0 -> 100, puis trou 100 -> 200.
+    inscrire_au_jour(&e, 100);
+    let ecart = e.dossier.ecart_horloge(&e.admin, dans_j(200)).unwrap();
+    let x = ecart.unwrap();
+    assert_eq!((x.derniere_operation, x.reprise), (dans_j(0), dans_j(100)));
+    e.dossier
+        .clore_periode_confirmee(&e.admin, dans_j(200), ecart)
+        .unwrap();
+    let entree = e
+        .dossier
+        .audit(&e.admin, 0, 1000)
+        .unwrap()
+        .into_iter()
+        .find(|a| a.entite == "horloge")
+        .unwrap();
+    let apres = entree.apres.unwrap();
+    assert_eq!(apres["mois"], "2027-01-01");
+    assert_eq!(
+        apres["ecarts"],
+        serde_json::json!([
+            { "avant": dans_j(0).to_string(), "apres": dans_j(100).to_string() },
+            { "avant": dans_j(100).to_string(), "apres": dans_j(200).to_string() },
+        ])
+    );
+    // La confirmation, inscrite au jour réel, les couvre tous les deux.
+    assert_eq!(saut(&e), None);
 }

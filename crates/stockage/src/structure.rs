@@ -59,6 +59,18 @@ pub(crate) fn iso(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
+/// Le premier compte en sommeil dont `numero` prolonge le numéro.
+fn dormant_au_dessus(conn: &Connection, numero: &str) -> Resultat<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT numero FROM compte WHERE ferme = 1 AND length(numero) < length(?1)
+                 AND substr(?1, 1, length(numero)) = numero ORDER BY numero LIMIT 1",
+            [numero],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(crate) fn copier_plan(conn: &Connection) -> Resultat<()> {
     let plan = compta_plan::plan_officiel()
         .map_err(|e| refus("Plan de comptes illisible : {}.", &[&e]))?;
@@ -135,55 +147,78 @@ pub(crate) fn horloge(aujourd_hui: NaiveDate) -> NaiveDate {
     }
 }
 
-/// Au-delà de cet écart entre la date du poste et la dernière opération du
-/// journal d'audit, une clôture demande à être confirmée.
+/// Au-delà de cet écart entre deux dates successives (journal d'audit, puis date
+/// du poste), une clôture demande à être confirmée.
 const ECART_A_CONFIRMER_JOURS: i64 = 31;
 
-/// Une horloge peut-être avancée : les deux dates à montrer avant de clore. Ce
-/// n'est pas un blocage, un dossier peut rester longtemps sans écriture.
+/// Une horloge peut-être avancée : les dates à montrer avant de clore. Ce n'est
+/// pas un blocage, un dossier peut rester longtemps sans écriture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EcartHorloge {
     pub date_du_poste: NaiveDate,
+    /// Dernière date sûre : celle qui précède le plus ancien écart.
     pub derniere_operation: NaiveDate,
+    /// Première date après cet écart : celle du poste, ou celle d'opérations déjà
+    /// saisies depuis (avec une horloge peut-être avancée).
+    pub reprise: NaiveDate,
 }
 
-fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
+/// Les écarts (avant, après) que la date du poste enjambe et qu'aucune clôture
+/// n'a fait confirmer, du plus récent au plus ancien.
+fn ecarts_horloge(conn: &Connection, poste: NaiveDate) -> Resultat<Vec<(NaiveDate, NaiveDate)>> {
     // Ni la session (connexion, mot de passe), ni les sauvegardes, ni les
     // éditions : la connexion précède toute clôture et masquerait l'écart.
-    let Some(date) = conn
-        .query_row(
-            "SELECT date FROM audit
-             WHERE entite NOT IN ('sauvegarde', 'edition')
-               AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
-                                  'reinitialisation_mot_de_passe')
-             ORDER BY id DESC LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    // L'horodatage commence par la date ISO.
-    let Some(derniere) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) else {
-        return Ok(None);
-    };
+    let mut requete = conn.prepare(
+        "SELECT date, entite = 'horloge' AND action = 'confirmation_cloture' FROM audit
+         WHERE entite NOT IN ('sauvegarde', 'edition')
+           AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
+                              'reinitialisation_mot_de_passe')
+         ORDER BY id DESC",
+    )?;
+    let mut lignes = requete.query([])?;
+    // En remontant le journal : la plus ancienne date vue depuis la fin. Une
+    // date postérieure à celle-ci (horloge corrigée depuis) ne compte pas.
+    let mut reprise = poste;
+    let mut ecarts = Vec::new();
+    while let Some(ligne) = lignes.next()? {
+        // L'horodatage commence par la date ISO.
+        let date: String = ligne.get(0)?;
+        if let Some(date) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) {
+            if (reprise - date).num_days() > ECART_A_CONFIRMER_JOURS {
+                ecarts.push((date, reprise));
+            }
+            reprise = reprise.min(date);
+        }
+        // Une date du poste déjà confirmée couvre tout ce qui la précède.
+        if ligne.get(1)? {
+            break;
+        }
+    }
+    Ok(ecarts)
+}
+
+/// Un seul écart se montre, le plus ancien : sa date d'avant est la dernière sûre.
+fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
     let poste = horloge(aujourd_hui);
-    Ok(
-        ((poste - derniere).num_days() > ECART_A_CONFIRMER_JOURS).then_some(EcartHorloge {
+    Ok(ecarts_horloge(conn, poste)?
+        .last()
+        .map(|&(derniere_operation, reprise)| EcartHorloge {
             date_du_poste: poste,
-            derniere_operation: derniere,
-        }),
-    )
+            derniere_operation,
+            reprise,
+        }))
 }
 
 /// Dans la transaction de la clôture, avant toute écriture au journal d'audit :
-/// l'écart confirmé à l'écran doit être celui d'aujourd'hui, et il s'y inscrit.
+/// l'écart confirmé à l'écran doit être celui d'aujourd'hui. La confirmation vaut
+/// pour tous les écarts : ils s'y inscrivent, avec ce qui se clôt (`exercice`,
+/// ou à défaut le mois).
 pub(crate) fn confirmer_horloge(
     tx: &Connection,
     auteur: &str,
     aujourd_hui: NaiveDate,
     confirme: Option<EcartHorloge>,
+    exercice: Option<&CodeExercice>,
 ) -> Resultat<()> {
     if ecart_horloge(tx, aujourd_hui)? != confirme {
         return Err(refus(
@@ -192,15 +227,28 @@ pub(crate) fn confirmer_horloge(
         ));
     }
     let Some(e) = confirme else { return Ok(()) };
+    let ecarts: Vec<_> = ecarts_horloge(tx, e.date_du_poste)?
+        .iter()
+        .rev()
+        .map(|&(avant, apres)| json!({ "avant": iso(avant), "apres": iso(apres) }))
+        .collect();
+    let (nature, cloture) = match exercice {
+        Some(code) => ("exercice", code.as_str().to_string()),
+        None => ("mois", iso(calendrier(tx)?.clore_periode_suivante()?.debut)),
+    };
+    let mut apres = json!({
+        "date_du_poste": iso(e.date_du_poste),
+        "derniere_operation": iso(e.derniere_operation),
+        "reprise": iso(e.reprise),
+        "ecarts": ecarts,
+    });
+    apres[nature] = cloture.into();
     journaliser(
         tx,
         auteur,
         ("horloge", &iso(e.date_du_poste), "confirmation_cloture"),
         None,
-        Some(json!({
-            "date_du_poste": iso(e.date_du_poste),
-            "derniere_operation": iso(e.derniere_operation),
-        })),
+        Some(apres),
     )
 }
 
@@ -279,6 +327,44 @@ fn a_des_mouvements(conn: &Connection, numero: &str) -> Resultat<bool> {
     )?)
 }
 
+fn a_un_releve(conn: &Connection, numero: &str, condition: &str) -> Resultat<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM releve WHERE compte = ?1 AND {condition})"),
+        [numero],
+        |r| r.get(0),
+    )?)
+}
+
+/// Ce qui, hors écritures, cite encore le compte.
+fn usage_du_compte(conn: &Connection, numero: &str) -> Resultat<Option<&'static str>> {
+    // Un relevé annulé reste dans la base et garde son compte.
+    if a_un_releve(conn, numero, "1")? {
+        return Ok(Some("à un relevé de banque"));
+    }
+    for (usage, sql) in [
+        (
+            "à un modèle d'écriture",
+            "SELECT EXISTS (SELECT 1 FROM modele_ligne WHERE compte = ?1)",
+        ),
+        (
+            "à un brouillard",
+            "SELECT EXISTS (SELECT 1 FROM brouillon b, json_each(b.contenu, '$.lignes') l
+                 WHERE json_extract(l.value, '$.compte') = ?1)",
+        ),
+        (
+            "à un taux de TVA",
+            "SELECT EXISTS (SELECT 1 FROM parametre p, json_each(p.valeur) t,
+                     json_each(t.value, '$.comptes') c
+                 WHERE p.cle = 'tva.taux' AND c.value = ?1)",
+        ),
+    ] {
+        if conn.query_row(sql, [numero], |r| r.get(0))? {
+            return Ok(Some(usage));
+        }
+    }
+    Ok(None)
+}
+
 impl Dossier {
     pub fn calendrier(&self, acteur: &Utilisateur) -> Resultat<Calendrier> {
         exiger(&self.conn, acteur, Droit::Consulter)?;
@@ -338,7 +424,7 @@ impl Dossier {
     ) -> Resultat<Periode> {
         let poste = horloge(aujourd_hui);
         ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
-            confirmer_horloge(tx, &a.identifiant, aujourd_hui, confirme)?;
+            confirmer_horloge(tx, &a.identifiant, aujourd_hui, confirme, None)?;
             fermer_periode(tx, &a.identifiant, poste, false)
         })
     }
@@ -434,7 +520,29 @@ impl Dossier {
                     &[&numero],
                 ));
             }
+            if let Some(dormant) = dormant_au_dessus(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} est en sommeil (fermé) : réveillez-le d'abord.",
+                    &[&dormant],
+                ));
+            }
+            // La clôture impute le résultat à ces deux comptes.
+            if let Some(resultat) = ["131", "139"]
+                .into_iter()
+                .find(|r| numero.starts_with(r) && numero.len() > r.len())
+            {
+                return Err(refus(
+                    "Le compte {} reçoit le résultat à la clôture : il ne se subdivise pas.",
+                    &[&resultat],
+                ));
+            }
             for parent in parents {
+                if a_un_releve(tx, parent, "annule_le IS NULL")? {
+                    return Err(refus(
+                        "Le compte {} porte un relevé de banque : il ne se subdivise pas.",
+                        &[&parent],
+                    ));
+                }
                 if a_des_mouvements(tx, parent)? {
                     return Err(refus(
                         "Le compte {} a déjà des écritures : il ne se subdivise plus.",
@@ -456,6 +564,9 @@ impl Dossier {
         })
     }
 
+    /// Mise en sommeil (`ferme`) ou réveil. Choix du logiciel : aucun compte
+    /// ouvert sous un compte en sommeil, sans quoi le sommeil d'un compte
+    /// subdivisé n'aurait aucun effet à la saisie.
     pub fn fermer_compte(
         &mut self,
         acteur: &Utilisateur,
@@ -474,6 +585,34 @@ impl Dossier {
             let Some((libelle, officiel, etait_ferme)) = avant else {
                 return Err(refus("Compte absent du plan : {}.", &[&numero]));
             };
+            // Un second envoi ne s'inscrit pas à l'audit.
+            if etait_ferme == ferme {
+                let message = if ferme {
+                    "Le compte {} est déjà en sommeil (fermé)."
+                } else {
+                    "Le compte {} n'est pas en sommeil."
+                };
+                return Err(refus(message, &[&numero]));
+            }
+            if ferme {
+                let ouvert: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM compte
+                         WHERE numero > ?1 AND numero < ?1 || ':' AND ferme = 0)",
+                    [numero],
+                    |r| r.get(0),
+                )?;
+                if ouvert {
+                    return Err(refus(
+                        "Le compte {} a des sous-comptes actifs : mettez-les d'abord en sommeil.",
+                        &[&numero],
+                    ));
+                }
+            } else if let Some(dormant) = dormant_au_dessus(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} est en sommeil (fermé) : réveillez-le d'abord.",
+                    &[&dormant],
+                ));
+            }
             tx.execute(
                 "UPDATE compte SET ferme = ?1 WHERE numero = ?2",
                 params![ferme, numero],
@@ -527,6 +666,12 @@ impl Dossier {
                 return Err(refus(
                     "Le compte {} est rattaché à un tiers : détachez-le d'abord.",
                     &[&numero],
+                ));
+            }
+            if let Some(usage) = usage_du_compte(tx, numero)? {
+                return Err(refus(
+                    "Le compte {} sert {} : il ne se supprime pas.",
+                    &[&numero, &usage],
                 ));
             }
             tx.execute("DELETE FROM compte WHERE numero = ?1", [numero])?;

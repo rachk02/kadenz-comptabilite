@@ -3,7 +3,7 @@
 import { ListView } from "std-widgets.slint";
 import { Bouton, Case, ChampLigne, Confirmation, EntreeAction, MessageErreur, Segments, Onglets, Theme, Titre } from "composants.slint";
 import { ChampCompletion } from "completion.slint";
-import { BoutonIcone } from "navigation.slint";
+import { BoutonIcone, Infobulle } from "navigation.slint";
 
 export struct LigneSaisie {
     compte: string,
@@ -96,6 +96,8 @@ export global SaisieApi {
     in property <[LigneBrouillard]> brouillards;
     in property <int> total-brouillards;
     in property <int> choisies;
+    // Vide, ou ce que la suppression des choisies laisse annulé sans remplaçante.
+    in property <string> avertissement-suppression;
     in-out property <int> curseur;
     in property <bool> validation;
     in property <string> avancement;
@@ -301,10 +303,30 @@ component Saisie inherits FocusScope {
                 width: 150px;
                 spacing: 3px;
                 Libelle { text: @tr("Origine"); }
-                origine := ChampLigne {
-                    key-pressed(e) => { root.raccourci(e) }
-                    text <=> SaisieApi.origine;
-                    accepted => { compte.saisir(); }
+                // Coupé, le texte entier se lit au survol et au focus clavier.
+                TouchArea {
+                    height: 34px;
+                    property <bool> coupe: mesure.preferred-width > self.width - 22px;
+                    property <string> bulle: self.coupe && (self.has-hover || origine.has-focus) ? SaisieApi.origine : "";
+                    changed bulle => {
+                        Infobulle.x = self.absolute-position.x;
+                        Infobulle.y = self.absolute-position.y + self.height + 6px;
+                        Infobulle.texte = self.bulle;
+                    }
+
+                    mesure := Text {
+                        visible: false;
+                        text: SaisieApi.origine;
+                        font-size: origine.font-size;
+                    }
+
+                    origine := ChampLigne {
+                        width: parent.width;
+                        height: parent.height;
+                        key-pressed(e) => { root.raccourci(e) }
+                        text <=> SaisieApi.origine;
+                        accepted => { compte.saisir(); }
+                    }
                 }
             }
         }
@@ -977,9 +999,10 @@ export component PageBrouillard inherits Rectangle {
             return;
         }
         root.demande = 2;
-        Confirmation.demander(SaisieApi.choisies == 1
+        Confirmation.demander((SaisieApi.choisies == 1
             ? @tr("Supprimer 1 brouillard ? Il sera perdu, avec ses pièces jointes.")
-            : @tr("Supprimer {} brouillards ? Ils seront perdus, avec leurs pièces jointes.", SaisieApi.choisies),
+            : @tr("Supprimer {} brouillards ? Ils seront perdus, avec leurs pièces jointes.", SaisieApi.choisies))
+            + SaisieApi.avertissement-suppression,
             @tr("Supprimer"), true);
     }
 

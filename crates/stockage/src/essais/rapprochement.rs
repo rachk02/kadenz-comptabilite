@@ -29,6 +29,67 @@ fn ligne_de(e: &Essai, ecriture: &EcritureValidee, compte: &NumeroCompte) -> IdL
         .id
 }
 
+/// Lettrée ou pointée après la question : refus. Confirmée à jour : la
+/// correction défait les deux.
+#[test]
+fn corriger_une_ecriture_lettree_et_pointee() {
+    let mut e = Essai::neuf();
+    let facture = e.valider("F-1", 1_000);
+    let paiement = regler(&mut e, "F-1", 1_000);
+    let (client, banque) = (e.client.clone(), e.banque.clone());
+    let releve = Releve {
+        ouverture: Montant::new(0),
+        cloture: Montant::new(1_000),
+        lignes: vec![LigneReleve {
+            date: jour(3, 6),
+            libelle: "Virement".into(),
+            reference: String::new(),
+            montant: Montant::new(1_000),
+        }],
+    };
+    let importe = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"r", &releve)
+        .unwrap();
+    let cible = paiement.reference();
+    let plan = |e: &Essai| {
+        e.dossier
+            .plan_de_correction(&e.admin, &cible)
+            .unwrap()
+            .unwrap()
+    };
+    let perime = plan(&e);
+    assert!(!perime.rapprochee);
+    let groupe = [
+        ligne_de(&e, &facture, &client),
+        ligne_de(&e, &paiement, &client),
+    ];
+    let lettrage = e.dossier.lettrer(&e.admin, &client, &groupe).unwrap();
+    let element = IdElement::Banque {
+        releve: importe,
+        ordre: 1,
+    };
+    let livres = IdElement::Livres(ligne_de(&e, &paiement, &banque));
+    let pointage = e
+        .dossier
+        .pointer(&e.admin, &banque, &[livres, element])
+        .unwrap();
+    let refus = e
+        .dossier
+        .corriger_et_reprendre(&e.admin, &cible, &perime)
+        .unwrap_err();
+    assert!(refus.to_string().contains("a changé"), "{refus}");
+    assert_eq!(e.verifier(), 2);
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 0);
+    let vu = plan(&e);
+    assert!(vu.rapprochee);
+    e.dossier
+        .corriger_et_reprendre(&e.admin, &cible, &vu)
+        .unwrap();
+    assert!(e.dossier.delettrer(&e.admin, lettrage).is_err());
+    assert!(e.dossier.depointer(&e.admin, pointage).is_err());
+}
+
 #[test]
 fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
     let mut e = Essai::neuf();
@@ -201,7 +262,7 @@ fn base_du_schema_2_avec_ecritures() {
         .execute_batch(
             "DROP TABLE tiers_compte; DROP TABLE tiers;
              DROP TABLE pointage_element; DROP TABLE pointage; DROP TABLE releve_ligne;
-             DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
+             DROP TABLE releve; DROP TABLE lettrage_ligne; DROP TABLE lettrage; DROP TABLE ventilation_smt; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
              PRAGMA user_version = 2;",
         )
         .unwrap();
@@ -260,4 +321,34 @@ fn correction_pointee_banque_seule_et_releve_scelle() {
         .corriger(&e.admin, &cible, jour(3, 6), "C-1", "Erreur", "saisie")
         .unwrap();
     assert!(e.dossier.depointer(&e.admin, pointage).is_err());
+}
+
+#[test]
+fn un_compte_a_releve_ne_se_subdivise_ni_ne_se_supprime() {
+    let mut e = Essai::neuf();
+    let banque = compte(&format!("{}01", e.banque.as_str()));
+    e.dossier
+        .ajouter_compte(&e.admin, &banque, "Banque d'essai à Bobo-Dioulasso")
+        .unwrap();
+    let releve = Releve {
+        ouverture: Montant::new(0),
+        cloture: Montant::new(100),
+        lignes: vec![LigneReleve {
+            date: jour(3, 6),
+            libelle: "Dépôt n° 1".into(),
+            reference: String::new(),
+            montant: Montant::new(100),
+        }],
+    };
+    let id = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"r", &releve)
+        .unwrap();
+    let sous = compte(&format!("{}1", banque.as_str()));
+    let refus = e.dossier.ajouter_compte(&e.admin, &sous, "Refusé");
+    assert!(refus.unwrap_err().to_string().contains("relevé de banque"));
+    // Même annulé, le relevé garde son compte.
+    e.dossier.annuler_releve(&e.admin, id).unwrap();
+    let refus = e.dossier.supprimer_compte(&e.admin, &banque);
+    assert!(refus.unwrap_err().to_string().contains("relevé de banque"));
 }

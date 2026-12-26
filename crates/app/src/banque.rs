@@ -58,6 +58,8 @@ struct Fichier {
 struct Etat {
     envoi: Option<Sender<Ordre>>,
     comptes: Vec<(String, String)>,
+    /// Numéros des comptes en sommeil.
+    dormants: Vec<String>,
     proposes: Vec<usize>,
     compte: String,
     /// Les suspens montrés ; `None` sur un intertitre.
@@ -100,6 +102,54 @@ fn compte_choisi() -> Option<NumeroCompte> {
     etat(|e| NumeroCompte::nouveau(&e.compte).ok())
 }
 
+/// L'avertissement de l'import : le compte suivi est-il en sommeil ?
+fn montrer_sommeil(f: &FenetrePrincipale) {
+    let dort = etat(|e| e.dormants.contains(&e.compte));
+    api(f).set_compte_en_sommeil(dort);
+}
+
+fn reveiller(f: &FenetrePrincipale) {
+    let Some(compte) = compte_choisi() else {
+        return;
+    };
+    let a = api(f);
+    if a.get_occupe() {
+        return;
+    }
+    a.set_occupe(true);
+    let dossier = etat(|e| e.dossier);
+    travailler(
+        envoi(),
+        move |d, u| {
+            d.fermer_compte(u, &compte, false)?;
+            referentiel(d, u, &["5"], true)
+        },
+        move |f, r| {
+            api(f).set_occupe(false);
+            if etat(|e| e.dossier) != dossier {
+                return;
+            }
+            match r {
+                Ok(lu) => {
+                    etat(|e| (e.comptes, e.dormants) = (lu.comptes.0, lu.dormants));
+                    montrer_sommeil(f);
+                    // Le champ perd la mention « en sommeil ».
+                    let texte = etat(|e| {
+                        e.comptes
+                            .iter()
+                            .find(|c| c.0 == e.compte)
+                            .map(etiquette)
+                            .unwrap_or_default()
+                    });
+                    api(f).set_compte(texte.into());
+                    dire(f, "Compte réveillé.", false);
+                }
+                Err(e) => dire(f, &e, true),
+            }
+        },
+    );
+}
+
 /// Ce qui dépend du compte suivi.
 fn oublier_compte(f: &FenetrePrincipale) {
     etat(|e| {
@@ -117,6 +167,7 @@ fn oublier_compte(f: &FenetrePrincipale) {
     a.set_lignes(ModelRc::default());
     a.set_curseur(0);
     effacer_fichier(f);
+    montrer_sommeil(f);
     a.set_pointage_a_annuler(false);
     a.set_releve_a_retirer(false);
     montrer_selection(f);
@@ -785,7 +836,7 @@ fn ouvrir(f: &FenetrePrincipale) {
     let tour = etat(|e| e.tour);
     travailler(
         envoi(),
-        |d, u| referentiel(d, u, &["5"]),
+        |d, u| referentiel(d, u, &["5"], true),
         move |f, r| {
             if etat(|e| e.tour) != tour {
                 return;
@@ -795,7 +846,9 @@ fn ouvrir(f: &FenetrePrincipale) {
                     let a = api(f);
                     a.set_peut_saisir(lu.peut_saisir);
                     a.set_monnaie(lu.monnaie.into());
-                    etat(|e| e.comptes = lu.comptes.0);
+                    a.set_peut_reveiller(lu.peut_parametrer);
+                    etat(|e| (e.comptes, e.dormants) = (lu.comptes.0, lu.dormants));
+                    montrer_sommeil(f);
                     actualiser(f);
                 }
                 Err(e) => dire(f, &e, true),
@@ -851,6 +904,7 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
         api(&f).set_compte(texte.into());
     });
     quand!(on_actualiser, |f| { actualiser(&f) });
+    quand!(on_reveiller, |f| { reveiller(&f) });
     quand!(on_basculer, |f, rang| {
         let change = etat(|e| {
             let i = usize::try_from(rang).ok()?;
@@ -953,6 +1007,8 @@ pub(crate) fn installer(f: &FenetrePrincipale, envoi_fil: Sender<Ordre>) {
 
 #[cfg(test)]
 mod essais {
+    use compta_stockage::{Depot, demonstration};
+
     use super::*;
 
     #[test]
@@ -987,5 +1043,43 @@ mod essais {
         for faux in ["", "-", "1,5", "12.000", "abc"] {
             assert_eq!(solde(faux), None, "{faux}");
         }
+    }
+
+    #[test]
+    fn un_compte_en_sommeil_recoit_son_releve_puis_se_reveille() {
+        let base =
+            std::env::temp_dir().join(format!("compta essai é banque {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let depot = Depot::new(&base);
+        let nouveau = demonstration::nouveau_dossier("demonstration", "Essai-banque-2027").unwrap();
+        let mut d = depot.creer(&nouveau).unwrap();
+        let u = d.connecter("demonstration", "Essai-banque-2027").unwrap();
+        let compte = d
+            .comptes(&u)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.detail && c.numero.as_str().starts_with("521"))
+            .unwrap()
+            .numero;
+        d.fermer_compte(&u, &compte, true).unwrap();
+        let lu = referentiel(&mut d, &u, &["5"], true).unwrap();
+        assert!(lu.peut_parametrer && lu.dormants.iter().any(|n| n == compte.as_str()));
+        let releve = Releve {
+            ouverture: Montant::new(0),
+            cloture: Montant::new(1_000),
+            lignes: vec![compta_domaine::rapprochement::LigneReleve {
+                date: nouveau.debut,
+                libelle: "Virement reçu (fictif)".into(),
+                reference: String::new(),
+                montant: Montant::new(1_000),
+            }],
+        };
+        d.importer_releve(&u, &compte, "relevé.csv", b"r", &releve)
+            .unwrap();
+        d.fermer_compte(&u, &compte, false).unwrap();
+        let lu = referentiel(&mut d, &u, &["5"], true).unwrap();
+        assert!(!lu.dormants.iter().any(|n| n == compte.as_str()));
+        drop(d);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
