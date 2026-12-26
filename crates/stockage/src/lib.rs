@@ -33,7 +33,7 @@ pub use cloture::{Cloture, Controle, ENTREPRISE_INDIVIDUELLE, Nature};
 pub use comptes::{LONGUEUR_MIN_MOT_DE_PASSE, NouvelUtilisateur, Utilisateur};
 pub use dossier::{Depot, Dossier, Fiche, Interrupteur, NouveauDossier, ResumeDossier, Systeme};
 pub use droits::{Droit, Role, acces_ecriture};
-pub use ecritures::SortBrouillon;
+pub use ecritures::{PlanCorrection, Reprise, SortBrouillon};
 pub use erreur::{Erreur, Resultat};
 pub use import::{ControleImport, empreinte_fichier, est_un_reglement};
 pub use lecture::{Filtre, LigneLivre, Tranche};

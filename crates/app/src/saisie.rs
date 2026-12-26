@@ -16,8 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
-use compta_domaine::{Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, Sens};
-use compta_stockage::{Dossier, Droit, Modele, PieceJointe, Resultat, Suivi, Utilisateur};
+use compta_domaine::{
+    Brouillard, Calendrier, CodeJournal, Ligne, Montant, NumeroCompte, RefEcriture, Sens,
+};
+use compta_stockage::{
+    Dossier, Droit, JOURNAL_A_NOUVEAUX, Modele, PieceJointe, PlanCorrection, Resultat, Suivi,
+    Utilisateur,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::session::{Ordre, Retour, Travail};
@@ -160,6 +165,8 @@ struct Etat {
     brouillons: Vec<(i64, Brouillard)>,
     total: usize,
     choisies: HashSet<i64>,
+    /// Brouillards d'écriture exacte, et l'écriture que chacun doit remplacer.
+    de_correction: HashMap<i64, RefEcriture>,
     refus: HashMap<i64, String>,
     arret: Arc<AtomicBool>,
     /// Une tranche est demandée.
@@ -190,6 +197,9 @@ struct Etat {
     averti: Vec<PathBuf>,
     /// Modèle dont le nouveau nom est demandé.
     renomme: Option<i64>,
+    /// Retour d'une correction : redit à chaque retour sur la page, jusqu'à la
+    /// pièce suivante.
+    annonce: Option<String>,
 }
 
 thread_local! {
@@ -349,6 +359,7 @@ fn piece_neuve(f: &FenetrePrincipale) {
         e.tour = e.tour.wrapping_add(1);
         e.jointes.clear();
         e.a_joindre.clear();
+        e.annonce = None;
     });
     let a = api(f);
     a.set_reference("".into());
@@ -492,20 +503,23 @@ pub(crate) fn empechement(f: &FenetrePrincipale) -> Option<String> {
     })
 }
 
+/// Une pièce est dans la grille : la remplacer perdrait ce qui y est.
+fn commencee(f: &FenetrePrincipale) -> bool {
+    let a = api(f);
+    etat(|e| e.repris.is_some() || !e.lignes.is_empty() || !e.a_joindre.is_empty())
+        || !a.get_reference().trim().is_empty()
+        || !a.get_libelle().trim().is_empty()
+}
+
 /// Avant de quitter la pièce : commencée, elle reste au brouillard, jamais de
 /// perte muette.
 pub(crate) fn garder(f: &FenetrePrincipale) -> Result<Option<Travail>, String> {
-    let a = api(f);
     // Pièce en cours de validation : son contenu est déjà parti.
     if etat(|e| e.en_lot.is_some() && e.en_lot == e.repris) {
         return Ok(None);
     }
     poser_ligne(f)?;
-    let commencee = etat(|e| e.repris.is_some() || !e.lignes.is_empty())
-        || !a.get_reference().trim().is_empty()
-        || !a.get_libelle().trim().is_empty()
-        || etat(|e| !e.a_joindre.is_empty());
-    if !commencee {
+    if !commencee(f) {
         return Ok(None);
     }
     let brouillard = piece(f, "")?;
@@ -1040,7 +1054,7 @@ fn ouvrir(f: &FenetrePrincipale) {
         a.set_date(ecrire_date(chrono::Local::now().date_naive()).into());
     }
     a.set_nommer(0);
-    dire(f, "", false);
+    dire(f, &etat(|e| e.annonce.clone()).unwrap_or_default(), false);
     travailler(referentiels, |f, r| match r {
         Ok(lus) => {
             recevoir(f, lus);
@@ -1098,7 +1112,7 @@ fn ligne_brouillard(e: &Etat, (id, b): &(i64, Brouillard)) -> LigneBrouillard {
         date: b.date_valeur.map(ecrire_date).unwrap_or_default().into(),
         journal: b.journal.as_str().into(),
         reference: b.reference_piece.as_str().into(),
-        libelle: b.libelle.as_str().into(),
+        libelle: crate::livres::insecables(b.libelle.clone()).into(),
         montant: ecrire_montant(debit).into(),
         choisie: e.choisies.contains(id),
         refus: e
@@ -1125,6 +1139,27 @@ fn identifiant(rang: i32) -> Option<i64> {
     })
 }
 
+/// Ce que la suppression d'écritures exactes laisse derrière elle.
+fn avertissement_suppression(annulees: &[RefEcriture]) -> String {
+    const NOMMEES: usize = 5;
+    let mut noms: Vec<String> = annulees
+        .iter()
+        .take(NOMMEES)
+        .map(|r| format!("{} n° {}", r.journal, r.numero))
+        .collect();
+    if annulees.len() > NOMMEES {
+        noms.push(format!("{} autres", annulees.len() - NOMMEES));
+    }
+    match annulees.len() {
+        0 => String::new(),
+        1 => format!(" L'écriture {} restera annulée sans remplaçante.", noms[0]),
+        _ => format!(
+            " Les écritures {} resteront annulées sans remplaçante.",
+            noms.join(", ")
+        ),
+    }
+}
+
 /// Redessine les lignes changées et les compteurs.
 fn montrer_brouillard(f: &FenetrePrincipale) {
     let (lignes, total, trouves, choisies, refusees, filtre) = etat(|e| {
@@ -1141,7 +1176,15 @@ fn montrer_brouillard(f: &FenetrePrincipale) {
             e.filtre,
         )
     });
+    let annulees = etat(|e| {
+        let mut ids: Vec<i64> = e.choisies.iter().copied().collect();
+        ids.sort_unstable();
+        ids.iter()
+            .filter_map(|id| e.de_correction.get(id).cloned())
+            .collect::<Vec<_>>()
+    });
     let a = api(f);
+    a.set_avertissement_suppression(avertissement_suppression(&annulees).into());
     a.set_total_brouillards(total as i32);
     a.set_trouves(trouves as i32);
     a.set_choisies(choisies as i32);
@@ -1183,7 +1226,8 @@ fn relire(voulu: usize) {
         move |d, u| {
             let tranche = d.brouillons_cherches(u, &recherche, 0, voulu)?;
             let general = d.brouillons(u, 0, 0)?.total;
-            Ok((tranche, general, referentiels(d, u)?))
+            let de_correction = d.brouillons_de_correction(u)?;
+            Ok((tranche, general, de_correction, referentiels(d, u)?))
         },
         move |f, r| {
             if etat(|e| e.lecture_tour != tour) {
@@ -1191,9 +1235,10 @@ fn relire(voulu: usize) {
             }
             etat(|e| e.lecture = false);
             match r {
-                Ok((tranche, general, lus)) => {
+                Ok((tranche, general, de_correction, lus)) => {
                     recevoir(f, lus);
                     etat(|e| {
+                        e.de_correction = de_correction.into_iter().collect();
                         e.total = tranche.total;
                         e.total_general = general;
                         e.brouillons = tranche.lignes;
@@ -1425,6 +1470,78 @@ fn reprendre(f: &FenetrePrincipale, rang: i32) {
             Ok(b) if etat(|e| e.tour == tour) => charger(f, Some(id), b),
             Ok(_) => {}
             Err(e) => bilan(f, &e, true),
+        },
+    );
+}
+
+/// « Corriger » une écriture validée : la pièce commencée reste au brouillard,
+/// puis l'inscription en négatif est passée et l'écriture exacte s'ouvre ici.
+/// `suite` reçoit le refus, ou rien.
+pub(crate) fn corriger(
+    f: &FenetrePrincipale,
+    cible: RefEcriture,
+    confirme: PlanCorrection,
+    suite: impl FnOnce(&FenetrePrincipale, Option<String>) + 'static + Send,
+) {
+    match garder(f) {
+        Err(e) => {
+            suite(f, Some(e.clone()));
+            return retenir(f, &e);
+        }
+        Ok(Some(travail)) => poster(travail),
+        Ok(None) => {}
+    }
+    let ouverture = etat(|e| e.ouverture);
+    travailler(
+        move |d, u| {
+            let reprise = d.corriger_et_reprendre(u, &cible, &confirme)?;
+            // La correction est passée : une liste illisible ne la fait pas
+            // passer pour refusée.
+            let lus = referentiels(d, u).ok();
+            Ok((cible, reprise, lus))
+        },
+        move |f, r| match r {
+            Err(e) => suite(f, Some(e)),
+            Ok((cible, reprise, lus)) => {
+                suite(f, None);
+                // Autre dossier entre-temps : le brouillard attend dans le sien.
+                if etat(|e| e.ouverture != ouverture) {
+                    return;
+                }
+                let annulee = format!(
+                    "{} n° {} annulée en négatif par le n° {}.",
+                    cible.journal,
+                    cible.numero,
+                    reprise.correction.numero()
+                );
+                let ouverture_an = if cible.journal.as_str() == JOURNAL_A_NOUVEAUX {
+                    " Si le report des à-nouveaux doit la remplacer, supprimez-la du brouillard."
+                } else {
+                    ""
+                };
+                // Une pièce commencée entre-temps garde sa place.
+                let occupee = commencee(f)
+                    || !api(f).get_compte().is_empty()
+                    || !api(f).get_debit().is_empty()
+                    || !api(f).get_credit().is_empty();
+                let annonce = if occupee {
+                    format!("{annulee} L'écriture exacte attend au brouillard.{ouverture_an}")
+                } else {
+                    format!(
+                        "{annulee} Rectifiez l'écriture exacte, puis validez-la : elle attend au brouillard.{ouverture_an}"
+                    )
+                };
+                if occupee {
+                    bilan(f, &annonce, false);
+                } else {
+                    if let Some(lus) = lus {
+                        recevoir(f, lus);
+                    }
+                    charger(f, Some(reprise.brouillon), reprise.saisie);
+                }
+                dire(f, &annonce, false);
+                etat(|e| e.annonce = Some(annonce));
+            }
         },
     );
 }
@@ -1686,6 +1803,39 @@ mod relecture_seconde {
         ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
         }
+    }
+
+    #[test]
+    fn la_suppression_nomme_les_ecritures_laissees_sans_remplacante() {
+        let r = |numero| RefEcriture {
+            exercice: compta_domaine::CodeExercice::nouveau("2027").unwrap(),
+            journal: CodeJournal::nouveau("VT").unwrap(),
+            numero,
+        };
+        assert_eq!(avertissement_suppression(&[]), "");
+        assert_eq!(
+            avertissement_suppression(&[r(1)]),
+            " L'écriture VT n° 1 restera annulée sans remplaçante."
+        );
+        let sept: Vec<RefEcriture> = (1..=7).map(r).collect();
+        assert!(avertissement_suppression(&sept).contains("VT n° 5, 2 autres resteront"));
+    }
+
+    /// Ce qui se tape pendant qu'une correction passe n'est pas écrasé.
+    #[test]
+    fn une_saisie_commencee_se_reconnait() {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(P(w))).unwrap();
+        let f = FenetrePrincipale::new().unwrap();
+        assert!(!commencee(&f));
+        api(&f).set_libelle("é".into());
+        assert!(commencee(&f));
+        api(&f).set_libelle("".into());
+        api(&f).set_reference("F-1".into());
+        assert!(commencee(&f));
+        api(&f).set_reference("".into());
+        etat(|e| e.a_joindre.push("Reçu.pdf".into()));
+        assert!(commencee(&f));
     }
 
     /// Averti une fois, le logiciel doit encore dire les fichiers choisis après.

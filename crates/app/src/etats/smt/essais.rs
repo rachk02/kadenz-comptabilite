@@ -165,6 +165,36 @@ fn libelles_total_passif_periode_et_saisie_gardee() {
     assert!(!memes_cases(&cases("5"), &cases("")));
 }
 
+/// La négative annule les rubriques saisies de l'écriture corrigée ; l'écriture
+/// exacte, elle, est à ventiler à son tour.
+#[test]
+fn corriger_une_ecriture_ventilee_annule_ses_rubriques() {
+    let racine = Racine::neuve("smt corriger");
+    let (mut d, u) = dossier_fictif(&Depot::new(&racine.0));
+    let c = lu(&d, &u, 0);
+    let cible = c.smt.a_ventiler[0].ecriture.clone();
+    let mut tapes = vec![String::new(); RUBRIQUES.len()];
+    tapes[0] = "100 000".into();
+    tapes[8] = "10 000".into();
+    garder_ventilation(&mut d, &u, &c.ecritures[&cible], &tapes).unwrap();
+
+    let plan = d.plan_de_correction(&u, &cible).unwrap().unwrap();
+    let reprise = d.corriger_et_reprendre(&u, &cible, &plan).unwrap();
+    let c = lu(&d, &u, 0);
+    assert!(c.smt.a_ventiler.is_empty());
+    assert_eq!(ligne_resultat(&c, 2), "400\u{a0}000");
+    assert_eq!(ligne_resultat(&c, 12), "350\u{a0}000");
+    let dix = c.smt.resultat.iter().find(|l| l.ordre == 10).unwrap();
+    assert_eq!(dix.montant.as_ref().ok().map(|m| m.unites()), Some(0));
+
+    d.valider_brouillons(&u, &[reprise.brouillon], &Suivi::default())
+        .unwrap()
+        .remove(0)
+        .1
+        .unwrap();
+    assert_eq!(lu(&d, &u, 0).smt.a_ventiler.len(), 1);
+}
+
 #[test]
 fn de_la_saisie_aux_etats_puis_a_l_affectation() {
     let racine = Racine::neuve("smt complet");

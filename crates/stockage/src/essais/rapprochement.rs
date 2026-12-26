@@ -29,6 +29,67 @@ fn ligne_de(e: &Essai, ecriture: &EcritureValidee, compte: &NumeroCompte) -> IdL
         .id
 }
 
+/// Lettrée ou pointée après la question : refus. Confirmée à jour : la
+/// correction défait les deux.
+#[test]
+fn corriger_une_ecriture_lettree_et_pointee() {
+    let mut e = Essai::neuf();
+    let facture = e.valider("F-1", 1_000);
+    let paiement = regler(&mut e, "F-1", 1_000);
+    let (client, banque) = (e.client.clone(), e.banque.clone());
+    let releve = Releve {
+        ouverture: Montant::new(0),
+        cloture: Montant::new(1_000),
+        lignes: vec![LigneReleve {
+            date: jour(3, 6),
+            libelle: "Virement".into(),
+            reference: String::new(),
+            montant: Montant::new(1_000),
+        }],
+    };
+    let importe = e
+        .dossier
+        .importer_releve(&e.admin, &banque, "r.csv", b"r", &releve)
+        .unwrap();
+    let cible = paiement.reference();
+    let plan = |e: &Essai| {
+        e.dossier
+            .plan_de_correction(&e.admin, &cible)
+            .unwrap()
+            .unwrap()
+    };
+    let perime = plan(&e);
+    assert!(!perime.rapprochee);
+    let groupe = [
+        ligne_de(&e, &facture, &client),
+        ligne_de(&e, &paiement, &client),
+    ];
+    let lettrage = e.dossier.lettrer(&e.admin, &client, &groupe).unwrap();
+    let element = IdElement::Banque {
+        releve: importe,
+        ordre: 1,
+    };
+    let livres = IdElement::Livres(ligne_de(&e, &paiement, &banque));
+    let pointage = e
+        .dossier
+        .pointer(&e.admin, &banque, &[livres, element])
+        .unwrap();
+    let refus = e
+        .dossier
+        .corriger_et_reprendre(&e.admin, &cible, &perime)
+        .unwrap_err();
+    assert!(refus.to_string().contains("a changé"), "{refus}");
+    assert_eq!(e.verifier(), 2);
+    assert_eq!(e.dossier.brouillons(&e.admin, 0, 10).unwrap().total, 0);
+    let vu = plan(&e);
+    assert!(vu.rapprochee);
+    e.dossier
+        .corriger_et_reprendre(&e.admin, &cible, &vu)
+        .unwrap();
+    assert!(e.dossier.delettrer(&e.admin, lettrage).is_err());
+    assert!(e.dossier.depointer(&e.admin, pointage).is_err());
+}
+
 #[test]
 fn lettrage_et_rapprochement_sans_toucher_aux_ecritures() {
     let mut e = Essai::neuf();
