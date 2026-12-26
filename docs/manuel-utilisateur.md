@@ -256,7 +256,7 @@ Si le compte choisi est en sommeil, l'onglet « Importer un relevé » affiche �
 
 Le solde d'ouverture et les mouvements doivent donner le solde de clôture, et le relevé doit suivre le précédent. Un même relevé ne s'importe pas deux fois. « Retirer le dernier relevé » est possible tant qu'il n'est pas pointé.
 
-**Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. « Dépointer » ou « Annuler le dernier pointage » reviennent en arrière. L'écran montre le « Solde des livres (FCFA) », le « Solde de la banque (FCFA) » et l'« Écart inexpliqué (FCFA) ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
+**Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. Pour revenir en arrière, « Annuler le dernier pointage » défait le pointage que vous venez de faire. « Dépointer » est au bout d'une ligne pointée tant qu'elle reste à l'écran, ici marquée « Incomplet » : les lignes entièrement rapprochées à la date « Arrêté au » ne sont pas listées. Pour les retrouver, choisissez une date « Arrêté au » qui tombe entre les lignes du même pointage. L'écran montre le « Solde des livres (FCFA) », le « Solde de la banque (FCFA) » et l'« Écart inexpliqué (FCFA) ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
 
 ![Capture 33 : Compte en sommeil à la Banque](captures/33.png)
 
