@@ -10,9 +10,10 @@ use compta_domaine::Monnaie;
 use compta_editions::etats::{self as modeles, NoteEditee, Signalement, TableauEdite};
 use compta_editions::texte::Polices;
 use compta_editions::{Edition, Livre, Valeur, excel, pdf};
-use compta_stockage::{Dossier, Utilisateur};
+use compta_stockage::{Dossier, Systeme, Utilisateur};
 
 use super::lecture::{Contenu, Lu, Note, Onglet, consulter, lire_montant, liste_des_notes};
+use super::smt;
 use crate::session::{Lecteur, Origine};
 
 const FERME: &str = "Le dossier n'est plus ouvert.";
@@ -53,6 +54,21 @@ pub(super) fn nom_propose(onglet: Onglet, exercice: &str, format: Format) -> Str
         Onglet::Resultat => "compte-de-resultat",
         Onglet::Flux => "flux-de-tresorerie",
         Onglet::Notes => "notes-annexes",
+    };
+    let exercice: String = exercice
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    format!("{nom}-{exercice}.{}", format.extension())
+}
+
+/// Nom proposé pour un état du Système minimal de trésorerie.
+pub(super) fn nom_smt(onglet: Onglet, exercice: &str, format: Format) -> String {
+    let nom = match onglet {
+        Onglet::Bilan => "bilan-smt",
+        Onglet::Resultat => "compte-de-resultat-smt",
+        Onglet::Flux => "journal-de-tresorerie",
+        Onglet::Notes => "notes-smt",
     };
     let exercice: String = exercice
         .chars()
@@ -141,9 +157,11 @@ pub(super) struct Prepare {
     numero: u64,
     date: NaiveDate,
     dossier: compta_editions::Dossier,
-    contenu: Contenu,
+    exercice: compta_domaine::Exercice,
     monnaie: Monnaie,
     origine: Origine,
+    /// Le mois d'un journal de trésorerie ; absent : tout l'exercice.
+    periode: Option<(NaiveDate, NaiveDate)>,
 }
 
 impl Prepare {
@@ -153,9 +171,9 @@ impl Prepare {
             numero: self.numero,
             date: self.date,
             dossier: self.dossier.clone(),
-            exercice: &self.contenu.exercice,
-            debut: self.contenu.exercice.debut(),
-            fin: self.contenu.exercice.fin(),
+            exercice: &self.exercice,
+            debut: self.periode.map_or(self.exercice.debut(), |p| p.0),
+            fin: self.periode.map_or(self.exercice.fin(), |p| p.1),
             monnaie: &self.monnaie,
             intitules: &intitules,
         };
@@ -171,13 +189,29 @@ pub(super) fn preparer(
     u: &Utilisateur,
     exercice: i32,
     onglet: Onglet,
+    journal: (Option<&str>, Option<usize>),
     date: NaiveDate,
 ) -> Lu<Prepare> {
     dossier.exiger_export(u)?;
-    let contenu = consulter(dossier, u, exercice)?.ok_or("Le dossier n'a pas d'exercice.")?;
+    const SANS: &str = "Le dossier n'a pas d'exercice.";
+    let (livre, choisi, periode) = if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
+        let c = smt::consulter(dossier, u, exercice, journal)?.ok_or(SANS)?;
+        let rang = match onglet {
+            Onglet::Bilan => 0,
+            Onglet::Resultat => 1,
+            Onglet::Flux => 2,
+            Onglet::Notes => 3,
+        };
+        let periode = (rang == 2).then(|| c.periode_du_journal()).flatten();
+        (c.livre(rang), c.exercice, periode)
+    } else {
+        let c = consulter(dossier, u, exercice)?.ok_or(SANS)?;
+        (livre(&c, onglet), c.exercice, None)
+    };
     let fiche = dossier.fiche(u)?;
     Ok(Prepare {
-        livre: livre(&contenu, onglet),
+        periode,
+        livre,
         numero: dossier.derniere_edition()? + 1,
         date,
         dossier: compta_editions::Dossier {
@@ -187,20 +221,26 @@ pub(super) fn preparer(
             numero_fiscal: fiche.numero_fiscal,
         },
         monnaie: dossier.pays_et_systeme()?.0.monnaie().clone(),
-        contenu,
+        exercice: choisi,
         origine: Origine::de(dossier, u),
     })
 }
 
 /// Lit l'état montré. Bloque : jamais sur le fil de l'interface. La lecture
 /// précède le choix du fichier, pour que le dossier ne change pas entre les deux.
-pub(super) fn lire(lecteur: &Lecteur, exercice: i32, onglet: Onglet) -> Result<Prepare, String> {
+pub(super) fn lire(
+    lecteur: &Lecteur,
+    exercice: i32,
+    onglet: Onglet,
+    journal: (Option<String>, Option<usize>),
+) -> Result<Prepare, String> {
     let date = Local::now().date_naive();
     let (envoi, reception) = channel();
     lecteur.lire(Box::new(move |ouvert| {
-        let lu = ouvert
-            .ok_or_else(|| FERME.to_string())
-            .and_then(|(d, u)| preparer(d, u, exercice, onglet, date).map_err(|e| e.to_string()));
+        let lu = ouvert.ok_or_else(|| FERME.to_string()).and_then(|(d, u)| {
+            let journal = (journal.0.as_deref(), journal.1);
+            preparer(d, u, exercice, onglet, journal, date).map_err(|e| e.to_string())
+        });
         let _ = envoi.send(lu);
     }));
     reception.recv().map_err(|_| FERME.to_string())?
@@ -272,12 +312,12 @@ mod essais {
         }
         let date = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
         for onglet in [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes] {
-            let refus = preparer(&dossier, &comptes[0], -1, onglet, date)
+            let refus = preparer(&dossier, &comptes[0], -1, onglet, (None, None), date)
                 .err()
                 .expect("Saisie n'exporte pas")
                 .to_string();
             assert!(refus.contains("exporter"), "{refus}");
-            preparer(&dossier, &comptes[1], -1, onglet, date).unwrap();
+            preparer(&dossier, &comptes[1], -1, onglet, (None, None), date).unwrap();
         }
         drop(dossier);
         let _ = std::fs::remove_dir_all(racine);
@@ -312,7 +352,7 @@ mod essais {
             }
         });
         let lecteur = Lecteur::new(envoi);
-        let prepare = lire(&lecteur, -1, Onglet::Bilan).unwrap();
+        let prepare = lire(&lecteur, -1, Onglet::Bilan, (None, None)).unwrap();
         // Boîte « Enregistrer sous » ouverte : le droit est retiré.
         lecteur.ecrire(Box::new(move |o| {
             let (d, _) = o.unwrap();
@@ -341,7 +381,7 @@ mod essais {
             demonstration::creer(&depot, "demonstration", mdp, 60, &Suivi::default()).unwrap();
         let date = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
         for onglet in [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes] {
-            let prepare = preparer(&dossier, &u, -1, onglet, date).unwrap();
+            let prepare = preparer(&dossier, &u, -1, onglet, (None, None), date).unwrap();
             for format in [Format::Pdf, Format::Excel] {
                 assert!(!prepare.rendre(format).unwrap().is_empty(), "{onglet:?}");
             }

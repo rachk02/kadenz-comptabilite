@@ -11,7 +11,7 @@ use compta_etats::{
     A_SAISIR, Anomalie, Bilan, Composant, Etat, Exercices, Flux, Raison, Repartition, Saisies,
     Soldes, Statut, Tables, soldes_de,
 };
-use compta_stockage::{Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, Resultat, Systeme, Utilisateur};
+use compta_stockage::{Dossier, Droit, Filtre, JOURNAL_A_NOUVEAUX, Resultat, Utilisateur};
 use serde_json::{Map, Value};
 
 /// Lignes d'écriture montrées au plus pour un compte.
@@ -385,6 +385,17 @@ pub(crate) fn garder_saisie(
     dossier.regler_parametre(u, &cle, &Value::Object(valeurs))
 }
 
+/// Les textes de notes gardés pour un exercice.
+pub(crate) fn notes_saisies(
+    dossier: &Dossier,
+    code: &CodeExercice,
+) -> Resultat<BTreeMap<String, String>> {
+    Ok(objet(dossier, &cle_notes(code))?
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v.as_str()?.to_owned())))
+        .collect())
+}
+
 /// Garde le texte d'une note ; un texte vide la retire.
 pub(crate) fn garder_note(
     dossier: &mut Dossier,
@@ -714,14 +725,6 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             "Aucune écriture validée dans l'exercice {code} : les états sont vides."
         ));
     }
-    if dossier.pays_et_systeme()?.1 == Systeme::MinimalTresorerie {
-        communs.push(
-            "Ce dossier suit le Système minimal de trésorerie : les états montrés ici sont \
-             ceux du Système normal. Le résultat propre à ce système n'est pas calculé : la \
-             formule de ses lignes D et E n'est pas élucidée."
-                .into(),
-        );
-    }
     let fiche = dossier.fiche(u)?;
     let manques: Vec<_> = [
         ("RCCM", &fiche.immatriculation),
@@ -763,10 +766,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
     )
     .into_iter()
     .collect();
-    let notes = objet(dossier, &cle_notes(&code))?
-        .into_iter()
-        .filter_map(|(k, v)| Some((k, v.as_str()?.to_owned())))
-        .collect();
+    let notes = notes_saisies(dossier, &code)?;
     Ok(Some(Contenu {
         exercices: exercices.iter().map(|e| e.code().to_string()).collect(),
         rang,
