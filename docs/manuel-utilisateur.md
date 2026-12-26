@@ -17,7 +17,7 @@ Chaque personne se connecte avec son compte et son rôle :
 | « Saisie » | Consulter et saisir, sans exporter ni valider |
 | « Consultation » | Consulter et exporter |
 
-« Saisir » comprend aussi le lettrage, l'import d'un relevé de banque, le pointage et les fiches des clients et fournisseurs.
+Le droit de saisir comprend aussi le lettrage, l'import d'un relevé de banque, le pointage et les fiches des clients et fournisseurs.
 
 ## 2. Premier lancement, choix du dossier, connexion
 
@@ -215,12 +215,13 @@ Onglet « Balance âgée » : « Clients » ou « Fournisseurs », « Arrêtée 
 **Importer le relevé** (onglet « Importer un relevé ») :
 
 1. « Parcourir » : un relevé CSV ou Excel.
-2. « Solde d'ouverture » et « Solde de clôture » du relevé. La lecture du fichier (séparateur, format des dates, colonnes) est devinée ; « Ajuster la lecture » permet de la corriger. Elle est retenue pour ce compte.
+
+2. « Solde d'ouverture (FCFA) » et « Solde de clôture (FCFA) » du relevé. La lecture du fichier (séparateur, format des dates, colonnes) est devinée ; « Ajuster la lecture » permet de la corriger. Elle est retenue pour ce compte.
 3. Vérifiez l'aperçu, puis « Importer » et confirmez.
 
 Le solde d'ouverture et les mouvements doivent donner le solde de clôture, et le relevé doit suivre le précédent. Un même relevé ne s'importe pas deux fois. « Retirer le dernier relevé » est possible tant qu'il n'est pas pointé.
 
-**Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. « Dépointer » ou « Annuler le dernier pointage » reviennent en arrière. L'écran montre le « Solde des livres », le « Solde de la banque » et l'« Écart inexpliqué ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
+**Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. « Dépointer » ou « Annuler le dernier pointage » reviennent en arrière. L'écran montre le « Solde des livres (FCFA) », le « Solde de la banque (FCFA) » et l'« Écart inexpliqué (FCFA) ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
 
 **\[Capture 18 : Aperçu du relevé d'essai\]**
 

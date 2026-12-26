@@ -87,7 +87,7 @@ Taux de TVA d'essai : libellé « Taux d'essai », taux 7, comptes 4432 et 4452.
 | 14 | Balance | générale |
 | 15 | Tiers | fiche Client Essai Alpha |
 | 16 | Lettrage | proposition sur 4111 |
-| 17 | Lettrage | balance âgée |
+| 17 | Lettrage | balance âgée, « Arrêtée au » 29/01/2025 (avant les règlements) |
 | 18 | Banque | importer un relevé, aperçu |
 | 19 | Banque | rapprochement pointé |
 | 20 | TVA | onglet État, janvier 2025 |

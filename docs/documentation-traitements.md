@@ -46,7 +46,7 @@ Ces traitements ne changent aucune écriture. Un lettrage, un pointage ou un rel
 
 ### 2.6 États et éditions
 
-Les états sont calculés à partir des écritures validées. Les montants saisis à la main (certaines notes annexes, certains postes des flux de trésorerie) et les répartitions de comptes entre postes sont conservés comme réglages du dossier : **ils ne sont pas scellés comme les écritures**.
+Les états sont calculés à partir des écritures validées. Les montants saisis à la main (certaines notes annexes, certains postes des flux de trésorerie) et les répartitions de comptes entre postes sont conservés comme réglages du dossier : **ils ne sont pas scellés comme les écritures**. Leur modification demande le droit de paramétrer et laisse au journal d'audit la valeur d'avant et d'après. La clôture de l'exercice ne les bloque pas : une édition « Définitive » des états peut être suivie d'une autre au contenu différent.
 
 Chaque fichier édité (journal, grand-livre, balance en PDF, Excel ou CSV ; états financiers en PDF ou Excel) porte un numéro d'édition, la date, l'exercice, la période, la mention « Provisoire » ou « Définitive » (définitive quand tous les mois couverts sont clos) et l'empreinte SHA-256 de son contenu, identique d'un format à l'autre. L'édition est consignée au journal d'audit. Un dossier ouvert en lecture seule ne retient pas le numéro.
 
@@ -59,12 +59,12 @@ Place réservée : l'écran n'est pas fusionné dans la version décrite.
 | Point | Exigence (résumé) | Traitement | Limites à connaître |
 | --- | --- | --- | --- |
 | 1° | Origine, contenu et imputation à l'entrée ; restitution sur papier ou en clair | Champs obligatoires « Origine », « Libellé », comptes ; écrans et fichiers PDF, Excel, CSV | Aucune relevée |
-| 2° | Irréversibilité ; validation de chaque donnée, au plus tard chaque mois | Validation, verrous, empreintes enchaînées | La validation au moins mensuelle n'est ni imposée ni rappelée comme telle. La correction en négatif de l'article 20 n'a pas de commande à l'écran |
+| 2° | Irréversibilité ; validation de chaque donnée, au plus tard chaque mois | Validation, verrous, empreintes enchaînées | La validation au moins mensuelle n'est ni imposée ni rappelée comme telle. La correction en négatif de l'article 20 n'a pas de commande à l'écran. Les saisies des états ne sont pas scellées (section 2.6) |
 | 3° | Pas d'insertion intercalaire ; clôture informatique au moins trimestrielle, au plus tard à la fin du trimestre suivant | Rang et numéros continus, périodes closes, rappel de la date limite | Le rappel n'oblige à rien. Deux lectures du délai sont montrées, la plus proche est retenue |
-| 4° | Ordre des dates de valeur ; opération d'une période close reportée au premier jour ouvert, avec sa date de valeur | Date d'enregistrement et date de valeur conservées et éditées séparément | Aucune relevée |
+| 4° | Ordre des dates de valeur ; opération d'une période close reportée au premier jour ouvert, avec sa date de valeur | Date d'enregistrement et date de valeur conservées ; journaux classés par date d'enregistrement, puis date de valeur, puis rang | Une opération reportée se classe au premier jour de la période ouverte, sa date de valeur étant indiquée à côté |
 | 5° | Durabilité et conservation | Base chiffrée, écriture forcée sur le disque, sauvegardes chiffrées et vérifiées à la restauration | La conservation de dix ans (article 24) dépend de l'entreprise : le logiciel ne garde que les 10 dernières sauvegardes automatiques et n'archive pas à long terme |
-| 6° | Chemin de révision et accès à la documentation | Présent document, sections 4 et 5 | Pas d'écran pour lire le journal d'audit ni pour lancer une vérification à la demande |
-| 7° | États périodiques numérotés et datés | Numéro et date d'édition sur les fichiers édités | Les écrans ne sont pas numérotés ; la TVA et la balance âgée n'ont pas d'édition |
+| 6° | Chemin de révision et accès à la documentation | Présent document, sections 4 et 5 | Pas d'écran pour lire le journal d'audit ni pour lancer une vérification à la demande ; les fichiers joints ne s'ouvrent que depuis « Journaux » |
+| 7° | États périodiques numérotés et datés | Numéro et date d'édition sur les fichiers édités | Les écrans ne sont pas numérotés ; la TVA et la balance âgée n'ont pas d'édition. Des états d'un exercice clos peuvent différer d'une édition à l'autre (section 2.6) |
 | Dernier alinéa | Pièce justificative pour chaque enregistrement ; données d'un autre système appuyées d'une pièce probante | Référence de pièce obligatoire, fichiers joints ; fichier Kadenz conservé | Joindre un fichier n'est pas obligatoire. Le fichier importé ne se rouvre pas depuis l'écran |
 
 ## 4. Chemin de révision
@@ -79,11 +79,11 @@ Place réservée : l'écran n'est pas fusionné dans la version décrite.
 
 ### 4.2 Du poste d'un état au document
 
-Un montant choisi dans un état montre les comptes et les écritures qui le composent ; une écriture montre sa pièce et ses fichiers. Le tableau de bord et la TVA permettent la même descente.
+Un montant choisi dans un état, dans la TVA ou au tableau de bord montre les comptes ou les écritures qui le composent. Ces écrans ne montrent pas les fichiers joints : relevez la référence de la pièce, puis recherchez-la dans « Journaux », dont le détail donne les « Pièces jointes » et « Ouvrir ».
 
 ### 4.3 Contrôle des fichiers édités
 
-Deux éditions du même contenu portent la même empreinte. Une édition imprimée et conservée hors du poste permet de comparer plus tard.
+L'empreinte d'une édition porte sur tout son contenu, numéro et date d'édition compris : les trois formats d'une même édition ont la même, mais deux éditions des mêmes données ont des empreintes différentes. Le journal d'audit ne retient pas l'empreinte et aucune commande ne la recalcule à partir d'un fichier. Pour comparer dans le temps, conservez hors du poste une édition complète, puis rapprochez ses lignes et ses totaux d'une édition récente de la même période.
 
 ## 5. Journal d'audit et droits
 
@@ -110,7 +110,8 @@ La vérification complète existe dans le code et dans les essais automatiques ;
 
 ## 7. Limites générales
 
-- Qui détient la clé du dossier et maîtrise la base peut retirer les verrous et réécrire les données. Une réécriture complète, avec empreintes et journal d'audit recalculés, ne serait pas détectée de l'intérieur. Seule une empreinte notée hors du poste, par exemple sur une édition imprimée, la révèle.
+- Qui détient la clé du dossier et maîtrise la base peut retirer les verrous et réécrire les données. Une réécriture complète, avec empreintes et journal d'audit recalculés, ne serait pas détectée de l'intérieur. Seule une comparaison avec des éléments conservés hors du poste, par exemple des éditions imprimées, la révèle.
+
 - La date est celle du poste.
 - Les commandes d'inscription en négatif, d'extourne et de proposition d'affectation du résultat existent dans le code, sans écran.
 - Le plan de comptes et les états sont à confirmer par un comptable.
