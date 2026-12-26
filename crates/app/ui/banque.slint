@@ -20,6 +20,9 @@ export global BanqueApi {
     in property <bool> erreur;
     in property <bool> occupe;
     in property <bool> peut-saisir;
+    in property <bool> compte-en-sommeil;
+    // Réveiller demande le droit de paramétrer.
+    in property <bool> peut-reveiller;
     in property <string> monnaie;
 
     // État de rapprochement.
@@ -74,6 +77,7 @@ export global BanqueApi {
     callback choisir-compte(int);
     callback quitter-compte();
     callback actualiser();
+    callback reveiller();
     callback basculer(int);
     callback decocher();
     callback pointer();
@@ -301,6 +305,20 @@ export component PageBanque inherits Rectangle {
                         root.confirmer(2, @tr("Défaire ce pointage ? Ses lignes redeviennent en suspens."), @tr("Dépointer"), true);
                     }
                 }
+            }
+        }
+
+        if BanqueApi.vue == 1 && BanqueApi.compte-choisi && BanqueApi.compte-en-sommeil: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                MessageErreur { text: @tr("Ce compte est en sommeil."); }
+            }
+            if BanqueApi.peut-reveiller: Bouton {
+                text: @tr("Réveiller");
+                enabled: !BanqueApi.occupe;
+                clicked => { BanqueApi.reveiller(); }
             }
         }
 

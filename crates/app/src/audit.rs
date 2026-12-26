@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::sync::mpsc::Sender;
 
 use chrono::NaiveDate;
-use compta_stockage::{Dossier, EntreeAudit, FiltreAudit, PageAudit, Resultat, Role, Utilisateur};
+use compta_stockage::{
+    Dossier, EntreeAudit, FiltreAudit, LigneAudit, PageAudit, Resultat, Role, Utilisateur,
+};
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -34,6 +36,11 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
         "utilisateur",
         "changement_mot_de_passe",
         "Changement de mot de passe",
+    ),
+    (
+        "utilisateur",
+        "reinitialisation_mot_de_passe",
+        "Réinitialisation d'un mot de passe",
     ),
     ("brouillon", "creation", "Brouillard enregistré"),
     ("brouillon", "modification", "Brouillard modifié"),
@@ -120,7 +127,12 @@ const FAMILLES: &[(&str, &[&str], &[&str])] = &[
     (
         "Comptes utilisateurs",
         &["utilisateur"],
-        &["creation", "modification", "changement_mot_de_passe"],
+        &[
+            "creation",
+            "modification",
+            "changement_mot_de_passe",
+            "reinitialisation_mot_de_passe",
+        ],
     ),
     (
         "Brouillard et écritures",
@@ -233,6 +245,10 @@ fn element(e: &EntreeAudit) -> String {
         ("piece_jointe", _) => apres("nom")
             .or_else(|| champ(&e.avant, "nom"))
             .unwrap_or_default(),
+        // L'annulation n'inscrit que le numéro.
+        ("lettrage", "annulation") => format!("Lettrage n° {id}"),
+        ("pointage", "annulation") => format!("Pointage n° {id}"),
+        ("releve", "annulation") => format!("Relevé n° {id}"),
         ("lettrage" | "pointage", _) => {
             apres("compte").map_or_else(String::new, |c| format!("Compte {c}"))
         }
@@ -242,6 +258,7 @@ fn element(e: &EntreeAudit) -> String {
             Some(id.clone()),
             apres("libelle").or_else(|| champ(&e.avant, "libelle")),
         ]),
+        ("journal", _) if id == "defaut" => "Journaux par défaut".to_string(),
         ("journal", _) => joint(&[Some(id.clone()), apres("libelle")]),
         ("modele", _) => apres("nom")
             .or_else(|| apres("libelle"))
@@ -261,13 +278,35 @@ fn element(e: &EntreeAudit) -> String {
         ("sauvegarde", "reglage") => String::new(),
         ("sauvegarde", _) => apres("fichier").unwrap_or_default(),
         ("dossier", _) => apres("raison_sociale").unwrap_or_default(),
-        ("parametre", _) => id
-            .strip_prefix("releve_lecture_")
-            .map_or_else(String::new, |c| {
-                format!("Lecture des relevés du compte {c}")
-            }),
+        ("parametre", _) => reglage(id),
         _ => String::new(),
     }
+}
+
+/// Nom d'un réglage connu ; vide pour les autres.
+fn reglage(cle: &str) -> String {
+    let fixe = match cle {
+        compta_stockage::ENTREPRISE_INDIVIDUELLE => "Entreprise individuelle",
+        "tva.taux" => "Taux de TVA",
+        "tva.journaux_de_liquidation" => "Journaux de liquidation de la TVA",
+        "etats.rattachements" => "Rattachements des états",
+        _ => "",
+    };
+    if !fixe.is_empty() {
+        return fixe.to_string();
+    }
+    if let Some(compte) = cle.strip_prefix("releve_lecture_") {
+        return format!("Lecture des relevés du compte {compte}");
+    }
+    [
+        ("etats.flux.", "Tableau des flux"),
+        ("etats.notes.", "Notes annexes"),
+        ("etats.repartition.", "Répartition pour les états"),
+        ("etats.tableaux.", "Tableaux des notes annexes"),
+    ]
+    .iter()
+    .find_map(|(prefixe, nom)| Some(format!("{nom}, exercice {}", cle.strip_prefix(prefixe)?)))
+    .unwrap_or_default()
 }
 
 /// Une restauration est inscrite hors de tout compte, sous le nom Windows.
@@ -295,6 +334,33 @@ fn auteurs(d: &Dossier, u: &Utilisateur) -> Resultat<Vec<(String, String)>> {
         }
     }
     Ok(auteurs)
+}
+
+/// La correction et le report ne gardent que le rang de l'écriture : sa
+/// désignation vient de la ligne lue.
+fn sur_quoi(e: &EntreeAudit, ecriture: Option<&(String, u32, String)>) -> String {
+    let Some((journal, numero, exercice)) = ecriture else {
+        return element(e);
+    };
+    let designation = format!("Journal {journal}, n° {numero}, exercice {exercice}");
+    match e
+        .apres
+        .as_ref()
+        .and_then(|v| v.get("exercice_reporte")?.as_str())
+    {
+        Some(reporte) => format!("{designation}, exercice reporté : {reporte}"),
+        None => designation,
+    }
+}
+
+fn ligne_lue(l: &LigneAudit, auteurs: &[(String, String)]) -> (String, String, String, String) {
+    let (date, nom, operation, _) = ligne(&l.entree, auteurs);
+    (
+        date,
+        nom,
+        operation,
+        sur_quoi(&l.entree, l.ecriture.as_ref()),
+    )
 }
 
 fn ligne(e: &EntreeAudit, auteurs: &[(String, String)]) -> (String, String, String, String) {
@@ -424,7 +490,7 @@ fn montrer(f: &FenetrePrincipale, resultat: Result<PageAudit, String>) {
         page.lignes
             .iter()
             .map(|l| {
-                let (date, utilisateur, operation, element) = ligne(&l.entree, &e.auteurs);
+                let (date, utilisateur, operation, element) = ligne_lue(l, &e.auteurs);
                 LigneAuditUi {
                     date: date.into(),
                     utilisateur: utilisateur.into(),
@@ -648,6 +714,48 @@ mod essais {
         assert_eq!(element(&e), "Période du 01/01/2027 au 31/01/2027");
         assert_eq!(libelle("nouveau", "genre"), "Autre opération");
         assert_eq!(nom_hors_compte("Windows : Élise"), "Session Windows Élise");
+    }
+
+    #[test]
+    fn chaque_ligne_dit_sur_quoi_elle_porte() {
+        let nom = |entite, action, id| element(&entree(entite, action, id, json!({})));
+        assert_eq!(
+            libelle("utilisateur", "reinitialisation_mot_de_passe"),
+            "Réinitialisation d'un mot de passe"
+        );
+        assert!(
+            operations(2)
+                .iter()
+                .any(|o| o.1 == "reinitialisation_mot_de_passe")
+        );
+        assert_eq!(nom("lettrage", "annulation", "4"), "Lettrage n° 4");
+        assert_eq!(nom("pointage", "annulation", "5"), "Pointage n° 5");
+        assert_eq!(nom("releve", "annulation", "6"), "Relevé n° 6");
+        assert_eq!(
+            nom("journal", "enregistrement", "defaut"),
+            "Journaux par défaut"
+        );
+        assert_eq!(nom("parametre", "modification", "tva.taux"), "Taux de TVA");
+        assert_eq!(
+            nom("parametre", "modification", "etats.notes.2027"),
+            "Notes annexes, exercice 2027"
+        );
+        let ecriture = ("AN".to_string(), 1, "2028".to_string());
+        let report = entree(
+            "ecriture",
+            "report_a_nouveaux",
+            "9",
+            json!({ "exercice_reporte": "2027" }),
+        );
+        assert_eq!(
+            sur_quoi(&report, Some(&ecriture)),
+            "Journal AN, n° 1, exercice 2028, exercice reporté : 2027"
+        );
+        let correction = entree("ecriture", "correction", "9", json!({ "correction": 10 }));
+        assert_eq!(
+            sur_quoi(&correction, Some(&ecriture)),
+            "Journal AN, n° 1, exercice 2028"
+        );
     }
 
     #[test]

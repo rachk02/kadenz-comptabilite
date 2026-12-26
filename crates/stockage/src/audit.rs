@@ -91,6 +91,8 @@ pub struct LigneAudit {
     /// Rang dans le journal ; sert de repère à la page suivante.
     pub id: i64,
     pub entree: EntreeAudit,
+    /// (journal, numéro, exercice) quand la ligne porte sur une écriture.
+    pub ecriture: Option<(String, u32, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,8 +136,11 @@ pub(crate) fn page(
     }
     // Une ligne de plus que demandé dit s'il y a une suite.
     let sql = format!(
-        "SELECT id, date, utilisateur, entite, entite_id, action, avant, apres
-         FROM audit WHERE {} ORDER BY id DESC LIMIT {}",
+        "SELECT id, date, utilisateur, entite, entite_id, action, avant, apres,
+             e.journal, e.numero, e.exercice
+         FROM audit LEFT JOIN ecriture e
+             ON entite = 'ecriture' AND e.rang = CAST(entite_id AS INTEGER)
+         WHERE {} ORDER BY id DESC LIMIT {}",
         criteres.join(" AND "),
         limite.saturating_add(1),
     );
@@ -154,6 +159,10 @@ pub(crate) fn page(
                     avant: json(r.get(6)?),
                     apres: json(r.get(7)?),
                 },
+                ecriture: r
+                    .get::<_, Option<String>>(8)?
+                    .map(|journal| Ok::<_, rusqlite::Error>((journal, r.get(9)?, r.get(10)?)))
+                    .transpose()?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

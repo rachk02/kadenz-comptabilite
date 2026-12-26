@@ -35,6 +35,9 @@ pub(crate) type Comptes = (Vec<(String, String)>, HashMap<String, String>);
 pub(crate) struct Referentiel {
     pub comptes: Comptes,
     pub peut_saisir: bool,
+    pub peut_parametrer: bool,
+    /// Numéros des comptes en sommeil.
+    pub dormants: Vec<String>,
     pub monnaie: String,
 }
 
@@ -65,10 +68,17 @@ pub(crate) fn referentiel(
         .iter()
         .map(|c| (c.numero.as_str().to_string(), c.libelle.clone()))
         .collect();
+    let dormants = tous
+        .iter()
+        .filter(|c| c.ferme)
+        .map(|c| c.numero.as_str().to_string())
+        .collect();
     let proposes = proposer(tous, prefixes, avec_sommeil);
     Ok(Referentiel {
         comptes: (proposes, intitules),
         peut_saisir: u.role.autorise(Droit::Saisir),
+        peut_parametrer: u.role.autorise(Droit::Parametrer),
+        dormants,
         monnaie: d.pays_et_systeme()?.0.monnaie().symbole().to_string(),
     })
 }
