@@ -132,7 +132,11 @@ pub(crate) fn lire(
         .collect();
     let mensuels = d.controles_cloture_mensuelle(u, aujourd_hui)?;
     let exercice = match calendrier.exercice_a_clore() {
-        Some(e) if avec_exercice => Some(d.controles_cloture_exercice(u, e.code(), aujourd_hui)?),
+        Some(e) if avec_exercice => {
+            let mut controles = d.controles_cloture_exercice(u, e.code(), aujourd_hui)?;
+            controles.extend(a_ventiler(d, u, e.code()));
+            Some(controles)
+        }
         _ => None,
     };
     let precedent = calendrier.exercice_a_clore().and_then(|c| {
@@ -166,6 +170,24 @@ pub(crate) fn lire(
         brouillards,
         mensuels,
         exercice,
+    })
+}
+
+/// Avertissement du Système minimal, sans blocage.
+fn a_ventiler(d: &Dossier, u: &Utilisateur, code: &CodeExercice) -> Option<Controle> {
+    let message = match crate::etats::restant_a_ventiler(d, u, code) {
+        Ok(0) => return None,
+        Ok(n) => format!(
+            "{n} écriture(s) de trésorerie restent à ventiler : le résultat de l'exercice \
+             n'est pas calculé. Après la clôture, chacune pourra encore être ventilée une \
+             fois, puis plus modifiée."
+        ),
+        Err(_) => "La ventilation des écritures n'a pas pu être vérifiée.".into(),
+    };
+    Some(Controle {
+        nature: Nature::AVentiler,
+        bloquant: false,
+        message,
     })
 }
 
@@ -343,6 +365,16 @@ fn points(liste: &[Attendu], releves: &[Controle]) -> Vec<Point> {
             }
         })
         .collect();
+    // Propre au Système minimal : montré seulement s'il y a quelque chose.
+    if let Some(c) = releves.iter().find(|c| c.nature == Nature::AVentiler) {
+        points.push(Point {
+            nature: c.nature,
+            libelle: "Les écritures de trésorerie sont ventilées",
+            etat: Etat::ARevoir,
+            message: c.message.clone(),
+            lien: Lien::Aucun,
+        });
+    }
     if let Some(c) = arrete {
         points.insert(
             0,

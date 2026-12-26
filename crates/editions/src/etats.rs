@@ -6,7 +6,7 @@
 //! absente reste vide, jamais zéro.
 
 use compta_domaine::Montant;
-use compta_etats::smt::{Case, JournalSmt, LigneSmt, Motif, NoteSmt, Smt};
+use compta_etats::smt::{Case, EtatVentilation, JournalSmt, LigneSmt, Motif, NoteSmt, Smt};
 use compta_etats::{A_SAISIR, Anomalie, Bilan, Etat, Flux, Poste, Raison};
 
 use crate::{Colonne, Corps, Genre, Livre, Rangee, Valeur};
@@ -350,6 +350,16 @@ pub const VENTILATIONS_SMT: [&str; 10] = [
     "Hors résultat (exploitant, emprunt, immobilisation)",
 ];
 
+/// Ce qu'une ligne du journal dit à la place de ses colonnes, s'il y a lieu.
+pub fn etat_ventilation(etat: &EtatVentilation) -> Option<String> {
+    match etat {
+        EtatVentilation::Donnee => None,
+        EtatVentilation::AVentiler => Some("À ventiler".into()),
+        EtatVentilation::Ailleurs(compte) => Some(format!("Voir le journal {}", compte.as_str())),
+        EtatVentilation::NonRepartie => Some("Non répartie entre les journaux".into()),
+    }
+}
+
 /// Journal de trésorerie d'un compte et d'un mois : seules les colonnes de
 /// ventilation qui portent un montant sont imprimées.
 pub fn smt_journal(
@@ -377,6 +387,14 @@ pub fn smt_journal(
         let titre = VENTILATIONS_SMT[usize::from(*c) - 1];
         colonne(titre, Genre::Montant, 0.0)
     }));
+    // Une ligne sans colonnes dit pourquoi, comme à l'écran.
+    let explique = journal
+        .lignes
+        .iter()
+        .any(|l| etat_ventilation(&l.etat).is_some());
+    if explique {
+        colonnes.push(colonne("Ventilation", Genre::Texte, 0.0));
+    }
     let largeur = colonnes.len();
     let mut l = livre(titre, debut, colonnes);
     l.paysage = true;
@@ -400,6 +418,9 @@ pub fn smt_journal(
                 .iter()
                 .map(|c| montant(e.ventilation.iter().find(|v| v.0 == *c).map(|v| v.1))),
         );
+        if explique {
+            cellules.push(etat_ventilation(&e.etat).map_or(Valeur::Vide, |dit| texte(&dit)));
+        }
         l.rangees.push(detail(cellules));
     }
     l.rangees

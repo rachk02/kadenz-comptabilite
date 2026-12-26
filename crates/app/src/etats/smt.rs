@@ -12,10 +12,10 @@ use compta_domaine::{
 use compta_editions::Livre;
 use compta_editions::etats::{self as modeles, Signalement, VENTILATIONS_SMT};
 use compta_etats::smt::{
-    Case, JournalSmt, LigneSmt, Motif, NoteSmt, Rubrique, Smt, Ventilations, calculer,
-    journal_tresorerie, mouvement_tresorerie, notes, ventilation_acceptee,
+    Case, EtatVentilation, JournalSmt, LigneSmt, Motif, NoteSmt, Rubrique, Smt, Ventilations,
+    calculer, journal_tresorerie, mouvement_tresorerie, notes, ventilation_acceptee,
 };
-use compta_stockage::{Dossier, Droit, ENTREPRISE_INDIVIDUELLE, Utilisateur};
+use compta_stockage::{Dossier, Droit, ENTREPRISE_INDIVIDUELLE, Systeme, Utilisateur};
 use slint::{ComponentHandle, ModelRc, SharedString};
 
 use super::lecture::{self, Lu, montant};
@@ -29,11 +29,15 @@ use crate::{
 const CHOIX: &str = "Choix du logiciel, non cité par le texte officiel : le rattachement des \
                      comptes aux lignes et la ventilation des recettes et des dépenses.";
 /// Rubriques d'une ventilation, dans l'ordre de la fiche ; 0 : hors résultat.
-const RUBRIQUES: [u8; 9] = [2, 3, 5, 6, 7, 8, 9, 10, 0];
+/// Code gardé des achats de matières et fournitures (ligne 5).
+const MATIERES: u8 = 11;
+const RUBRIQUES: [u8; 10] = [2, 3, 5, MATIERES, 6, 7, 8, 9, 10, 0];
 
 fn rubrique(code: u8) -> Rubrique {
     if code == 0 {
         Rubrique::Hors
+    } else if code == MATIERES {
+        Rubrique::Matieres
     } else {
         Rubrique::Ligne(code)
     }
@@ -115,14 +119,7 @@ pub(crate) fn consulter(
     let avant = (!n1.is_empty()).then_some(n1.as_slice());
     let avant_avant = (!n2.is_empty()).then_some(n2.as_slice());
 
-    let ventilations: Ventilations = dossier
-        .ventilations_smt(u)?
-        .into_iter()
-        .map(|(cible, parts)| {
-            let parts = parts.into_iter().map(|(r, m)| (rubrique(r), m)).collect();
-            (cible, parts)
-        })
-        .collect();
+    let ventilations = ventilations_de(dossier, u)?;
     let smt = calculer(&n, avant, avant_avant, &ventilations)?;
 
     let mut comptes: Vec<NumeroCompte> = n
@@ -299,6 +296,34 @@ impl Contenu {
             );
         }
         if onglet == 2 {
+            let lignes = |f: fn(&EtatVentilation) -> bool| {
+                self.journal.lignes.iter().filter(|l| f(&l.etat)).count()
+            };
+            let a_ventiler = lignes(|e| *e == EtatVentilation::AVentiler);
+            if a_ventiler > 0 {
+                textes.push(format!(
+                    "Journal : {a_ventiler} ligne(s) à ventiler, colonnes vides."
+                ));
+            }
+            if lignes(|e| {
+                matches!(
+                    e,
+                    EtatVentilation::Ailleurs(_) | EtatVentilation::NonRepartie
+                )
+            }) > 0
+            {
+                textes.push(
+                    "Écriture à plusieurs comptes de trésorerie : le partage de sa ventilation \
+                     entre leurs journaux est un choix du logiciel."
+                        .into(),
+                );
+            }
+            textes.push(
+                "Un journal par compte : choix du logiciel. La NOTE 4 (p. 1077) parle d'un \
+                 journal unique de trésorerie, le NB (p. 1086) d'un journal par banque et d'un \
+                 journal pour la caisse."
+                    .into(),
+            );
             textes.push(format!(
                 "Colonne « {} » ajoutée par le logiciel, comme le permet le NB de la note 4.",
                 VENTILATIONS_SMT[9]
@@ -415,11 +440,7 @@ impl Contenu {
                     non_nul(l.recette),
                     non_nul(l.depense),
                     montant(l.solde),
-                    if ventilation.is_empty() && ouvrable {
-                        "À ventiler".into()
-                    } else {
-                        ventilation
-                    },
+                    modeles::etat_ventilation(&l.etat).unwrap_or(ventilation),
                 ],
                 false,
                 ouvrable,
@@ -862,7 +883,8 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
     let smt = f.global::<SmtApi>();
     let element = c.element(cible);
     smt.set_fiche_titre("Ventilation".into());
-    smt.set_ventilation_close(if c.clos.contains(&cible.exercice) {
+    let ferme = c.clos.contains(&cible.exercice);
+    smt.set_ventilation_close(if ferme && gardees.is_some() {
         format!(
             "L'exercice {} est clos : ses ventilations ne se modifient plus.",
             cible.exercice.as_str()
@@ -891,7 +913,16 @@ fn ouvrir_ventilation(f: &FenetrePrincipale, cible: &RefEcriture) {
         ]
         .into_iter()
         .chain(lignes)
-        .chain(["Montants par rubrique ; une sortie se tape en positif dans les dépenses.".into()]),
+        .chain((!(ferme && gardees.is_some())).then(|| {
+            "Montants par rubrique ; une sortie se tape en positif dans les dépenses.".into()
+        }))
+        .chain((ferme && gardees.is_none()).then(|| {
+            format!(
+                "L'exercice {} est clos : une fois enregistrée, cette ventilation ne se \
+                 modifiera plus.",
+                cible.exercice.as_str()
+            )
+        })),
     ));
     smt.set_champs(modele(
         RUBRIQUES
@@ -1194,3 +1225,36 @@ pub(super) fn installer(f: &FenetrePrincipale) {
 
 #[cfg(test)]
 mod essais;
+
+/// Écritures de l'exercice `code` encore à ventiler, pour les contrôles de
+/// clôture ; zéro hors du Système minimal.
+pub(crate) fn restant_a_ventiler(
+    dossier: &Dossier,
+    u: &Utilisateur,
+    code: &CodeExercice,
+) -> Lu<usize> {
+    if dossier.pays_et_systeme()?.1 != Systeme::MinimalTresorerie {
+        return Ok(0);
+    }
+    let ecritures: Vec<_> = dossier
+        .ecritures_apres(u, 0, u32::MAX)?
+        .into_iter()
+        .filter(|e| e.donnees().exercice == *code)
+        .collect();
+    Ok(
+        calculer(&ecritures, None, None, &ventilations_de(dossier, u)?)?
+            .a_ventiler
+            .len(),
+    )
+}
+
+fn ventilations_de(dossier: &Dossier, u: &Utilisateur) -> Lu<Ventilations> {
+    Ok(dossier
+        .ventilations_smt(u)?
+        .into_iter()
+        .map(|(cible, parts)| {
+            let parts = parts.into_iter().map(|(r, m)| (rubrique(r), m)).collect();
+            (cible, parts)
+        })
+        .collect())
+}

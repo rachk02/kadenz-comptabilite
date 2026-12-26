@@ -10,6 +10,7 @@ mod relecture;
 #[cfg(test)]
 mod relecture_notes;
 mod smt;
+pub(crate) use smt::restant_a_ventiler;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

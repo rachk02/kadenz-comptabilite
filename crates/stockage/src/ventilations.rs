@@ -1,7 +1,8 @@
 //! Ventilations du Système minimal de trésorerie, gardées dans le dossier. Leur
 //! validité comptable se juge dans `compta-etats` : une ventilation qui ne fait
 //! plus le mouvement y reste sans effet. Une fois l'exercice clos, elles ne se
-//! modifient ni ne s'effacent plus : refus ici et par la base.
+//! modifient ni ne s'effacent plus : refus ici et par la base. Une écriture
+//! restée sans ventilation peut encore en recevoir une, une seule fois.
 
 use std::collections::BTreeMap;
 
@@ -50,8 +51,8 @@ impl Dossier {
         Ok(toutes)
     }
 
-    /// Remplace la ventilation d'une écriture ; vide, elle se retire. Refusé sur
-    /// un exercice clos.
+    /// Remplace la ventilation d'une écriture ; vide, elle se retire. Sur un
+    /// exercice clos, seule une première ventilation est acceptée.
     pub fn regler_ventilation_smt(
         &mut self,
         acteur: &Utilisateur,
@@ -64,7 +65,17 @@ impl Dossier {
                 .exercices()
                 .iter()
                 .any(|x| *x.code() == cible.exercice && clos(x));
-            if ferme {
+            let existe: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ventilation_smt
+                 WHERE exercice = ?1 AND journal = ?2 AND numero = ?3)",
+                params![
+                    cible.exercice.as_str(),
+                    cible.journal.as_str(),
+                    cible.numero as i64
+                ],
+                |r| r.get(0),
+            )?;
+            if ferme && existe {
                 return Err(refus(
                     "L'exercice {} est clos : ses ventilations ne se modifient plus.",
                     &[&cible.exercice.as_str()],
@@ -81,8 +92,15 @@ impl Dossier {
             )?;
             for (rubrique, montant) in parts {
                 tx.execute(
-                    "INSERT INTO ventilation_smt VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![cle.0, cle.1, cle.2, rubrique, montant.unites()],
+                    "INSERT INTO ventilation_smt VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        cle.0,
+                        cle.1,
+                        cle.2,
+                        rubrique,
+                        montant.unites(),
+                        parts.len() as i64
+                    ],
                 )?;
             }
             journaliser(
@@ -91,7 +109,11 @@ impl Dossier {
                 (
                     "ventilation_smt",
                     &format!("{} {} {}", cle.0, cle.1, cle.2),
-                    "modification",
+                    if ferme {
+                        "ajout sur exercice clos"
+                    } else {
+                        "modification"
+                    },
                 ),
                 avant.as_deref().map(trace),
                 (!parts.is_empty()).then(|| trace(parts)),

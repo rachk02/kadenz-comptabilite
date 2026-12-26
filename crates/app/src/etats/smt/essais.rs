@@ -161,6 +161,12 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
         );
     }
     assert!(c.listes().iter().any(|l| l.0 == "À ventiler (1)"));
+    let restant = |d: &Dossier| restant_a_ventiler(d, &u, &exercice("2025")).unwrap();
+    assert_eq!(restant(&d), 1);
+    // Le journal exporté le dit comme l'écran.
+    let p = consulter(&d, &u, 0, (None, Some(2))).unwrap().unwrap();
+    let livre = format!("{:?}", p.livre(2));
+    assert!(livre.contains("À ventiler") && livre.contains("1 ligne(s) à ventiler"));
     let suivant = lu(&d, &u, 1).listes();
     assert!(
         suivant
@@ -174,7 +180,7 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
     let tapes = |ventes: &str, autres: &str| {
         let mut t = vec![String::new(); RUBRIQUES.len()];
         t[0] = ventes.into();
-        t[7] = autres.into();
+        t[8] = autres.into();
         t
     };
     let refus = garder_ventilation(&mut d, &u, &ecriture, &tapes("100 000", "")).unwrap_err();
@@ -251,6 +257,16 @@ fn de_la_saisie_aux_etats_puis_a_l_affectation() {
 fn banc_des_captures_smt() {
     let racine = std::env::var("COMPTA_BANC_SMT").unwrap();
     let (mut d, u) = dossier_fictif(&Depot::new(std::path::Path::new(&racine)));
+    // Clos sans ventilation, avec le PDF du journal qui le dit.
+    if let Ok(sortie) = std::env::var("COMPTA_BANC_SMT_SANS") {
+        std::fs::create_dir_all(&sortie).unwrap();
+        let date = jour(2025, 12, 31);
+        let p = export::preparer(&d, &u, 0, Onglet::Flux, (None, Some(2)), date).unwrap();
+        let chemin = std::path::Path::new(&sortie).join("journal.pdf");
+        std::fs::write(chemin, p.rendre(Format::Pdf).unwrap()).unwrap();
+        clore_2025(&mut d, &u);
+        return;
+    }
     let Ok(sortie) = std::env::var("COMPTA_BANC_SMT_CLOS") else {
         return;
     };
@@ -258,7 +274,7 @@ fn banc_des_captures_smt() {
     let ecriture = c.ecritures[&c.smt.a_ventiler[0].ecriture].clone();
     let mut tapes = vec![String::new(); RUBRIQUES.len()];
     tapes[0] = "100 000".into();
-    tapes[7] = "10 000".into();
+    tapes[8] = "10 000".into();
     garder_ventilation(&mut d, &u, &ecriture, &tapes).unwrap();
     std::fs::create_dir_all(&sortie).unwrap();
     let onglets = [Onglet::Bilan, Onglet::Resultat, Onglet::Flux, Onglet::Notes];
