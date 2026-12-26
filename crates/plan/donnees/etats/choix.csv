@@ -1,3 +1,5 @@
 etat;ref;comptes;amort_depreciations;statut;page_pdf;source
 bilan-actif;AL;2394, 2395, 2398;;deduit;1071;Choix du logiciel, non cité par le texte officiel (décision du 2026-12-25, avis d'un comptable attendu)
 bilan-passif;CJ;1301, 1309;;deduit;1049;Choix du logiciel, non cité par le texte officiel (décision du 2026-12-25, avis d'un comptable attendu)
+bilan-actif;BH;Soldes débiteurs : 40 (sauf 409);;deduit;1071;"Non-compensation écrite au scan p. 382 (impr. 379) ; poste d'arrivée non cité par le texte officiel : choix du logiciel, avis d'un comptable attendu"
+bilan-passif;DI;Soldes créditeurs : 41 (sauf 419);;deduit;1049;"Non-compensation écrite au scan p. 386 (impr. 383) ; poste d'arrivée non cité par le texte officiel : choix du logiciel, avis d'un comptable attendu"

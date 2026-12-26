@@ -131,22 +131,22 @@ fn l_export_ne_met_pas_zero_dans_une_colonne_precedente_absente() {
     }
 }
 
-/// Charges HAO (83) présentes les deux années : le solde de N-1 doit suivre.
+/// Charges HAO (83) présentes les deux années : dans FA, N-1 compris.
 #[test]
-fn l_anomalie_hors_formule_garde_le_solde_precedent() {
+fn les_charges_hao_entrent_dans_la_cafg_des_deux_annees() {
     let (mut d, u) = dossier("hao", 60);
     passer(&mut d, &u, jour(2027, 6, 1), "X-1", "831", "521");
     exercice_2028(&mut d, &u);
     passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "831", "521");
     let c = consulter(&d, &u, -1).unwrap().unwrap();
-    let a = c
-        .anomalies(Onglet::Flux)
-        .into_iter()
-        .find(|a| {
-            a.compte.as_str().starts_with("831") && a.raison == compta_etats::Raison::HorsFormule
-        })
+    let fa = c.flux.ligne("FA").unwrap();
+    let hao = fa
+        .composants
+        .iter()
+        .find(|p| p.compte.as_str().starts_with("831"))
         .unwrap();
-    assert_eq!(a.solde_precedent, Montant::new(100_000), "{a:?}");
+    assert_eq!(hao.precedent, Montant::new(-100_000), "{hao:?}");
+    assert_eq!(hao.montant, Montant::new(-100_000), "{hao:?}");
 }
 
 #[test]

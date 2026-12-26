@@ -370,7 +370,9 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         None => Saisies::new(),
     };
     let mut tables = Tables::avec_choix()?;
-    let reponses = rattachements(dossier)?;
+    let mut reponses = rattachements(dossier)?;
+    // Le 4794 est une dette financière : une ancienne réponse ne compte plus.
+    reponses.retain(|c, _| !c.starts_with("4794"));
     tables.rattacher(reponses.clone());
     let mut reparties = Repartition::new();
     for (rang_precedent, c) in [Some(&code), avant.as_ref(), avant_avant.as_ref()]
@@ -529,6 +531,22 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         .filter(|(compte, _)| !reparties.contains_key(*compte))
         .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
         .collect();
+    // Tiers au solde inversé : la place vient du bilan calculé.
+    for (etat, poste, tiers, avances) in [
+        (&bilan.actif, "BH", "40", "409"),
+        (&bilan.passif, "DI", "41", "419"),
+    ] {
+        let comptes = etat.poste(poste).into_iter().flat_map(|p| &p.composants);
+        for c in comptes {
+            let compte = c.compte.as_str();
+            if compte.starts_with(tiers) && !compte.starts_with(avances) {
+                notes_bilan.push(format!(
+                    "{CHOIX} : compte {compte} à solde inversé au poste {poste}, sans \
+                     compensation. Avis d'un comptable attendu."
+                ));
+            }
+        }
+    }
     notes_bilan.extend(reparties.iter().map(|(compte, parts)| {
         let solde = n
             .iter()
@@ -549,7 +567,7 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             parts.join(", ")
         )
     }));
-    let notes_flux: Vec<String> = reponses
+    let mut notes_flux: Vec<String> = reponses
         .iter()
         .filter(|(c, _)| present(c))
         .map(|(compte, oui)| {
@@ -563,6 +581,19 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             )
         })
         .collect();
+    let solde_4794 = |s: &Soldes| {
+        s.iter()
+            .filter(|(c, _)| c.as_str().starts_with("4794"))
+            .map(|(c, m)| (c.clone(), *m))
+            .collect::<Vec<_>>()
+    };
+    if solde_4794(n) != precedents.as_ref().map(solde_4794).unwrap_or_default() {
+        notes_flux.push(
+            "Compte 4794, diminution des dettes financières : il n'entre pas dans FE. Annulez \
+             cet écart de conversion dans les montants des lignes FO à FQ que vous saisissez."
+                .into(),
+        );
+    }
 
     let mut communs = Vec::new();
     if courants.is_none() {
@@ -910,50 +941,14 @@ impl Contenu {
         }
         match onglet {
             Onglet::Bilan => {
-                textes.extend(self.clients_negatifs());
                 textes.extend(self.notes_bilan.iter().cloned());
             }
             Onglet::Flux => {
                 textes.extend(self.notes_flux.iter().cloned());
-                if self
-                    .flux
-                    .anomalies
-                    .iter()
-                    .any(|a| a.raison == Raison::HorsFormule)
-                {
-                    textes.push(
-                        "La formule officielle de la capacité d'autofinancement ne cite pas le \
-                         compte 83 : un écart sur ZH peut venir de là."
-                            .into(),
-                    );
-                }
             }
             _ => {}
         }
         textes
-    }
-
-    /// Le modèle compte 41 sauf 419 : un client créditeur en 411 réduit BI. Le
-    /// calcul reste celui du texte, le signe est dit.
-    fn clients_negatifs(&self) -> Option<String> {
-        let p = self.bilan.actif.poste("BI")?;
-        let exercices: Vec<String> = [
-            (p.montant.unites() < 0).then(|| self.exercice.code().to_string()),
-            self.precedent
-                .as_ref()
-                .filter(|_| p.precedent.is_some_and(|m| m.unites() < 0))
-                .map(ToString::to_string),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        (!exercices.is_empty()).then(|| {
-            format!(
-                "Clients (BI) négatif, exercice {} : des soldes créditeurs sont en compte 41 \
-                 hors 419. Calcul inchangé.",
-                exercices.join(" et ")
-            )
-        })
     }
 
     fn pourquoi_zh_manque(&self) -> Vec<String> {

@@ -109,8 +109,6 @@ pub enum Raison {
     /// Compte partagé (`p`) sans clé de répartition dans la source : compté au
     /// sous-total, pas dans un poste.
     NonReparti,
-    /// Charges HAO absentes de la formule imprimée de la CAFG.
-    HorsFormule,
     /// Solde au 13 présent à côté de comptes de gestion : CJ les additionne,
     /// aucune affectation n'est supposée.
     ResultatNonAffecte,
@@ -237,6 +235,7 @@ impl Tables {
     }
 
     /// Les comptes mouvementés placés par un choix du logiciel : (compte, poste).
+    /// Les choix qui dépendent du sens du solde se lisent sur le bilan.
     pub fn places_par_choix<'a>(
         &self,
         soldes: impl Iterator<Item = &'a str>,
@@ -245,7 +244,7 @@ impl Tables {
             .filter_map(|compte| {
                 self.choix
                     .iter()
-                    .find(|r| r.comptes.prend(compte, 1).is_some())
+                    .find(|r| !r.comptes.selon_le_sens() && r.comptes.prend(compte, 1).is_some())
                     .map(|r| r.reference.as_str())
                     .or_else(|| self.poste_propose(compte))
                     .map(|r| (compte, r))
@@ -269,7 +268,10 @@ impl Tables {
         }
     }
 
-    pub fn rattacher(&mut self, reponses: BTreeMap<String, bool>) {
+    /// Une réponse gardée sur un 4794 est sans effet : c'est une dette
+    /// financière (scan p. 403).
+    pub fn rattacher(&mut self, mut reponses: BTreeMap<String, bool>) {
+        reponses.retain(|c, _| !c.starts_with("4794"));
         self.exploitation = reponses;
     }
 
@@ -372,6 +374,13 @@ impl Tables {
             return Place::Aucune;
         };
         prises.retain(|(p, ..)| p.precision == precision);
+        // À précision égale, un choix du logiciel l'emporte sur la table.
+        if prises
+            .iter()
+            .any(|(_, r, _)| self.choix.iter().any(|c| std::ptr::eq(c, *r)))
+        {
+            prises.retain(|(_, r, _)| self.choix.iter().any(|c| std::ptr::eq(c, *r)));
+        }
         let statut = prises
             .iter()
             .map(|(_, r, _)| r.statut)
