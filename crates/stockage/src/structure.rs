@@ -147,55 +147,78 @@ pub(crate) fn horloge(aujourd_hui: NaiveDate) -> NaiveDate {
     }
 }
 
-/// Au-delà de cet écart entre la date du poste et la dernière opération du
-/// journal d'audit, une clôture demande à être confirmée.
+/// Au-delà de cet écart entre deux dates successives (journal d'audit, puis date
+/// du poste), une clôture demande à être confirmée.
 const ECART_A_CONFIRMER_JOURS: i64 = 31;
 
-/// Une horloge peut-être avancée : les deux dates à montrer avant de clore. Ce
-/// n'est pas un blocage, un dossier peut rester longtemps sans écriture.
+/// Une horloge peut-être avancée : les dates à montrer avant de clore. Ce n'est
+/// pas un blocage, un dossier peut rester longtemps sans écriture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EcartHorloge {
     pub date_du_poste: NaiveDate,
+    /// Dernière date sûre : celle qui précède le plus ancien écart.
     pub derniere_operation: NaiveDate,
+    /// Première date après cet écart : celle du poste, ou celle d'opérations déjà
+    /// saisies depuis (avec une horloge peut-être avancée).
+    pub reprise: NaiveDate,
 }
 
-fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
+/// Les écarts (avant, après) que la date du poste enjambe et qu'aucune clôture
+/// n'a fait confirmer, du plus récent au plus ancien.
+fn ecarts_horloge(conn: &Connection, poste: NaiveDate) -> Resultat<Vec<(NaiveDate, NaiveDate)>> {
     // Ni la session (connexion, mot de passe), ni les sauvegardes, ni les
     // éditions : la connexion précède toute clôture et masquerait l'écart.
-    let Some(date) = conn
-        .query_row(
-            "SELECT date FROM audit
-             WHERE entite NOT IN ('sauvegarde', 'edition')
-               AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
-                                  'reinitialisation_mot_de_passe')
-             ORDER BY id DESC LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    // L'horodatage commence par la date ISO.
-    let Some(derniere) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) else {
-        return Ok(None);
-    };
+    let mut requete = conn.prepare(
+        "SELECT date, entite = 'horloge' AND action = 'confirmation_cloture' FROM audit
+         WHERE entite NOT IN ('sauvegarde', 'edition')
+           AND action NOT IN ('connexion', 'deconnexion', 'changement_mot_de_passe',
+                              'reinitialisation_mot_de_passe')
+         ORDER BY id DESC",
+    )?;
+    let mut lignes = requete.query([])?;
+    // En remontant le journal : la plus ancienne date vue depuis la fin. Une
+    // date postérieure à celle-ci (horloge corrigée depuis) ne compte pas.
+    let mut reprise = poste;
+    let mut ecarts = Vec::new();
+    while let Some(ligne) = lignes.next()? {
+        // L'horodatage commence par la date ISO.
+        let date: String = ligne.get(0)?;
+        if let Some(date) = date.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()) {
+            if (reprise - date).num_days() > ECART_A_CONFIRMER_JOURS {
+                ecarts.push((date, reprise));
+            }
+            reprise = reprise.min(date);
+        }
+        // Une date du poste déjà confirmée couvre tout ce qui la précède.
+        if ligne.get(1)? {
+            break;
+        }
+    }
+    Ok(ecarts)
+}
+
+/// Un seul écart se montre, le plus ancien : sa date d'avant est la dernière sûre.
+fn ecart_horloge(conn: &Connection, aujourd_hui: NaiveDate) -> Resultat<Option<EcartHorloge>> {
     let poste = horloge(aujourd_hui);
-    Ok(
-        ((poste - derniere).num_days() > ECART_A_CONFIRMER_JOURS).then_some(EcartHorloge {
+    Ok(ecarts_horloge(conn, poste)?
+        .last()
+        .map(|&(derniere_operation, reprise)| EcartHorloge {
             date_du_poste: poste,
-            derniere_operation: derniere,
-        }),
-    )
+            derniere_operation,
+            reprise,
+        }))
 }
 
 /// Dans la transaction de la clôture, avant toute écriture au journal d'audit :
-/// l'écart confirmé à l'écran doit être celui d'aujourd'hui, et il s'y inscrit.
+/// l'écart confirmé à l'écran doit être celui d'aujourd'hui. La confirmation vaut
+/// pour tous les écarts : ils s'y inscrivent, avec ce qui se clôt (`exercice`,
+/// ou à défaut le mois).
 pub(crate) fn confirmer_horloge(
     tx: &Connection,
     auteur: &str,
     aujourd_hui: NaiveDate,
     confirme: Option<EcartHorloge>,
+    exercice: Option<&CodeExercice>,
 ) -> Resultat<()> {
     if ecart_horloge(tx, aujourd_hui)? != confirme {
         return Err(refus(
@@ -204,15 +227,28 @@ pub(crate) fn confirmer_horloge(
         ));
     }
     let Some(e) = confirme else { return Ok(()) };
+    let ecarts: Vec<_> = ecarts_horloge(tx, e.date_du_poste)?
+        .iter()
+        .rev()
+        .map(|&(avant, apres)| json!({ "avant": iso(avant), "apres": iso(apres) }))
+        .collect();
+    let (nature, cloture) = match exercice {
+        Some(code) => ("exercice", code.as_str().to_string()),
+        None => ("mois", iso(calendrier(tx)?.clore_periode_suivante()?.debut)),
+    };
+    let mut apres = json!({
+        "date_du_poste": iso(e.date_du_poste),
+        "derniere_operation": iso(e.derniere_operation),
+        "reprise": iso(e.reprise),
+        "ecarts": ecarts,
+    });
+    apres[nature] = cloture.into();
     journaliser(
         tx,
         auteur,
         ("horloge", &iso(e.date_du_poste), "confirmation_cloture"),
         None,
-        Some(json!({
-            "date_du_poste": iso(e.date_du_poste),
-            "derniere_operation": iso(e.derniere_operation),
-        })),
+        Some(apres),
     )
 }
 
@@ -350,7 +386,7 @@ impl Dossier {
     ) -> Resultat<Periode> {
         let poste = horloge(aujourd_hui);
         ecrire(&mut self.conn, acteur, Droit::Cloturer, |tx, a| {
-            confirmer_horloge(tx, &a.identifiant, aujourd_hui, confirme)?;
+            confirmer_horloge(tx, &a.identifiant, aujourd_hui, confirme, None)?;
             fermer_periode(tx, &a.identifiant, poste, false)
         })
     }
