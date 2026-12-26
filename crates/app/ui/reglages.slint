@@ -10,6 +10,7 @@ import { Compte, SessionApi } from "session.slint";
 import { BlocRestauration, ReglageChemin } from "restauration.slint";
 import { PageCodesJournaux } from "saisie.slint";
 import { EtatsApi } from "etats.slint";
+import { PageAudit } from "audit.slint";
 import { Pied } from "navigation.slint";
 
 export enum Rubrique {
@@ -17,12 +18,17 @@ export enum Rubrique {
     journaux,
     utilisateurs,
     sauvegardes,
+    audit,
     navigation,
     a-propos,
 }
 
 export global ReglagesApi {
-    out property <[Rubrique]> rubriques: [Rubrique.entreprise, Rubrique.journaux, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.navigation, Rubrique.a-propos];
+    // Le journal d'audit n'est montré qu'à l'administrateur ; le stockage le
+    // refuse de toute façon aux autres.
+    out property <[Rubrique]> rubriques: SessionApi.peut-gerer
+        ? [Rubrique.entreprise, Rubrique.journaux, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.audit, Rubrique.navigation, Rubrique.a-propos]
+        : [Rubrique.entreprise, Rubrique.journaux, Rubrique.utilisateurs, Rubrique.sauvegardes, Rubrique.navigation, Rubrique.a-propos];
     in-out property <Rubrique> rubrique: Rubrique.navigation;
 
     // Réglages de ce poste ; faux si le choix n'a pas pu être enregistré.
@@ -41,6 +47,7 @@ export global ReglagesApi {
 global Rubriques {
     public pure function libelle(r: Rubrique) -> string {
         if (r == Rubrique.sauvegardes) { return @tr("Sauvegardes"); }
+        if (r == Rubrique.audit) { return @tr("Journal d'audit"); }
         if (r == Rubrique.entreprise) { return @tr("Entreprise"); }
         if (r == Rubrique.journaux) { return @tr("Codes des journaux"); }
         if (r == Rubrique.utilisateurs) { return @tr("Utilisateurs"); }
@@ -50,6 +57,7 @@ global Rubriques {
 
     public pure function icone(r: Rubrique) -> image {
         if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes.svg"); }
+        if (r == Rubrique.audit) { return @image-url("icones/menu/audit.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise.svg"); }
         if (r == Rubrique.journaux) { return @image-url("icones/menu/journaux.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs.svg"); }
@@ -60,6 +68,7 @@ global Rubriques {
     // Version de l'icône pour la rubrique active : silhouette teintée.
     public pure function icone-active(r: Rubrique) -> image {
         if (r == Rubrique.sauvegardes) { return @image-url("icones/menu/sauvegardes-actif.svg"); }
+        if (r == Rubrique.audit) { return @image-url("icones/menu/audit-actif.svg"); }
         if (r == Rubrique.entreprise) { return @image-url("icones/menu/entreprise-actif.svg"); }
         if (r == Rubrique.journaux) { return @image-url("icones/menu/journaux-actif.svg"); }
         if (r == Rubrique.utilisateurs) { return @image-url("icones/menu/utilisateurs-actif.svg"); }
@@ -1038,6 +1047,10 @@ export component PageReglages inherits Rectangle {
 
         if ReglagesApi.rubrique == Rubrique.sauvegardes: Apparition {
             PageSauvegardes { }
+        }
+
+        if ReglagesApi.rubrique == Rubrique.audit && SessionApi.peut-gerer: Apparition {
+            PageAudit { }
         }
 
         if ReglagesApi.rubrique == Rubrique.navigation: Apparition {
