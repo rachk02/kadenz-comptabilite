@@ -1332,3 +1332,5 @@ fn le_plan_se_modifie_avec_le_droit_de_parametrer() {
     assert_eq!(entree.avant.as_ref().unwrap()["ferme"], false);
     assert_eq!(entree.apres.as_ref().unwrap()["ferme"], true);
 }
+
+mod ventilations;

@@ -162,7 +162,7 @@ fn migration_directe_du_schema_4_et_pertes_annoncees() {
     e.dossier
         .conn
         .execute_batch(
-            "DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
+            "DROP TABLE ventilation_smt; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
              PRAGMA user_version = 4;",
         )
         .unwrap();

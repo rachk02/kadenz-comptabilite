@@ -1,7 +1,7 @@
 //! Flux de trésorerie. Données fictives : Voltania Génie Électrique SARL.
 
 use compta_domaine::{Montant, NumeroCompte};
-use compta_etats::{A_SAISIR, Exercices, Raison, Saisies, Soldes, Statut, Tables};
+use compta_etats::{A_SAISIR, Exercices, Saisies, Soldes, Statut, Tables};
 
 fn tables() -> Tables {
     Tables::officielles().unwrap()
@@ -157,7 +157,7 @@ fn la_reprise_849_se_compense_avec_le_passif() {
 }
 
 #[test]
-fn les_charges_hao_hors_formule_sont_signalees() {
+fn les_charges_hao_entrent_dans_la_cafg_sans_alerte() {
     let (n, s) = (soldes(&[("831", 10), ("5211", -10)]), Saisies::new());
     let flux = tables()
         .flux(
@@ -169,10 +169,7 @@ fn les_charges_hao_hors_formule_sont_signalees() {
             None,
         )
         .unwrap();
-    assert!(
-        flux.anomalies
-            .iter()
-            .any(|a| a.raison == Raison::HorsFormule)
-    );
+    assert!(flux.anomalies.is_empty());
+    assert_eq!(flux.ligne("FA").unwrap().montant, Some(Montant::new(-10)));
     assert_eq!(flux.ligne("FC").unwrap().montant, None);
 }

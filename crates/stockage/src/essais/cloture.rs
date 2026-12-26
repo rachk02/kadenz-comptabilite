@@ -976,6 +976,36 @@ fn relecture_la_connexion_ne_masque_pas_l_ecart_d_horloge() {
     );
 }
 
+/// Relecture SMT 1 : un brouillard d'affectation daté du 31/12 de
+/// l'exercice clos n'est pas vu, la proposition double l'affectation.
+#[test]
+fn relecture_affectation_datee_dans_l_exercice_clos_pas_doublee() {
+    let mut e = avec_exercices(2029);
+    let (client, vente) = (e.client.clone(), e.vente.clone());
+    passer(&mut e, le(2027, 3, 5), &client, &vente, 800);
+    clore_les_mois(&mut e);
+    cloturer(&mut e, 2027).unwrap();
+    individuelle(&mut e);
+    let mut main = proposee(&e, 2028).unwrap();
+    main.date_valeur = Some(le(2027, 12, 31));
+    let id = e
+        .dossier
+        .enregistrer_brouillon(&e.admin, None, &main)
+        .unwrap();
+    let seconde = proposee(&e, 2028);
+    if let Some(b) = &seconde {
+        let autre = e.dossier.enregistrer_brouillon(&e.admin, None, b).unwrap();
+        e.dossier
+            .valider_brouillons(&e.admin, &[id, autre], &Suivi::default())
+            .unwrap();
+        println!(
+            "soldes 2028 après validation : {:?}",
+            soldes(&e, 2028, None)
+        );
+    }
+    assert!(seconde.is_none(), "affectation proposée une seconde fois");
+}
+
 /// Une ligne du journal d'audit datée de `ecart` jours autour du jour réel.
 fn inscrire_au_jour(e: &Essai, ecart: i64) {
     let date = chrono::Local::now().date_naive() + chrono::TimeDelta::days(ecart);

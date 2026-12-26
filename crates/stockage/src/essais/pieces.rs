@@ -219,7 +219,7 @@ fn une_sauvegarde_au_schema_4_se_restaure() {
     e.dossier
         .conn
         .execute_batch(
-            "DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
+            "DROP TABLE ventilation_smt; DROP TABLE piece_jointe; DROP TABLE modele_ligne; DROP TABLE modele_ecriture;
              PRAGMA user_version = 4;",
         )
         .unwrap();
