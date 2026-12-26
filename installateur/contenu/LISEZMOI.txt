@@ -1,0 +1,8 @@
+Kadenz Comptabilité
+
+Version de développement, installée pour des essais. Elle ne se distribue pas.
+
+Vos données sont dans le dossier %APPDATA%\KadenzComptabilite de votre compte
+Windows. La désinstallation les conserve.
+
+Plan de comptes et états à confirmer par votre comptable.

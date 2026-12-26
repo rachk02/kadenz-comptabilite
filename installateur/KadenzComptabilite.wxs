@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paquet MSI de Kadenz Comptabilité, installateur de développement non distribué
+  (docs/installateur-developpement.md), enveloppé par KadenzComptabiliteSetup.wxs.
+  Modèle : installateur/Kadenz.wxs de Kadenz, édition monoposte seule.
+
+  Installation pour tout le poste dans Program Files\KadenzComptabilite. Le
+  dossier est fixe (identifiant en casse mixte, donc non modifiable par la ligne
+  de commande) : on ne peut pas installer dans le dossier d'un autre logiciel.
+
+  Les données vivent dans le profil de chaque compte (crates/app/src/donnees.rs).
+  Ce paquet ne les nomme nulle part : ni l'installation, ni la mise à jour, ni la
+  désinstallation n'y touchent.
+
+  Variables passées par construire.ps1 : Version, Exe (chemin de l'application
+  compilée), Editeur, Icone, Contenu (dossier des fichiers livrés à côté de
+  l'exécutable).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Kadenz Comptabilité"
+           Manufacturer="$(var.Editeur)"
+           Version="$(var.Version)"
+           UpgradeCode="ef01c8bc-f965-4b70-ac13-5db55bbf2568"
+           Language="1036"
+           Codepage="1252"
+           Scope="perMachine">
+    <SummaryInformation Description="Kadenz Comptabilité" Manufacturer="$(var.Editeur)" />
+
+    <!-- Une nouvelle version remplace l'ancienne ; un retour en arrière est refusé. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Une version plus récente de Kadenz Comptabilité est déjà installée." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Application ouverte pendant une mise à jour ou une désinstallation : on lui
+         demande de se fermer, sans jamais tuer le processus (elle peut refuser
+         pour garder une saisie). Le nom visé est celui de l'exécutable installé. -->
+    <util:CloseApplication Id="FermerComptabilite" Target="KadenzComptabilite.exe" CloseMessage="yes" RebootPrompt="no" Timeout="15" />
+
+    <Icon Id="compta.ico" SourceFile="$(var.Icone)" />
+    <Property Id="ARPPRODUCTICON" Value="compta.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="DossierApplication" Name="KadenzComptabilite" />
+    </StandardDirectory>
+
+    <!-- Raccourcis choisis dans l'assistant (cases cochées par défaut) ; la
+         ligne de commande peut les écarter : RACCOURCIBUREAU=0, RACCOURCIMENU=0. -->
+    <Property Id="RACCOURCIBUREAU" Value="1" Secure="yes" />
+    <Property Id="RACCOURCIMENU" Value="1" Secure="yes" />
+
+    <Feature Id="KadenzComptabilite" Title="Kadenz Comptabilité">
+      <Component Directory="DossierApplication">
+        <File Id="KadenzComptabilite.exe" Source="$(var.Exe)" Name="KadenzComptabilite.exe" KeyPath="yes" />
+      </Component>
+      <!-- Fichiers livrés avec le programme, préparés par construire.ps1. -->
+      <Files Directory="DossierApplication" Include="$(var.Contenu)\**" />
+      <!-- Raccourcis pour tous les comptes du poste ; une valeur de registre
+           sert de chemin clé à chaque composant. -->
+      <Component Id="RaccourciMenu" Directory="ProgramMenuFolder" Condition="RACCOURCIMENU = &quot;1&quot;">
+        <Shortcut Id="RaccourciMenu"
+                  Name="Kadenz Comptabilité"
+                  Description="Comptabilité"
+                  Target="[DossierApplication]KadenzComptabilite.exe"
+                  WorkingDirectory="DossierApplication"
+                  Icon="compta.ico" />
+        <RegistryValue Root="HKMU" Key="Software\KadenzComptabilite" Name="RaccourciMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="RaccourciBureau" Directory="DesktopFolder" Condition="RACCOURCIBUREAU = &quot;1&quot;">
+        <Shortcut Id="RaccourciBureau"
+                  Name="Kadenz Comptabilité"
+                  Description="Comptabilité"
+                  Target="[DossierApplication]KadenzComptabilite.exe"
+                  WorkingDirectory="DossierApplication"
+                  Icon="compta.ico" />
+        <RegistryValue Root="HKMU" Key="Software\KadenzComptabilite" Name="RaccourciBureau" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
