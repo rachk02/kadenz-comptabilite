@@ -845,8 +845,10 @@ export global Confirmation {
     in-out property <bool> prudent;
     in-out property <bool> accepte;
     in-out property <int> reponses;
-    // Avertissement en bloc à part : intertitre, puis une ligne par élément.
+    // Avertissement à part : un bloc (intertitre, puis une ligne courte par
+    // élément) et le conseil dessous.
     in-out property <[string]> encart;
+    in-out property <string> conseil;
     // La question, puis ce qu'elle entraîne : le message coupé après son point
     // d'interrogation (main.rs).
     pure callback question(string) -> string;
@@ -858,6 +860,7 @@ export global Confirmation {
         root.danger = danger;
         root.prudent = false;
         root.encart = [];
+        root.conseil = "";
         root.ouverte = true;
     }
 
@@ -956,9 +959,16 @@ export component FenetreConfirmation inherits Rectangle {
                             color: Theme.texte;
                             font-size: 13px;
                             font-weight: rang == 0 ? 700 : 400;
-                            wrap: word-wrap;
                         }
                     }
+                }
+
+                if Confirmation.conseil != "": Text {
+                    horizontal-alignment: Theme.debut;
+                    text: Confirmation.conseil;
+                    color: Theme.texte;
+                    font-size: 13px;
+                    wrap: word-wrap;
                 }
 
                 Rectangle {

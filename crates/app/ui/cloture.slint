@@ -43,6 +43,7 @@ export global ClotureApi {
     in property <string> raison-exercice;
     in property <string> question-exercice;
     in property <[string]> encart;
+    in property <string> conseil;
     in property <string> texte-creer;
     in property <string> raison-creer;
     in property <string> question-creer;
@@ -199,6 +200,7 @@ export component PageCloture inherits Rectangle {
         // Les deux clôtures seules disent l'écart d'horloge.
         if (geste <= 2 && ClotureApi.encart.length > 0) {
             Confirmation.encart = ClotureApi.encart;
+            Confirmation.conseil = ClotureApi.conseil;
             Confirmation.bouton = @tr("Clôturer malgré l'écart");
         }
     }

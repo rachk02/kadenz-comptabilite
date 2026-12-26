@@ -759,7 +759,14 @@ fn montrer(f: &FenetrePrincipale) {
         api.set_texte_exercice(v.texte_exercice.as_str().into());
         api.set_raison_exercice(v.raison_exercice.as_str().into());
         api.set_question_exercice(v.question_exercice.as_str().into());
-        api.set_encart(modele(v.encart.iter().map(SharedString::from).collect()));
+        // La dernière ligne, qui passe à la ligne, se dit sous le bloc : dedans,
+        // la hauteur de la carte ne la compterait pas.
+        let (conseil, bloc) = v
+            .encart
+            .split_last()
+            .map_or(("", &[][..]), |(c, b)| (c.as_str(), b));
+        api.set_encart(modele(bloc.iter().map(SharedString::from).collect()));
+        api.set_conseil(conseil.into());
         let creer = v.annee_a_creer.map(|a| format!("Créer l'exercice {a}"));
         api.set_texte_creer(creer.unwrap_or_default().into());
         api.set_raison_creer(v.raison_creer.as_str().into());
