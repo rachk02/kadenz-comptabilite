@@ -217,8 +217,8 @@ impl Tables {
     }
 
     /// Les tables officielles et, à part, les rattachements choisis par le
-    /// logiciel (`etats/choix.csv`) : à précision égale, un choix passe avant la
-    /// table officielle, qui reste inchangée.
+    /// logiciel (`etats/choix.csv`). La table officielle reste inchangée ; seuls
+    /// les choix BH et DI passent avant elle à précision égale.
     pub fn avec_choix() -> Result<Self, ErreurEtat> {
         let mut tables = Self::officielles()?;
         let mut choisies =
@@ -375,12 +375,18 @@ impl Tables {
             return Place::Aucune;
         };
         prises.retain(|(p, ..)| p.precision == precision);
-        // À précision égale, un choix du logiciel l'emporte sur la table.
-        if prises
-            .iter()
-            .any(|(_, r, _)| self.choix.iter().any(|c| std::ptr::eq(c, *r)))
-        {
-            prises.retain(|(_, r, _)| self.choix.iter().any(|c| std::ptr::eq(c, *r)));
+        // À précision égale, les choix BH et DI des tiers au solde inversé, et
+        // eux seuls, l'emportent sur la table.
+        let inverse = |r: &Regle| {
+            self.choix.iter().any(|c| std::ptr::eq(c, r))
+                && r.comptes.selon_le_sens()
+                && matches!(
+                    (r.etat.as_str(), r.reference.as_str()),
+                    ("bilan-actif", "BH") | ("bilan-passif", "DI")
+                )
+        };
+        if prises.iter().any(|(_, r, _)| inverse(r)) {
+            prises.retain(|(_, r, _)| inverse(r));
         }
         let statut = prises
             .iter()
@@ -566,6 +572,24 @@ impl Tables {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn seuls_les_choix_bh_et_di_passent_avant_la_table() {
+        let mut tables = Tables::avec_choix().unwrap();
+        tables.choix.push(Regle {
+            etat: "bilan-actif".into(),
+            reference: "BJ".into(),
+            comptes: Selection::lire("Soldes débiteurs : 41 (sauf 419)").unwrap(),
+            amortissements: Selection::default(),
+            statut: Statut::Deduit,
+        });
+        let etats = ["bilan-actif", "bilan-passif"];
+        assert_eq!(tables.placer(&etats, "4111", 1), Place::Plusieurs);
+        assert_eq!(
+            tables.placer(&etats, "4111", -1),
+            Place::Poste("DI", Colonne::Brut, Statut::Deduit)
+        );
+    }
 
     /// REPONSES.md : changer le signe imprimé de TE, TF, TG ne change rien.
     #[test]

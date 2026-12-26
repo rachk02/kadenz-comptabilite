@@ -252,3 +252,168 @@ fn le_detail_tronque_le_dit_et_totalise_tout() {
         detail.resume
     );
 }
+
+fn note_4794(c: &super::lecture::Contenu) -> bool {
+    c.controles(Onglet::Flux)
+        .iter()
+        .any(|t| t.starts_with("Compte 4794"))
+}
+
+/// 4794 mouvementé puis contre-passé dans le même exercice : aucun écart à annuler.
+#[test]
+fn montants_note_4794_apres_contre_passation() {
+    let (mut d, u) = dossier("m4794", 60);
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "162", "4794");
+    passer(&mut d, &u, jour(2027, 6, 2), "X-2", "4794", "162");
+    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    assert!(!note_4794(&c), "{:?}", c.controles(Onglet::Flux));
+}
+
+/// Compte débiteur en N-1 seulement : le message doit nommer l'exercice.
+#[test]
+fn montants_note_du_solde_inverse_nomme_l_exercice() {
+    let (mut d, u) = dossier("minverse", 60);
+    let avant = consulter(&d, &u, -1).unwrap().unwrap();
+    println!("AVANT {:?}", avant.controles(Onglet::Bilan));
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "4013", "521");
+    exercice_2028(&mut d, &u);
+    passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "601", "521");
+    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let messages: Vec<String> = c
+        .controles(Onglet::Bilan)
+        .into_iter()
+        .filter(|t| t.contains("solde inversé"))
+        .collect();
+    println!("MESSAGES {messages:?}");
+    assert!(messages.iter().all(|t| t.contains("2027")), "{messages:?}");
+}
+
+/// 4794 apparu en N-1 puis reporté tel quel : la colonne N-1 a l'écart à
+/// annuler, l'écran doit le dire.
+#[test]
+fn montants_note_4794_de_la_colonne_precedente() {
+    let (mut d, u) = dossier("mnmoins", 60);
+    exercice_2028(&mut d, &u);
+    passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "162", "4794");
+    let code = CodeExercice::nouveau("2029").unwrap();
+    d.creer_exercice(&u, &code, jour(2029, 1, 1), jour(2029, 12, 31))
+        .unwrap();
+    passer(&mut d, &u, jour(2029, 1, 2), "Z-1", "162", "4794");
+    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    assert!(note_4794(&c), "{:?}", c.controles(Onglet::Flux));
+}
+
+/// Reprise du 4751 par une charge de la CAFG : l'écart s'affiche, sans un mot
+/// sur sa cause.
+#[test]
+fn montants_ecart_du_4751_explique() {
+    let (mut d, u) = dossier("m4751", 60);
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "4751", "162");
+    exercice_2028(&mut d, &u);
+    passer(&mut d, &u, jour(2028, 1, 2), "Y-0", "4751", "162");
+    passer(&mut d, &u, jour(2028, 6, 1), "Y-1", "601", "4751");
+    let code = CodeExercice::nouveau("2028").unwrap();
+    for r in compta_etats::A_SAISIR {
+        garder_saisie(&mut d, &u, &code, r, Some(Montant::ZERO)).unwrap();
+    }
+    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    let messages = c.controles(Onglet::Flux);
+    println!("ECART {:?} MESSAGES {messages:?}", c.flux.ecart);
+    assert!(messages.iter().any(|t| t.contains("4751")), "{messages:?}");
+}
+
+/// L'édition porte les mêmes montants et les mêmes messages que l'écran.
+#[test]
+fn montants_edition_comme_l_ecran() {
+    let (mut d, u) = dossier("medition", 300);
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "521", "4111");
+    passer(&mut d, &u, jour(2027, 6, 2), "X-2", "4013", "521");
+    passer(&mut d, &u, jour(2027, 6, 3), "X-3", "162", "4794");
+    let c = consulter(&d, &u, -1).unwrap().unwrap();
+    for (onglet, refs) in [
+        (Onglet::Bilan, ["BH", "BI", "DI", "DJ"]),
+        (Onglet::Flux, ["FA", "FB", "FC", "ZB"]),
+    ] {
+        let p = export::preparer(&d, &u, -1, onglet, jour(2027, 12, 31)).unwrap();
+        let rangees: Vec<String> = p
+            .livre
+            .rangees
+            .iter()
+            .map(|r| format!("{:?}", r.corps))
+            .collect();
+        for message in c.controles(onglet) {
+            assert!(
+                rangees.iter().any(|r| r.contains(
+                    &format!("{message:?}")
+                        .chars()
+                        .skip(1)
+                        .take(29)
+                        .collect::<String>()
+                )),
+                "message absent de l'édition : {message}"
+            );
+        }
+        for r in refs {
+            let m = match onglet {
+                Onglet::Flux => match c.flux.ligne(r).unwrap().montant {
+                    Some(m) => m,
+                    None => continue,
+                },
+                _ => {
+                    c.bilan
+                        .actif
+                        .poste(r)
+                        .or_else(|| c.bilan.passif.poste(r))
+                        .unwrap()
+                        .montant
+                }
+            };
+            let ligne = rangees
+                .iter()
+                .find(|x| x.contains(&format!("Texte(\"{r}\")")))
+                .unwrap_or_else(|| panic!("{r} absent : {rangees:#?}"));
+            assert!(
+                ligne.contains(&format!("Montant({})", m.unites())),
+                "{r} : {m:?} / {ligne}"
+            );
+        }
+    }
+    let n7 = c.tableaux.get("7").unwrap();
+    let case = |libelle: &str| {
+        n7.tableaux
+            .iter()
+            .flat_map(|t| &t.lignes)
+            .find(|l| l.libelle == libelle)
+            .unwrap()
+            .cases[0]
+            .texte
+            .clone()
+    };
+    let bi = c.bilan.actif.poste("BI").unwrap().montant;
+    let di = c.bilan.passif.poste("DI").unwrap().montant;
+    println!("BI {} DI {}", montant(bi), montant(di));
+    assert_eq!(case("TOTAL NET DE DEPRECIATION"), montant(bi));
+    assert_eq!(case("TOTAL CLIENTS CREDITEURS"), montant(di));
+}
+
+/// Deux mouvements de sens contraire sur le même compte 4111 : le bilan les
+/// compense, sans message.
+#[test]
+fn montants_compensation_dans_un_compte_collectif() {
+    let (mut d, u) = dossier("mcollectif", 60);
+    let avant = consulter(&d, &u, -1).unwrap().unwrap();
+    let bi = |c: &super::lecture::Contenu| c.bilan.actif.poste("BI").unwrap().montant;
+    println!(
+        "BI avant {} {:?}",
+        bi(&avant),
+        avant.bilan.actif.poste("BI").unwrap().composants
+    );
+    passer(&mut d, &u, jour(2027, 6, 1), "X-1", "521", "4111");
+    let apres = consulter(&d, &u, -1).unwrap().unwrap();
+    println!("BI apres {}", bi(&apres));
+    let messages = apres.controles(Onglet::Bilan);
+    assert!(
+        messages.iter().any(|t| t.contains("restent compensés")),
+        "{messages:?}"
+    );
+}

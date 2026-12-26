@@ -221,6 +221,92 @@ fn repartition(dossier: &Dossier, code: &CodeExercice) -> Resultat<Repartition> 
         .collect())
 }
 
+/// Sous le bilan : les tiers portés du côté inverse, et les avances de sens
+/// contraire, laissées en négatif.
+fn notes_des_tiers(
+    bilan: &Bilan,
+    code: &CodeExercice,
+    avant: Option<&CodeExercice>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (etat, poste, tiers, avances) in [
+        (&bilan.actif, "BH", "40", "409"),
+        (&bilan.passif, "DI", "41", "419"),
+    ] {
+        for c in etat.poste(poste).into_iter().flat_map(|p| &p.composants) {
+            let compte = c.compte.as_str();
+            if !compte.starts_with(tiers) {
+                continue;
+            }
+            let avance = compte.starts_with(avances);
+            let concerne = |m: Montant| {
+                if avance {
+                    m.unites() < 0
+                } else {
+                    m != Montant::ZERO
+                }
+            };
+            let exercices: Vec<String> = [
+                avant.filter(|_| concerne(c.precedent)),
+                concerne(c.montant).then_some(code),
+            ]
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+            .collect();
+            let exercices = match exercices.len() {
+                0 => continue,
+                1 => format!("Exercice {}", exercices[0]),
+                _ => format!("Exercices {}", exercices.join(" et ")),
+            };
+            notes.push(if avance {
+                format!(
+                    "{exercices} : compte {compte} à solde de sens contraire, laissé en négatif \
+                     au poste {poste}."
+                )
+            } else {
+                format!(
+                    "{exercices} : compte {compte} à solde inversé porté au poste {poste}, la \
+                     compensation étant interdite (p. 382 et 386). Seul ce poste est déduit par \
+                     le logiciel : avis d'un comptable attendu."
+                )
+            });
+        }
+    }
+    notes
+}
+
+/// Ce qui peut empêcher ZH de rejoindre la trésorerie du bilan.
+fn causes_de_l_ecart(
+    exercice: &CodeExercice,
+    soldes: &Soldes,
+    ouverture: Option<&Soldes>,
+) -> Vec<String> {
+    let mut causes = Vec::new();
+    if soldes.iter().any(|(c, m)| {
+        c.as_str().starts_with("83") && !c.as_str().starts_with("839") && *m != Montant::ZERO
+    }) {
+        causes.push(format!(
+            "Exercice {exercice}, cause possible de l'écart : une charge HAO (compte 83) passée \
+             face à un compte exclu des variations, par exemple 834 ou 836 sur 485, réduit la \
+             CAFG sans décaissement."
+        ));
+    }
+    for compte in ["4751", "4752"] {
+        if [Some(soldes), ouverture]
+            .into_iter()
+            .flatten()
+            .any(|s| s.keys().any(|c| c.as_str().starts_with(compte)))
+        {
+            causes.push(format!(
+                "Exercice {exercice}, cause possible de l'écart : la reprise du compte {compte}, \
+                 hors de FD et de FE, par un compte qui entre dans la CAFG."
+            ));
+        }
+    }
+    causes
+}
+
 /// Retient pour le dossier si un compte compte dans les variations d'exploitation.
 pub(crate) fn garder_rattachement(
     dossier: &mut Dossier,
@@ -531,21 +617,17 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
         .filter(|(compte, _)| !reparties.contains_key(*compte))
         .map(|(compte, poste)| format!("{CHOIX} : compte {compte} au poste {poste}."))
         .collect();
-    // Tiers au solde inversé : la place vient du bilan calculé.
-    for (etat, poste, tiers, avances) in [
-        (&bilan.actif, "BH", "40", "409"),
-        (&bilan.passif, "DI", "41", "419"),
-    ] {
-        let comptes = etat.poste(poste).into_iter().flat_map(|p| &p.composants);
-        for c in comptes {
-            let compte = c.compte.as_str();
-            if compte.starts_with(tiers) && !compte.starts_with(avances) {
-                notes_bilan.push(format!(
-                    "{CHOIX} : compte {compte} à solde inversé au poste {poste}, sans \
-                     compensation. Avis d'un comptable attendu."
-                ));
-            }
-        }
+    notes_bilan.extend(notes_des_tiers(&bilan, &code, avant.as_ref()));
+    let comptes_de_tiers = n
+        .keys()
+        .chain(precedents.iter().flat_map(|p| p.keys()))
+        .any(|c| c.as_str().starts_with("40") || c.as_str().starts_with("41"));
+    if comptes_de_tiers {
+        notes_bilan.push(
+            "Des clients ou des fournisseurs réunis dans un même compte restent compensés : \
+             une ligne d'écriture ne nomme pas de tiers."
+                .into(),
+        );
     }
     notes_bilan.extend(reparties.iter().map(|(compte, parts)| {
         let solde = n
@@ -581,20 +663,51 @@ pub(crate) fn consulter(dossier: &Dossier, u: &Utilisateur, choix: i32) -> Lu<Op
             )
         })
         .collect();
-    let solde_4794 = |s: &Soldes| {
+    // Un mouvement contre-passé laisse le solde inchangé : rien à annuler.
+    let net_4794 = |s: &Soldes| -> i64 {
         s.iter()
             .filter(|(c, _)| c.as_str().starts_with("4794"))
-            .map(|(c, m)| (c.clone(), *m))
-            .collect::<Vec<_>>()
+            .map(|(_, m)| m.unites())
+            .sum()
     };
-    if solde_4794(n) != precedents.as_ref().map(solde_4794).unwrap_or_default() {
-        notes_flux.push(
-            "Compte 4794, diminution des dettes financières : il n'entre pas dans FE. Annulez \
-             cet écart de conversion dans les montants des lignes FO à FQ que vous saisissez."
-                .into(),
-        );
+    let colonnes = [
+        (Some(&code), courants.as_ref(), precedents.as_ref()),
+        (avant.as_ref(), precedents.as_ref(), anterieurs.as_ref()),
+    ];
+    for (exercice, soldes, ouverture) in colonnes {
+        if let (Some(exercice), Some(soldes), Some(ouverture)) = (exercice, soldes, ouverture)
+            && net_4794(soldes) != net_4794(ouverture)
+        {
+            notes_flux.push(format!(
+                "Compte 4794, exercice {exercice} : diminution des dettes financières (p. 403 ; \
+                 le plan de comptes, p. 246, imprime « d'exploitation »). Il n'entre pas dans FE. \
+                 Annulez cet écart de conversion dans les montants des lignes FO à FQ saisis."
+            ));
+        }
     }
-
+    let ecarts = [
+        (
+            Some(&code),
+            courants.as_ref(),
+            precedents.as_ref(),
+            flux.ecart,
+        ),
+        (
+            avant.as_ref(),
+            precedents.as_ref(),
+            anterieurs.as_ref(),
+            flux.ecart_precedent,
+        ),
+    ];
+    let mut causes = Vec::new();
+    for (exercice, soldes, ouverture, ecart) in ecarts {
+        if let (Some(exercice), Some(soldes)) = (exercice, soldes)
+            && ecart.is_some_and(|e| e != Montant::ZERO)
+        {
+            causes.extend(causes_de_l_ecart(exercice, soldes, ouverture));
+        }
+    }
+    notes_flux.splice(0..0, causes);
     let mut communs = Vec::new();
     if courants.is_none() {
         communs.push(format!(
