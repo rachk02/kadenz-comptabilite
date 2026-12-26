@@ -709,7 +709,7 @@ impl Dossier {
             exiger(tx, acteur, Droit::Cloturer)?;
             // Avant les à-nouveaux, qui s'inscrivent eux aussi à l'audit.
             if let Some(confirme) = confirmation {
-                confirmer_horloge(tx, auteur, aujourd_hui, confirme)?;
+                confirmer_horloge(tx, auteur, aujourd_hui, confirme, Some(code))?;
             }
             // Toute la chaîne, dans la transaction : les à-nouveaux en sortent.
             reprendre(tx, suivi)?;
