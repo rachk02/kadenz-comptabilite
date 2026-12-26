@@ -1,6 +1,6 @@
 # Kadenz Comptabilité : manuel utilisateur
 
-Ce manuel décrit la version en préparation de Kadenz Comptabilité. Les mots entre guillemets « » sont ceux que vous lisez à l'écran. Les emplacements marqués « Capture » recevront des images faites avec une entreprise fictive, Voltania Génie Électrique SARL.
+Ce manuel décrit la version en préparation de Kadenz Comptabilité. Les mots entre guillemets « » sont ceux que vous lisez à l'écran. Les captures montrent une entreprise fictive, Voltania Génie Électrique SARL.
 
 > **Plan de comptes et états à confirmer par votre comptable** Cette mention accompagne le logiciel et ses fichiers tant qu'un comptable ne les a pas relus. Le manuel explique les gestes ; il ne dit pas quel compte employer pour une opération.
 
@@ -33,9 +33,9 @@ Au premier lancement, l'écran « Première installation » vous guide en cinq �
 
 > **Notez le mot de passe des sauvegardes** Sans ce mot de passe, aucune sauvegarde ne se restaure, et l'éditeur ne peut pas le retrouver.
 
-**\[Capture 01 : Premier lancement, étape Entreprise, champs de Voltania remplis\]**
+![Capture 01 : Premier lancement, étape Entreprise, champs de Voltania remplis](captures/01.png)
 
-**\[Capture 02 : Premier lancement, étape Récapitulatif\]**
+![Capture 02 : Premier lancement, étape Récapitulatif](captures/02.png)
 
 Le pays, la monnaie, le système et les exercices ne se modifient pas ensuite. « Abandonner » quitte la création ; après confirmation, ce qui a été saisi est perdu.
 
@@ -47,9 +47,9 @@ Avec plusieurs entreprises, l'écran « Choisir un dossier » montre une ligne p
 
 Sur l'écran « Connexion », saisissez « Identifiant » et « Mot de passe », puis « Se connecter ». « Changer de dossier » revient à la liste.
 
-**\[Capture 03 : Connexion au dossier Voltania\]**
+![Capture 03 : Connexion au dossier Voltania](captures/03.png)
 
-**\[Capture 04 : Choisir un dossier\]**
+![Capture 04 : Choisir un dossier](captures/04.png)
 
 ## 3. Se repérer
 
@@ -68,11 +68,11 @@ Le « Tableau de bord » ne compte que les écritures validées de l'exercice et
 - « À traiter » : ce qui demande votre attention, par exemple « À-nouveaux absents », « Écritures à valider », « Compte d'attente non soldé » ou l'échéance de la clôture. Le texte « Aucune alerte. Les pièces jointes ne sont pas encore vérifiées. » signifie que rien d'autre n'est signalé.
 - « Dernière sauvegarde » et sa date.
 
-**\[Capture 05 : Tableau de bord après les écritures d'essai\]**
+![Capture 05 : Tableau de bord après les écritures d'essai](captures/05.png)
 
 ### 3.2 Le plan de comptes
 
-La page « Plan de comptes » montre les comptes rangés par classe. « Rechercher : numéro ou libellé » filtre la liste. Les flèches **Haut** et **Bas** parcourent la liste, **Gauche** et **Droite** replient ou déplient ; **Échap** efface la recherche ou ferme la fiche. La fiche d'un compte dit s'il vient du plan officiel SYSCOHADA ou s'il a été ajouté par l'entreprise, et s'il est actif ou en sommeil.
+La page « Plan de comptes » montre les comptes rangés par classe. « Rechercher : numéro ou libellé » filtre la liste. Les flèches **Haut** et **Bas** parcourent la liste, **Gauche** et **Droite** replient ou déplient ; depuis la liste, **Échap** efface la recherche ou ferme la fiche. La fiche d'un compte dit s'il vient du plan officiel SYSCOHADA ou s'il a été ajouté par l'entreprise, et s'il est actif ou en sommeil.
 
 Modifier le plan demande le rôle « Administrateur » ou « Comptable » ; les autres lisent « Lecture seule : votre rôle ne permet pas de modifier le plan. »
 
@@ -81,9 +81,9 @@ Modifier le plan demande le rôle « Administrateur » ou « Comptable » ; les 
 - **Réveiller** : « Réveiller » sur la fiche. Un sous-compte dont le compte parent dort se réveille après lui.
 - **Supprimer** : seulement un sous-compte ajouté par l'entreprise, sans écriture, sans sous-compte, rattaché à aucun tiers et utilisé nulle part ailleurs. Un compte du plan officiel ne se supprime pas : il peut être mis en sommeil.
 
-**\[Capture 28 : Plan de comptes\]**
+![Capture 28 : Plan de comptes](captures/28.png)
 
-**\[Capture 29 : Ajout d'un sous-compte\]**
+![Capture 29 : Ajout d'un sous-compte](captures/29.png)
 
 ## 4. Saisir une écriture
 
@@ -106,7 +106,7 @@ Pour reprendre une ligne : **Ctrl+Haut** ou un clic. Pour la retirer : **Ctrl+Su
 
 Une écriture doit avoir : un journal, une date dans un exercice du dossier, une référence, un libellé, une origine, au moins deux lignes et deux comptes, aucun montant nul, et un débit égal au crédit.
 
-**\[Capture 06 : Saisie de la facture FA-001, avant enregistrement\]**
+![Capture 06 : Saisie de la facture FA-001, avant enregistrement](captures/06.png)
 
 ### 4.2 Joindre la pièce justificative
 
@@ -114,13 +114,13 @@ Une écriture doit avoir : un journal, une date dans un exercice du dossier, une
 
 > **Avant de valider** Une fois l'écriture validée, ses pièces jointes ne changent plus et aucune ne s'ajoute.
 
-**\[Capture 07 : Pièce avec un fichier joint\]**
+![Capture 07 : Pièce avec un fichier joint](captures/07.png)
 
 ### 4.3 Les modèles
 
 Pour une écriture qui revient, ouvrez « Autres actions » et choisissez « Enregistrer comme modèle », donnez un « Nom du modèle », puis « Enregistrer le modèle ». Dans l'onglet « Modèles », **Entrée** ou un double-clic (« Utiliser ») reprend le modèle dans la saisie. **Suppr** le supprime ; les écritures déjà saisies restent. Le menu des actions d'un modèle propose aussi « Renommer » et « Supprimer ». Deux modèles ne portent pas le même nom.
 
-**\[Capture 08 : Liste des modèles\]**
+![Capture 08 : Liste des modèles](captures/08.png)
 
 ## 5. Valider
 
@@ -134,7 +134,7 @@ Pour une écriture qui revient, ouvrez « Autres actions » et choisissez « Enr
 - « Supprimer » (**Suppr**) retire les brouillards choisis, avec leurs pièces jointes, après confirmation.
 - « Valider » (**Ctrl+S**) valide les pièces choisies.
 
-**\[Capture 09 : Brouillard avec les quatre pièces choisies\]**
+![Capture 09 : Brouillard avec les quatre pièces choisies](captures/09.png)
 
 ### 5.2 La validation
 
@@ -142,7 +142,7 @@ Le logiciel demande confirmation. Une écriture validée reçoit un numéro, pro
 
 Une pièce refusée reste au brouillard avec la raison sur sa ligne ; les autres sont validées. Le message donne le nombre de validées et de refusées.
 
-**\[Capture 10 : Confirmation de validation\]**
+![Capture 10 : Confirmation de validation](captures/10.png)
 
 Si la date de la pièce tombe dans un mois déjà clôturé, l'écriture est enregistrée au premier jour de la période encore ouverte ; la date de la pièce est conservée à part.
 
@@ -164,9 +164,9 @@ Si vous supprimez du brouillard l'écriture exacte, la confirmation prévient qu
 
 La saisie ordinaire n'accepte pas les montants négatifs.
 
-**\[Capture 31 : Confirmation de « Corriger »\]**
+![Capture 31 : Confirmation de « Corriger »](captures/31.png)
 
-**\[Capture 32 : Fiche d'une écriture corrigée\]**
+![Capture 32 : Fiche d'une écriture corrigée](captures/32.png)
 
 ## 6. Importer le journal de Kadenz
 
@@ -180,7 +180,7 @@ La page « Saisie », « Import de Kadenz » reprend le journal des ventes et de
 
 Le même fichier ne s'importe pas deux fois. Le fichier importé est gardé dans le dossier comme pièce probante.
 
-**\[Capture 11 : Aperçu d'un import de Kadenz\]**
+![Capture 11 : Aperçu d'un import de Kadenz](captures/11.png)
 
 ## 7. Les livres
 
@@ -190,19 +190,19 @@ Les trois pages du groupe « Livres » montrent les écritures validées. En hau
 
 Onglet « Écritures » : toutes les écritures, filtrables par journal. « Libellé, pièce, montant, compte » lance une recherche (**Ctrl+F**). Un clic sur une ligne ouvre la fiche de l'écriture, avec ses « Pièces jointes » (« Ouvrir ») et le bouton « Corriger » (chapitre 5.3). Onglet « Centralisation » : les totaux par mois et par journal. La centralisation n'a pas d'export.
 
-**\[Capture 12 : Journaux, janvier 2025\]**
+![Capture 12 : Journaux, janvier 2025](captures/12.png)
 
 ### 7.2 Grand-livre
 
 Saisissez un « Numéro de compte » pour voir ses mouvements : solde d'ouverture, solde à chaque ligne et total.
 
-**\[Capture 13 : Grand-livre du compte 4111\]**
+![Capture 13 : Grand-livre du compte 4111](captures/13.png)
 
 ### 7.3 Balance
 
 La balance « Générale » montre pour chaque compte « Ouverture débit », « Ouverture crédit », « Mouvements débit », « Mouvements crédit », « Solde débiteur », « Solde créditeur ». « Comptes de tiers (40 et 41) » limite la liste aux clients et fournisseurs. Choisissez un compte pour voir ses mouvements, puis « Revenir ».
 
-**\[Capture 14 : Balance générale\]**
+![Capture 14 : Balance générale](captures/14.png)
 
 ### 7.4 Exporter
 
@@ -223,7 +223,7 @@ Dans « Suivi », « Tiers », « Nouveau tiers » crée une fiche.
 
 L'onglet « Écritures » montre les écritures des comptes rattachés. Une fiche ne se supprime pas : décochez « Fiche active » pour la désactiver ; « Fiches désactivées » les réaffiche. Cherchez avec « Rechercher : nom, téléphone, localisation, IFU ».
 
-**\[Capture 15 : Fiche Client Essai Alpha\]**
+![Capture 15 : Fiche Client Essai Alpha](captures/15.png)
 
 ### 8.2 Lettrage
 
@@ -233,13 +233,13 @@ Lettrer, c'est réunir les lignes d'un compte client ou fournisseur qui se solde
 2. Cochez les lignes dont le débit égale le crédit, puis « Lettrer ». Ou « Proposer » : les propositions sont surlignées ; « Accepter » une par une ou « Accepter tout ».
 3. « Non lettrées », « Lettrées », « Toutes » filtrent la liste. « Délettrer » défait un lettrage.
 
-**\[Capture 16 : Proposition de lettrage sur le compte 4111\]**
+![Capture 16 : Proposition de lettrage sur le compte 4111](captures/16.png)
 
 ### 8.3 Balance âgée
 
-Onglet « Balance âgée » : « Clients » ou « Fournisseurs », « Arrêtée au » une date, « Tranches (jours) ». L'âge se compte depuis la date de la pièce. Débit positif, crédit négatif.
+Onglet « Balance âgée » : « Clients » ou « Fournisseurs », « Arrêtée au » une date, « Tranches (jours) ». L'âge se compte depuis la date de valeur. Débit positif, crédit négatif.
 
-**\[Capture 17 : Balance âgée\]**
+![Capture 17 : Balance âgée](captures/17.png)
 
 ### 8.4 Rapprochement bancaire
 
@@ -258,11 +258,11 @@ Le solde d'ouverture et les mouvements doivent donner le solde de clôture, et l
 
 **Pointer** (onglet « Rapprochement ») : saisissez « Arrêté au » ; cochez les lignes des livres et du relevé qui se répondent, puis « Pointer ». Les montants des deux côtés doivent être égaux. « Dépointer » ou « Annuler le dernier pointage » reviennent en arrière. L'écran montre le « Solde des livres (FCFA) », le « Solde de la banque (FCFA) » et l'« Écart inexpliqué (FCFA) ». « Rien en suspens : les livres et le relevé concordent. » signifie que tout est rapproché.
 
-**\[Capture 33 : Compte en sommeil à la Banque\]**
+![Capture 33 : Compte en sommeil à la Banque](captures/33.png)
 
-**\[Capture 18 : Aperçu du relevé d'essai\]**
+![Capture 18 : Aperçu du relevé d'essai](captures/18.png)
 
-**\[Capture 19 : Rapprochement pointé\]**
+![Capture 19 : Rapprochement pointé](captures/19.png)
 
 ## 9. TVA : état préparatoire
 
@@ -277,7 +277,7 @@ Onglet « Réglages » (rôles « Administrateur » et « Comptable ») :
 
 L'état de TVA n'a pas de bouton d'export dans cette version.
 
-**\[Capture 20 : TVA, janvier 2025\]**
+![Capture 20 : TVA, janvier 2025](captures/20.png)
 
 ## 10. Clôtures et à-nouveaux
 
@@ -295,7 +295,7 @@ En haut, un message rappelle la date limite de la clôture informatique prévue 
 
 Limite : une date avancée par étapes de 31 jours au plus ne provoque aucun avertissement.
 
-**\[Capture 21 : Clôture, onglet Périodes\]**
+![Capture 21 : Clôture, onglet Périodes](captures/21.png)
 
 ### 10.2 Clôturer l'exercice
 
@@ -325,7 +325,7 @@ Pour une entreprise individuelle, cochez d'abord « Entreprise individuelle » (
 
 Si un exercice a été clos sans à-nouveaux, « Reporter les à-nouveaux » les enregistre.
 
-**\[Capture 22 : Clôture, onglet Exercice\]**
+![Capture 22 : Clôture, onglet Exercice](captures/22.png)
 
 ## 11. États financiers
 
@@ -339,13 +339,13 @@ Si un exercice a été clos sans à-nouveaux, « Reporter les à-nouveaux » les
 
 Avant d'établir vos états officiels, renseignez le RCCM et l'IFU dans les Paramètres.
 
-**\[Capture 23 : Bilan\]**
+![Capture 23 : Bilan](captures/23.png)
 
 ### 11.1 Notes annexes
 
 La liste donne chaque note et son état : « Saisie », « Sans objet » ou « Non enregistrée ». Selon la note, vous remplissez un tableau (les cases encadrées se saisissent, les autres viennent de la balance) ou un texte. « Enregistrer » garde votre saisie ; « Sans objet » marque la note ; « Remplir la note » la rouvre.
 
-**\[Capture 24 : Une note en tableau\]**
+![Capture 24 : Une note en tableau](captures/24.png)
 
 ### 11.2 Exporter les états
 
@@ -368,15 +368,15 @@ Les « Paramètres » comprennent « Entreprise », « Codes des journaux », «
 
 « Se déconnecter » ferme votre session.
 
-**\[Capture 25 : Paramètres, Entreprise\]**
+![Capture 25 : Paramètres, Entreprise](captures/25.png)
 
-**\[Capture 26 : Paramètres, Utilisateurs\]**
+![Capture 26 : Paramètres, Utilisateurs](captures/26.png)
 
 ### 12.1 Le journal d'audit
 
 « Paramètres », « Journal d'audit », visible par le seul « Administrateur ». « Qui a fait quoi et quand, du plus récent au plus ancien. Rien ne s'y modifie ni ne s'y efface. » Les colonnes sont « Date et heure », « Utilisateur », « Action » et « Sur quoi ». Filtrez par « Utilisateur », par « Action » et par dates « Du » et « Au » (jj/mm/aaaa) ; « Effacer les filtres » les retire. La liste va par pages de 100 lignes : « Plus récentes », « Plus anciennes ». L'écran est en lecture seule : il n'exporte rien et ne lance aucune vérification.
 
-**\[Capture 30 : Journal d'audit\]**
+![Capture 30 : Journal d'audit](captures/30.png)
 
 ## 13. Sauvegarder et restaurer
 
@@ -398,5 +398,5 @@ Restaurer remplace le dossier par l'état d'une sauvegarde. Depuis un dossier ou
 
 La sauvegarde est vérifiée avant de remplacer quoi que ce soit. L'ancien dossier est mis de côté, pas supprimé. Une sauvegarde d'un autre dossier est refusée. Après la restauration, connectez-vous avec un compte de cette sauvegarde.
 
-**\[Capture 27 : Paramètres, Sauvegardes et restauration\]**
+![Capture 27 : Paramètres, Sauvegardes et restauration](captures/27.png)
 

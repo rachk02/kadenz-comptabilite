@@ -1,6 +1,6 @@
 # Plan du manuel et de la documentation des traitements (jalon J14)
 
-État du logiciel décrit : branche main, commit COMMIT.
+État du logiciel décrit : branche main, commit ecc1da7.
 
 ## 1. Livrables
 
@@ -68,7 +68,11 @@ Relevé de banque d'essai (fichier releve-essai.csv, solde d'ouverture 0, solde 
 
 Taux de TVA d'essai : libellé « Taux d'essai », taux 7, comptes 4432 et 4452.
 
-## 4. Captures à produire
+Autres valeurs saisies pendant les essais : sous-comptes 57111 « Caisse d'essai » et 57112 « Caisse annexe d'essai » ; modèle « Facture de prestation » ; pièce jointe facture-FA-001.txt.
+
+Fichier d'import journal-essai.csv : une vente VT du 10/02/2025, pièce FA-K01, « Vente d essai Kadenz » : 4111 débit 53 500 ; 7061 crédit 50 000 ; 4432 crédit 3 500.
+
+## 4. Captures (dans `docs/captures/`)
 
 | N° | Écran | État à montrer |
 | --- | --- | --- |
@@ -82,7 +86,7 @@ Taux de TVA d'essai : libellé « Taux d'essai », taux 7, comptes 4432 et 4452.
 | 08 | Modèles | un modèle enregistré |
 | 09 | Brouillard | quatre pièces choisies |
 | 10 | Brouillard | confirmation de validation |
-| 11 | Import de Kadenz | aperçu (fichier d'exemple à produire) |
+| 11 | Import de Kadenz | aperçu du fichier d'essai journal-essai.csv |
 | 12 | Journaux | écritures de janvier 2025 |
 | 13 | Grand-livre | compte 4111 |
 | 14 | Balance | générale |
@@ -101,14 +105,13 @@ Taux de TVA d'essai : libellé « Taux d'essai », taux 7, comptes 4432 et 4452.
 | 27 | Paramètres | Sauvegardes et restauration |
 | 28 | Plan de comptes | liste par classe |
 | 29 | Plan de comptes | ajout d'un sous-compte |
-| 30 | Paramètres, Journal d'audit | filtré, sans sauvegarde ni restauration |
+| 30 | Paramètres, Journal d'audit | sans filtre, aucune ligne de sauvegarde visible |
 | 31 | Journaux, fiche | confirmation de « Corriger » |
 | 32 | Journaux, fiche | écriture corrigée et ses liens |
 | 33 | Banque | compte en sommeil, onglet Importer un relevé |
 
 ## 5. Reste après ce texte
 
-1. Produire les captures, sous verrou de compilation.
-2. Rejouer chaque geste du manuel dans l'application (critère d'acceptation de J14).
-3. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
-4. Faire relire la documentation des traitements par un comptable.
+1. Gestes non rejoués dans l'application : affectation du résultat d'une entreprise individuelle ; « Enregistrer » de la fiche de l'entreprise ; « Ouvrir » une pièce jointe ; renommer et supprimer un modèle ; « Dépointer » et « Retirer le dernier relevé » ; export Excel et CSV ; export des états financiers ; détail d'un montant de TVA ; filtres du journal d'audit ; clôture de l'exercice ; alerte d'un recul ou d'un saut de l'horloge.
+2. Rejouer le Système minimal de trésorerie quand la création d'un dossier le proposera.
+3. Faire relire la documentation des traitements par un comptable.
